@@ -4854,7 +4854,211 @@ local function CheckGoals()
     if hitId then Goal(hitId, hitFull, hitSub) end
 end
 
+----------------------------------------------------------------------
+-- 지도: 고른 퀘만 (2안) · Leel Quest에서 고른 퀘(+ 반납할 퀘)만 Questie 지도 목표를 보여요
+--   Questie의 "추적 안 하는 퀘 아이콘 숨기기"를 빌려 써요: 켤 때 원래 값을 기억했다가 끄면 돌려놔요
+--   아무것도 안 골랐으면 거르지 않아요 (지도가 텅 비지 않게) · 받을 수 있는 ! 는 늘 그대로
+--   지도 왼쪽 아래 스위치 [고른 퀘만 | 전부]
+----------------------------------------------------------------------
+do
+local QSync = {}
+ns.QSync = QSync
+function QSync.Mod(n)
+    local QL = _G.QuestieLoader
+    if not (QL and QL.ImportModule) then return end
+    local ok, m = pcall(QL.ImportModule, QL, n)
+    if ok then return m end
+end
+function QSync.SelOnly() return DB and DB.mapSelOnly ~= false end
+-- 거르기는 "할 일"(아직 안 끝난 퀘)을 하나라도 골랐을 때만 · 반납할 퀘만 골라 둔 상태면 목표를 다 보여요
+function QSync.Active()
+    if not CDB then return false end
+    for id in pairs(Sel()) do
+        local done = false
+        if C_QuestLog and C_QuestLog.IsComplete then local ok, r = pcall(C_QuestLog.IsComplete, id); done = ok and r and true or false end
+        if not done then return true end
+    end
+    return false
+end
+function QSync.Show(qid)
+    if Sel()[qid] then return true end
+    if C_QuestLog and C_QuestLog.IsComplete then
+        local ok, r = pcall(C_QuestLog.IsComplete, qid); if ok and r then return true end   -- 반납할 퀘는 늘
+    end
+    return false
+end
+-- 2판: Questie 설정은 건드리지 않고, 이미 그려진 목표 아이콘(몬스터 · 물건 · 아이템 · 이벤트)만 직접 숨겼다 보였다 해요
+--   (1판은 Questie "추적 안 하는 퀘 숨기기"를 빌렸는데, 숨긴 동안 아이콘을 안 만들어서 다시 켤 때 안 돌아왔어요)
+--   반납 ? · 받을 ! 는 늘 그대로 · Questie가 다시 보이게 해도 잠깐 뒤에 또 맞춰요
+local OBJ = { monster = true, object = true, item = true, event = true }
+function QSync.Paint()
+    local QM = QSync.Mod("QuestieMap")
+    local frames = QM and QM.questIdFrames
+    if not frames then return end
+    local filt = QSync.SelOnly() and QSync.Active()
+    for qid, list in pairs(frames) do
+        local hide = filt and not QSync.Show(qid)
+        for _, fn in pairs(list) do
+            local f = _G[fn]
+            local d = f and f.data
+            if d and OBJ[d.Type] and f.FakeHide then
+                if hide then
+                    if not f.hidden then pcall(f.FakeHide, f); f.leelHid = true end
+                elseif f.leelHid then
+                    f.leelHid = nil
+                    local okH, should = pcall(f.ShouldBeHidden, f)
+                    if not (okH and should) then pcall(f.FakeShow, f) end
+                end
+            end
+        end
+    end
+end
+function QSync.Apply(force)
+    local Q = _G.Questie
+    if not (Q and Q.db and Q.db.profile) then return end
+    -- 1판이 바꿔 둔 Questie 설정은 원래대로 + 아이콘을 한 번 다시 깔아요 (그동안 안 만들어진 것)
+    if DB and DB.qPrevHide ~= nil then
+        Q.db.profile.hideUntrackedQuestsMapIcons = DB.qPrevHide; DB.qPrevHide = nil
+        local QQ, TL = QSync.Mod("QuestieQuest"), QSync.Mod("ThreadLib")
+        if QQ and QQ.GetAllQuestIds and TL and TL.ThreadInstant and not InCombatLockdown() then
+            pcall(TL.ThreadInstant, function()
+                QQ:GetAllQuestIds()
+                local MIV = QSync.Mod("MapIconVisibility")
+                if MIV and MIV.Refresh then MIV.Refresh() elseif QQ.ShowQuestIcons then QQ:ShowQuestIcons() end
+                C_Timer.After(0.5, function() pcall(QSync.Paint) end)
+            end)
+        end
+    end
+    pcall(QSync.Paint)
+    if QSync.chip then QSync.chip.Paint() end
+    -- Questie가 나중에 다시 보이게 하는 경우(지도 열기 · 퀘 갱신)를 위해 지도가 열린 동안 가끔 다시
+    if not QSync.ticker then
+        QSync.ticker = C_Timer.NewTicker(1.5, function()
+            if (WorldMapFrame and WorldMapFrame:IsShown()) or (Minimap and Minimap:IsVisible()) then pcall(QSync.Paint) end
+        end)
+    end
+end
+
+-- 지도 왼쪽 위 알약 (2안): [토끼 고른 퀘만 (분홍 스위치)] · 지역 레벨 알약과 같은 모양 · 누르면 켬/끔
+function QSync.Chip()
+    if QSync.chip or not _G.QuestieLoader then return end
+    local wm = WorldMapFrame
+    local sc = wm and wm.ScrollContainer
+    if not sc then return end
+    local c = CreateFrame("Button", nil, wm)
+    c:SetFrameStrata(sc:GetFrameStrata() or "HIGH")
+    c:SetFrameLevel(math.min(sc:GetFrameLevel() + 9950, 9990))
+    c:SetHeight(26); c:SetPoint("TOPLEFT", sc, "TOPLEFT", 10, -10)
+    -- 왼쪽 위에 지도 단추(!)가 있으면 그 오른쪽 · 없으면 왼쪽 끝
+    function c.Place()
+        local sl, st = sc:GetLeft(), sc:GetTop()
+        local x = 10
+        if sl and st then
+            local list = {}
+            for _, f in ipairs(wm.overlayFrames or {}) do list[#list + 1] = f end
+            for _, f in ipairs({ sc:GetChildren() }) do list[#list + 1] = f end
+            for _, f in ipairs(list) do
+                if f ~= c and f.IsShown and f:IsShown() and f.GetLeft then
+                    local ok, l, t, w, h = pcall(function() return f:GetLeft(), f:GetTop(), f:GetWidth(), f:GetHeight() end)
+                    if ok and l and t and w and w >= 16 and w <= 48 and h >= 16 and h <= 48
+                        and l - sl > -6 and l - sl < 30 and st - t > -6 and st - t < 40 then
+                        x = math.max(x, math.floor(l - sl + w + 6))
+                    end
+                end
+            end
+        end
+        c:ClearAllPoints(); c:SetPoint("TOPLEFT", sc, "TOPLEFT", x, -10)
+    end
+    Plate(c, 13, { 0.165, 0.118, 0.11, 0.96 }, { P.acc[1], P.acc[2], P.acc[3], 0.7 })
+    local ic = c:CreateTexture(nil, "ARTWORK"); ic:SetSize(18, 18); ic:SetPoint("LEFT", 6, 0)
+    ic:SetTexture(MEDIA .. "bunny")
+    local fs = Font(c, 12.5, P.tx); fs:SetPoint("LEFT", ic, "RIGHT", 4, 0); fs:SetText(ns.T("고른 퀘만"))
+    -- 스위치 (Leel Quest "자동"과 같은 분홍)
+    local sw = CreateFrame("Frame", nil, c); sw:SetSize(30, 16); sw:SetPoint("LEFT", fs, "RIGHT", 7, 0)
+    sw.track = RR(sw, 8, P.acc, "ARTWORK", 0, 0)
+    sw.knob = sw:CreateTexture(nil, "OVERLAY"); sw.knob:SetTexture(MEDIA .. "circle"); sw.knob:SetSize(12, 12)
+    c:SetWidth(6 + 18 + 4 + fs:GetStringWidth() + 7 + 30 + 7)
+    c:SetScript("OnClick", function()
+        DB.mapSelOnly = not QSync.SelOnly(); QSync.Apply(true)
+    end)
+    c:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        local on = QSync.SelOnly()
+        GameTooltip:AddLine(ns.T(on and "지도: 고른 퀘만" or "지도: 전부"), P.acc[1], P.acc[2], P.acc[3])
+        GameTooltip:AddLine(ns.T(on and "Leel Quest에서 고른 퀘 · 반납할 퀘만 지도에 목표가 보여요" or "Questie 목표를 전부 보여요"), 1, 1, 1, true)
+        GameTooltip:AddLine(ns.T("아무것도 안 골랐으면 전부 보여요 · 받을 퀘 ! 는 늘 보여요"), DIM[1], DIM[2], DIM[3], true)
+        GameTooltip:AddLine(ns.T(on and "누르면 전부 보기" or "누르면 고른 퀘만"), DIM[1], DIM[2], DIM[3])
+        GameTooltip:Show()
+    end)
+    c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    function c.Paint()
+        local on = QSync.SelOnly()
+        sw.track:SetColor(on and { 1, 0.56, 0.67 } or { 0.35, 0.27, 0.28 })
+        sw.knob:ClearAllPoints(); sw.knob:SetPoint("CENTER", sw, on and "RIGHT" or "LEFT", on and -8 or 8, 0)
+        sw.knob:SetVertexColor(1, 1, 1, 1)
+        ic:SetDesaturated(not on); ic:SetAlpha(on and 1 or 0.6)
+        if on then fs:SetTextColor(P.tx[1], P.tx[2], P.tx[3]) else fs:SetTextColor(DIM[1], DIM[2], DIM[3]) end
+        -- 던전 경로 지도가 떠 있으면 비켜요 (그 위 진행 알약과 겹치지 않게)
+        local dv = _G.LeelMap_DungeonView
+        c:SetShown(not (dv and dv:IsShown()))
+        pcall(c.Place)
+    end
+    c.Paint()
+    local dv = _G.LeelMap_DungeonView
+    if dv then dv:HookScript("OnShow", function() c:Hide() end); dv:HookScript("OnHide", function() c:Show() end) end
+    if wm.OnMapChanged then hooksecurefunc(wm, "OnMapChanged", function() C_Timer.After(0.1, function() pcall(c.Place) end) end) end
+    QSync.chip = c
+end
+do
+    local qev = CreateFrame("Frame")
+    qev:RegisterEvent("PLAYER_ENTERING_WORLD"); qev:RegisterEvent("PLAYER_REGEN_ENABLED"); qev:RegisterEvent("QUEST_LOG_UPDATE")
+    qev:SetScript("OnEvent", function(_, e)
+        if not DB then return end
+        if e == "PLAYER_ENTERING_WORLD" then
+            C_Timer.After(4, function() pcall(QSync.Apply, true); pcall(QSync.Chip) end)
+        elseif e == "PLAYER_REGEN_ENABLED" and QSync.pending then
+            QSync.pending = false; pcall(QSync.Apply, true)
+        elseif e == "QUEST_LOG_UPDATE" and QSync.SelOnly() and not QSync.qlSoon then
+            -- 퀘가 완료되면 반납 아이콘이 보이게 (고르지 않았어도)
+            QSync.qlSoon = true
+            C_Timer.After(1, function() QSync.qlSoon = false; pcall(QSync.Apply) end)
+        end
+    end)
+    if WorldMapFrame then WorldMapFrame:HookScript("OnShow", function() pcall(QSync.Chip); if QSync.chip then QSync.chip.Paint(); C_Timer.After(0.2, function() pcall(QSync.chip.Place) end) end end) end
+end
+-- 점검: /르엘퀘지도  (고른 퀘 · 반납 · Questie 아이콘 수 · 숨김 수)
+SLASH_LEELQMAP1 = "/르엘퀘지도"; SLASH_LEELQMAP2 = "/leelqmap"
+SlashCmdList.LEELQMAP = function()
+    local P = function(m) print("|cfff2b3c2[르엘 퀘 지도]|r " .. m) end
+    local Q, QQ, QM = _G.Questie, QSync.Mod("QuestieQuest"), QSync.Mod("QuestieMap")
+    P(("고른 퀘만=%s · 거르는 중=%s · Questie=%s · 숨기기 설정=%s · 원래값=%s"):format(tostring(QSync.SelOnly()), tostring(QSync.Active()),
+        tostring(Q ~= nil), tostring(Q and Q.db and Q.db.profile and Q.db.profile.hideUntrackedQuestsMapIcons), tostring(DB and DB.qPrevHide)))
+    for id in pairs(Sel()) do
+        local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id) or "?"
+        local okC, done = pcall(C_QuestLog.IsComplete, id)
+        local show = not (QSync.SelOnly() and QSync.Active()) or QSync.Show(id)
+        local n, hid, mine, sbh, objs = 0, 0, 0, 0, 0
+        local list = QM and QM.questIdFrames and QM.questIdFrames[id]
+        if list then for _, fn in pairs(list) do
+            n = n + 1; local f = _G[fn]
+            if f then
+                if f.hidden then hid = hid + 1 end
+                if f.leelHid then mine = mine + 1 end
+                if f.data and OBJ[f.data.Type] then objs = objs + 1 end
+                local okH, r = pcall(f.ShouldBeHidden, f); if okH and r then sbh = sbh + 1 end
+            end
+        end end
+        P(("%d %s · 완료=%s · 보여야=%s · 아이콘 %d개 (목표 %d · 숨김 %d · 르엘이 숨김 %d · Questie가 숨기려 함 %d)"):format(id, tostring(title), tostring(okC and done), tostring(show), n, objs, hid, mine, sbh))
+    end
+    -- 지금 지도 지역의 퀘 (고르지 않은 것 포함) 몇 개
+    local cnt, mineAll = 0, 0
+    for qid, list in pairs((QM and QM.questIdFrames) or {}) do cnt = cnt + 1; for _, fn in pairs(list) do local f = _G[fn]; if f and f.leelHid then mineAll = mineAll + 1 end end end
+    P(("Questie 퀘 %d개 · 르엘이 숨긴 아이콘 전체 %d개"):format(cnt, mineAll))
+end
+end   -- QSync
+
 RefreshTracker = function()
+    pcall(ns.QSync.Apply)   -- 고른 퀘가 바뀌면 지도도 (바뀐 게 없으면 바로 끝)
     if not trk then return end
     if trk.autoBtn then pcall(trk.autoBtn.Paint) end   -- 허브에서 바꿔도 알약이 따라가요
     -- 반납 상자가 다 비면(그 NPC 반납을 다 했으면) "반납 끝!" 띠 2초

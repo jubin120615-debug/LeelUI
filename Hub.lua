@@ -926,6 +926,27 @@ local MODULES = {
         },
     },
     {
+        key = "LeelUI_BuffRing", builtin = true, cat = "view",
+        title = "버프 고리", sub = "직업 버프를 모양으로", icon = "hb_bolt",
+        desc = "고른 버프(최대 4개)가 켜져 있는 동안 화면에 모양으로 띄워요.\n해·달(일월식) · 번개 구슬 · 빛 날개 · 룬 고리 · 불꽃 · 망치 · 봉인 · 반짝 · 아이콘 고리.\n칸·별 = 충전 · 아래 줄(해·달은 달) = 남은 시간 · 전투 중에도 보여요(/cdm 자동 등록).",
+        onoff = { get = function() return not ns.db.buffPorOff end,
+                  set = function(v) ns.db.buffPorOff = not v; if ns.HudBuffPorRefresh then ns.HudBuffPorRefresh() end end },
+        items = {
+            { sec = 2, t = "button", label = "볼 버프 고르기 (/르엘버프)", hint = "내 직업 버프 전체에서 눌러 고르기 · 4개까지",
+              run = function() if ns.BuffRingPick then ns.BuffRingPick() end end },
+            { sec = 3, t = "seg", label = "고리 자리", hint = "옮긴 자리에 고정 또는 커서 따라가기",
+              options = { { "고정", "fixed" }, { "커서", "cursor" } },
+              get = function() return ns.db.buffPorMode == "cursor" and "cursor" or "fixed" end,
+              set = function(v) ns.db.buffPorMode = (v == "cursor") and "cursor" or nil; if ns.HudBuffPorRefresh then ns.HudBuffPorRefresh() end end },
+            { sec = 3, t = "button", label = "버프 고리 자리 옮기기 (이동 모드 · 휠 = 크기)",
+              run = function() if ns.HubMoveOpen then ns.HubMoveOpen() end end },
+            { sec = 5, t = "button", label = "미리 보기 (/르엘버프시험)",
+              run = function() if SlashCmdList.LEELBUFFPOR then SlashCmdList.LEELBUFFPOR() end end },
+            { sec = 5, t = "button", label = "점검 (채팅창 · /르엘버프목록)",
+              run = function() if SlashCmdList.LEELBUFFLIST then SlashCmdList.LEELBUFFLIST() end end },
+        },
+    },
+    {
         key = "LeelUI_Chat", builtin = true, cat = "view",
         title = "채팅창", sub = "채널 기둥 · 새 글 숫자", icon = "hb_chat",
         desc = "왼쪽 채널 기둥 + 분홍 테 카드. 다른 탭에 새 글이 오면 숫자, 귓말은 분홍 점.\n기둥 오른쪽 클릭 = 탭 메뉴, Shift + 끌기 = 채팅창 옮기기. 스위치는 다시 불러오기 후 적용.",
@@ -1753,7 +1774,7 @@ local CATS = {
     { key = "dev",   label = "개발 중",     icon = "hb_apps" },   -- 아직 만드는 중인 기능 (시험용)
 }
 local MOD_CAT = {
-    LeelUI = "view", LeelUI_ABar = "view", LeelUI_Cast = "view", LeelUI_Plates = "view", LeelUI_Tip = "view", LeelUI_Mouse = "view",
+    LeelUI = "view", LeelUI_ABar = "view", LeelUI_Cast = "view", LeelUI_Plates = "view", LeelUI_Tip = "view", LeelUI_Mouse = "view", LeelUI_BuffRing = "view",
     LeelUI_Chat = "view", LeelUI_Font = "view", LeelUI_RankUp = "view",
     ForgLeveling = "quest", LeelUI_QTracker = "none", LeelUI_Quest = "quest", LeelUI_QItem = "quest", LeelSpot = "quest",
     LeelMap = "map", LeelUI_Minimap = "map",
@@ -1763,12 +1784,14 @@ local MOD_CAT = {
 }
 local MOD_ORDER = {}
 do
-    local order = { "_news", "LeelUI_Profile", "LeelUI_Err", "LeelUI_Veil", "LeelUI", "LeelUI_Cast", "LeelUI_Plates", "LeelUI_Tip", "LeelUI_Mouse", "LeelUI_Chat", "LeelUI_Font", "LeelUI_RankUp", "LeelUI_ABar",
+    local order = { "_news", "LeelUI_Profile", "LeelUI_Err", "LeelUI_Veil", "LeelUI", "LeelUI_Cast", "LeelUI_Plates", "LeelUI_Tip", "LeelUI_Mouse", "LeelUI_BuffRing", "LeelUI_Chat", "LeelUI_Font", "LeelUI_RankUp", "LeelUI_ABar",
         "ForgLeveling", "LeelUI_QTracker", "LeelUI_Quest", "LeelUI_QItem", "LeelSpot",
         "LeelMap", "LeelUI_Minimap", "LeelUI_Party", "LeelUI_LFG", "LeelMark", "LeelUI_TotemSet", "LeelUI_Roll",
         "LeelUI_Bags", "LeelUI_Stash", "LeelUI_AH", "LeelUI_LootWin", "LeelUI_Loot", "LeelUI_Shop", "LeelUI_Gear", "LeelUI_Profile" }
     for i, k in ipairs(order) do MOD_ORDER[k] = i end
 end
+-- 잠긴 모듈은 허브에서 빼요 (버프 고리 · CursorBuff.lua 의 잠금과 같이 맞춰요)
+for i = #MODULES, 1, -1 do if MODULES[i].key == "LeelUI_BuffRing" then table.remove(MODULES, i) end end
 for i, m in ipairs(MODULES) do m.cat = MOD_CAT[m.key] or m.cat or "item"; m.ord = MOD_ORDER[m.key] or (100 + i) end
 table.sort(MODULES, function(a, b) return a.ord < b.ord end)
 local curCat = "view"
@@ -1828,6 +1851,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.63", "가방 비우기 탭 · 경매장 목록 고침 · 지도 고른 퀘만 · 비행 띠 이어 보기", "가방에 [비우기] 탭: 끝난 퀘스트 템을 모아 한 번에 버려요 · 경매장 올리기 목록이 위로 튀던 것 · 전문 기술 도구는 건너뛰기 · 지도에 고른 퀘 목표만 보는 알약 · 비행 중 /reload 해도 띠가 이어져요 · 곧 도착 글자 겹침 고침" },
     { "1.3.62", "트레이너 옆 배운 스킬 바구니 · 비행 시간 고침 · 펫 툴팁 · 거리 고침", "트레이너 창 옆에 방금 배운 스킬이 쌓여요 (예전 → 새 레벨 · 단축바 칸) · [단축바 모두 바꾸기] 한 번 · 연달아 배워도 알약 하나에 모아요 · 비행 띠 시간이 안 줄던 것 고침 · 펫 툴팁 줄이 쌓이던 것 · 전투 밖 거리가 늘 10m이던 것 · 지도 좌표 알약이 지역 레벨과 겹치던 것" },
     { "1.3.61", "비행 남은 시간 띠 · 지도 좌표 찍기 새 모양 · 사냥꾼 펫 만족도 고침", "와이번 · 그리폰 · 박쥐를 타면 화면 위 가운데 띠 (목적지 · 경유지 줄 · 남은 시간 · 도착 시각 · 남은 거리 · 다음 지점에서 내리기 · /르엘비행 미리 보기) · M 지도 좌표 찍기가 위 좌표 알약 안으로 (분홍 핀 = 칸 열기 · 마우스 좌표 · 내 위치 · 최근 핀 3개) · 펫 만족도 · 충성도 고리가 진짜 펫에서 안 나오던 것 고침" },
     { "1.3.60", "펫 만족도 · 충성도 고리 · 휴식 Zz · 퀘 내용 전부 · 로아식 초대", "사냥꾼 펫 초상화 고리 6조각 (색 = 만족도 · 조각 = 충성도) · 시험 펫 (허브 > 펫) · 쉬는 곳이면 내 초상화에 Zz 배지 + 떠오르는 z · L 퀘스트 판 내용 끝까지 + 할 일 강조 · 로아식 대상 줄 오른쪽 클릭 = 파티 초대 메뉴 · 템 추천 점수 고침" },
@@ -1900,6 +1924,7 @@ local NEWS = {
 
 -- 미리 보기 단추: 기능마다 게임 안에서 진짜 모습 띄우기
 local PREVIEW = {
+    LeelUI_BuffRing = { "게임에서 보기", function() if SlashCmdList.LEELBUFFPOR then SlashCmdList.LEELBUFFPOR() end end },
     LeelUI = { "각성 미리 보기", function() if SlashCmdList.LEELAWAKE then SlashCmdList.LEELAWAKE("") end end },
     LeelUI_Party = { "가짜 파티 띄우기", function()
         if InCombatLockdown() then Print("전투가 끝나면 볼 수 있어요.") return end
@@ -6164,6 +6189,69 @@ PV.LeelUI_RankUp = function(st)
         if k == "toast" then spot.Show(toast, toast, text)
         elseif k == "mark" then spot.Show(slot, slot, text)
         else spot.Show(toast, bar, text) end
+    end
+    return v
+end
+
+-- 버프 고리: 고른 버프를 실제 모양으로 (없으면 예시 셋) · 충전이 쌓였다 줄고 시간이 흘러요
+PV.LeelUI_BuffRing = function(st)
+    local v = CreateFrame("Frame", nil, st); v:SetSize(520, 170); v:SetPoint("CENTER")
+    v.items = {}
+    local function Build()
+        for _, it in ipairs(v.items) do it.w:Hide(); it.lab:Hide() end
+        v.items = {}
+        local list = (ns.BuffRingDB and ns.BuffRingDB().list) or {}
+        local src = {}
+        for _, e in ipairs(list) do src[#src + 1] = { name = e.name, style = e.style or "timer", icon = e.icon } end
+        if #src == 0 then
+            src = { { name = "일월식", style = "eclipse" }, { name = "소용돌이치는 무기", style = "vortex" }, { name = "열기", style = "flame" } }
+            v.hint = v.hint or ns.Font(v, 10.5, C.tx2)
+            v.hint:SetPoint("BOTTOM", 0, 2); v.hint:SetText("예시예요 · [볼 버프 고르기]로 내 버프를 넣어 보세요"); v.hint:Show()
+        elseif v.hint then v.hint:Hide() end
+        local n = #src
+        for i, d in ipairs(src) do
+            if ns.BuffRingNewWidget then
+                local w = ns.BuffRingNewWidget(d.style, v)
+                w:ClearAllPoints(); w:SetPoint("CENTER", v, "CENTER", (i - (n + 1) / 2) * 120, 12)
+                w:SetScale(1.15)
+                if w.icon then
+                    local ic = d.icon
+                    w.icon:SetTexture(ic or 134400)
+                end
+                local lab = ns.Font(v, 11.5, C.tx2); lab:SetPoint("TOP", w, "BOTTOM", 0, 2); lab:SetText(d.name or "")
+                v.items[#v.items + 1] = { w = w, lab = lab, style = d.style }
+            end
+        end
+    end
+    local function Sig()
+        local list = (ns.BuffRingDB and ns.BuffRingDB().list) or {}
+        if #list == 0 then return "_ex" end
+        local t = {}
+        for _, e in ipairs(list) do t[#t + 1] = (e.name or "") .. (e.style or "timer") end
+        return table.concat(t, "|")
+    end
+    v:SetScript("OnUpdate", function(self)
+        local t = GetTime() % 8
+        for _, it in ipairs(self.items) do
+            local S = ns.BuffRingStyles and ns.BuffRingStyles[it.style]
+            local max = S and S.max or 0
+            local fr = math.max(0, 1 - t / 7.5)
+            if max > 0 and ns.BuffRingSetPips then
+                local n = math.min(max, 1 + math.floor(t / 0.8))
+                if t > 0.8 * max + 1.5 then n = math.max(1, max - math.floor((t - 0.8 * max - 1.5) / 0.9)) end
+                ns.BuffRingSetPips(it.w, n)
+            end
+            if it.w.Anim then pcall(it.w.Anim, it.w, fr, GetTime()) end
+            if it.w.time then it.w.time:SetValue(fr) end
+            if it.w.cd and (not it.w.pvCd or t < it.w.pvT) then it.w.pvCd = true; it.w.cd:SetCooldown(GetTime() - t, 7.5) end
+            it.w.pvT = t
+        end
+    end)
+    function v:Update()
+        local s = Sig()
+        if s ~= self.sig then self.sig = s; Build() end
+        local sw, sh = st:GetWidth() or 640, st:GetHeight() or 160
+        self:SetScale(math.max(0.6, math.min(1.4, (sw - 16) / 520, (sh - 10) / 170)))
     end
     return v
 end

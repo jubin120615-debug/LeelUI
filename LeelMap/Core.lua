@@ -821,9 +821,13 @@ local function CreateCoords()
         local hp = coords.hdr
         if hp then
             hp.me:SetText(coords.me:GetText() or "-"); hp.cur:SetText(cs or "-")
-            local base = 12 + hp.me:GetStringWidth() + 6 + (hp.extra or 6)
+            -- 너비는 글자 길이에 흔들리지 않게: 내 좌표는 지금까지 가장 긴 폭, "마우스" 글자 폭은 한 번 재 둔 값
+            --   (전엔 "마우스"를 뺄 때 폭이 줄어서 다음 순간 다시 넣고 · 빼고를 반복했어요 · 비행 중 깜빡임)
+            hp.meMax = math.max(hp.meMax or 0, hp.me:GetStringWidth())
+            if not hp.labelW and hp.curL:GetText() and hp.curL:GetText() ~= "" then hp.labelW = hp.curL:GetStringWidth() end
+            local base = 12 + hp.meMax + 6 + (hp.extra or 6)
             local mouseW = 7 + hp.dot:GetStringWidth() + 5 + math.max(52, hp.cur:GetStringWidth())
-            local labelW = 7 + hp.curL:GetStringWidth() - 2
+            local labelW = 7 + (hp.labelW or 40) - 2
             -- 왼쪽 지역 이름 · 레벨 알약과 안 겹치게: 자리가 모자라면 "마우스" 글자 → 마우스 좌표 순서로 빼요
             local lim
             local pl = header and header.pill
@@ -832,9 +836,12 @@ local function CreateCoords()
             local right = hp:GetRight()
             local avail = (lim and right) and (right - lim - 10) or 9999
             local typing = coords.way and coords.way.box and coords.way.box:IsShown()
+            -- 넓힐 때는 12px 여유가 있어야 (경계에서 왔다 갔다 하지 않게)
+            local cur = hp.mode or 0
+            local function Fits(need, m) return need + ((m < cur) and 12 or 0) <= avail end
             local mode = 0
-            if base + mouseW + labelW > avail then mode = 1 end
-            if base + mouseW > avail then mode = 2 end
+            if not Fits(base + mouseW + labelW, 0) then mode = 1 end
+            if not Fits(base + mouseW, 1) then mode = 2 end
             if typing then mode = math.min(mode, 1) end   -- 입력 중에는 칸 자리를 남겨 둬요
             local w = base + (mode < 2 and mouseW or 0) + (mode < 1 and labelW or 0)
             w = math.floor(w)

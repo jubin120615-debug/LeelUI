@@ -184,10 +184,101 @@ local TABS_DEF = {
     { key = "mat",   label = "재료" },
     { key = "quest", label = "퀘스트" },
     { key = "gray",  label = "회색템" },
+    { key = "junk",  label = "비우기" },   -- 끝난 퀘스트 템 (있을 때만 보여요)
 }
 
+-- 끝난 퀘스트 템: 퀘스트 템인데, 이 템과 이어진 퀘스트가 전부 "이미 끝냄"이고 지금 목록에 없을 때만
+--   이어진 퀘스트 = 가방 API의 시작 퀘스트 + Questie 자료의 관련 퀘스트(relatedQuests · startQuest)
+--   이어진 퀘스트를 하나도 모르면(르엘이 확신 못 하면) 절대 넣지 않아요
+local QInfoFn = CC.GetContainerItemQuestInfo or GetContainerItemQuestInfo
+local relCache = {}
+local function RelatedQuests(itemID)
+    if not itemID then return {} end
+    local r = relCache[itemID]
+    if r then return r end
+    r = {}
+    local DBI = _G.LibQuestieDB and _G.LibQuestieDB.Item
+    if DBI and DBI.Get then
+        local ok1, rq = pcall(DBI.Get, itemID, "relatedQuests")
+        if ok1 and type(rq) == "table" then for _, q in pairs(rq) do if tonumber(q) then r[#r + 1] = tonumber(q) end end end
+        local ok2, sq = pcall(DBI.Get, itemID, "startQuest")
+        if ok2 and tonumber(sq) and tonumber(sq) > 0 then r[#r + 1] = tonumber(sq) end
+    end
+    relCache[itemID] = r
+    return r
+end
+local function DoneQuestItem(bag, slot, info)
+    if not (info and info.itemID) or info.isLocked then return false end
+    local classID = select(12, GetItemInfo(info.hyperlink or info.itemID))
+    if not (classID == 12 or info.isQuestItem == true) then return false end
+    local qs, seen = {}, {}
+    local function add(q) if q and not seen[q] then seen[q] = true; qs[#qs + 1] = q end end
+    if QInfoFn then
+        local ok, a, q2 = pcall(QInfoFn, bag, slot)
+        if ok then if type(a) == "table" then q2 = a.questID end; add(tonumber(q2)) end
+    end
+    for _, q in ipairs(RelatedQuests(info.itemID)) do add(q) end
+    if #qs == 0 then return false end
+    local QL = C_QuestLog
+    local done = QL and QL.IsQuestFlaggedCompleted or IsQuestFlaggedCompleted
+    if not done then return false end
+    for _, q in ipairs(qs) do
+        if QL and QL.IsOnQuest then local ok, on = pcall(QL.IsOnQuest, q); if ok and on then return false end end
+        local ok, d = pcall(done, q)
+        if not (ok and d) then return false end
+    end
+    return true, qs
+end
+ns.BagDoneQuestItem = DoneQuestItem
+-- 비우기: 끝난 퀘스트 템을 한 번에 버려요 (확인 창의 [예]를 누른 그 순간에만)
+function ns.BagJunkDestroy()
+    if InCombatLockdown() then ns.Print("전투가 끝나면 버릴 수 있어요.") return end
+    local pick = CC.PickupContainerItem or PickupContainerItem
+    local n = 0
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, (NumSlots(bag) or 0) do
+            local info = GetInfo(bag, slot)
+            if info and DoneQuestItem(bag, slot, info) then
+                ClearCursor()
+                pick(bag, slot)
+                if CursorHasItem() then DeleteCursorItem(); n = n + 1 end
+                ClearCursor()
+            end
+        end
+    end
+    if n > 0 then
+        pcall(PlaySoundFile, ns.MEDIA .. "discard.ogg", "SFX")
+        if ns.PillToast then ns.PillToast((ns.L("끝난 퀘스트 템 %d개를 버렸어요")):format(n), "hb_bag") else ns.Print((ns.L("끝난 퀘스트 템 %d개를 버렸어요")):format(n)) end
+    else
+        ns.Print("버리지 못했어요. 템을 하나씩 오른쪽 클릭으로 꺼내 버려 주세요.")
+    end
+end
+-- 점검: /르엘가방비우기 = 어떤 템이 왜 "끝난 퀘스트 템"인지
+SLASH_LEELBAGJUNK1 = "/르엘가방비우기"; SLASH_LEELBAGJUNK2 = "/leelbagjunk"
+SlashCmdList.LEELBAGJUNK = function()
+    local P = function(m) print("|cfff2b3c2[르엘 가방]|r " .. m) end
+    P("Questie 자료: " .. ((_G.LibQuestieDB and _G.LibQuestieDB.Item) and "있음" or "없음 (시작 퀘스트만 봐요)"))
+    local n = 0
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, (NumSlots(bag) or 0) do
+            local info = GetInfo(bag, slot)
+            if info then
+                local classID = select(12, GetItemInfo(info.hyperlink or info.itemID))
+                if classID == 12 or info.isQuestItem then
+                    local ok, qs = DoneQuestItem(bag, slot, info)
+                    local rel = RelatedQuests(info.itemID)
+                    P(("%s · %s · 관련 퀘 %s"):format(info.hyperlink or "?", ok and "|cffff6b7a버려도 됨|r" or "남김",
+                        #rel > 0 and table.concat(rel, ",") or "모름"))
+                    if ok then n = n + 1 end
+                end
+            end
+        end
+    end
+    P(("버려도 되는 것 %d개"):format(n))
+end
+
 -- 아이템 분류 (classID: 0 소모품, 2 무기, 4 방어구, 5 시약, 7 직업용품(약초·가죽·천·광석), 12 퀘스트)
-local function Matches(info)
+local function Matches(info, bag, slot)
     if not info then return curTab == "all" and query == "" end
     local ok = true
     if curTab ~= "all" then
@@ -197,7 +288,8 @@ local function Matches(info)
         elseif curTab == "use" then ok = classID == 0
         elseif curTab == "mat" then ok = classID == 7 or classID == 5
         elseif curTab == "quest" then ok = classID == 12 or (info.isQuestItem == true)
-        elseif curTab == "gray" then ok = q == 0 end
+        elseif curTab == "gray" then ok = q == 0
+        elseif curTab == "junk" then ok = bag ~= nil and DoneQuestItem(bag, slot, info) and true or false end
     end
     if ok and query ~= "" then
         local name = info.itemName or (GetItemInfo(info.hyperlink or info.itemID or ""))
@@ -379,9 +471,9 @@ local function UpdateButtonRaw(b, bag, slot)
     local q = info and info.quality
     local isQuest = b.leelQ and b.leelQ:IsShown()
     if isQuest then for _, e in ipairs(b.leelQ.edges) do e:SetAlpha(0) end end
-    local match = Matches(info)
+    local match = Matches(info, bag, slot)
     -- 탭 · 검색에 안 맞아서 흐리게 된 칸은 등급 색을 끄기 (안 그러면 흐린 아이콘 뒤로 색 칸이 통째로 비쳐요)
-    local qc = (not info or not match) and nil or (isQuest and QCOL.quest) or QCOL[q or 1]
+    local qc = (not info or not match) and nil or (curTab == "junk" and { 1, 0.42, 0.48 }) or (isQuest and QCOL.quest) or QCOL[q or 1]
     if not info then
         b.leelBg:SetColor({ 0.20, 0.16, 0.15 }, 1)
     elseif qc then
@@ -452,7 +544,7 @@ local function UpdateButton(b, bag, slot)
         if ns.db then ns.db.bagdbg = ns.db.bagdbg or {}; ns.db.bagdbg.errs = bagErrs end
         if b.leelBg then b.leelBg:SetColor({ 0.24, 0.19, 0.18 }, 1) end
         if b.leelGlow then b.leelGlow:Hide() end
-        b:SetAlpha(Matches(GetInfo(bag, slot)) and 1 or 0.22)
+        b:SetAlpha(Matches(GetInfo(bag, slot), bag, slot) and 1 or 0.22)
     end
 end
 
@@ -587,16 +679,50 @@ local function Refresh()
             if info and info.quality == 0 then gray = gray + 1 end
         end
     end
+    -- 끝난 퀘스트 템 개수 (비우기 탭)
+    local junkN, junkList = 0, {}
+    for bag = 0, SHOW_LAST do
+        for slot = 1, (NumSlots(bag) or 0) do
+            local info = GetInfo(bag, slot)
+            if info and DoneQuestItem(bag, slot, info) then
+                junkN = junkN + 1
+                junkList[#junkList + 1] = { bag = bag, slot = slot, link = info.hyperlink }
+            end
+        end
+    end
+    win.junkList = junkList
+    if curTab == "junk" and junkN == 0 then curTab = "all"; C_Timer.After(0, Refresh) end
+    local RED = { 0.88, 0.25, 0.31 }
     for _, p in ipairs(win.tabs) do
         local on = p.key == curTab
-        p.fill:SetColor(on and C.acc or { 1, 1, 1 }, on and 1 or 0.08)
-        local tc = on and C.ink or C.tx
-        p.fs:SetTextColor(tc[1], tc[2], tc[3]); p.fs:SetShadowColor(0, 0, 0, on and 0 or 0.85)
-        p.fs:SetText(p.key == "gray" and gray > 0 and (p.label .. " " .. gray) or p.label)
+        if p.key == "junk" then
+            p.fill:SetColor(on and RED or RED, on and 1 or 0.55)
+            p.fs:SetTextColor(1, 1, 1); p.fs:SetShadowColor(0, 0, 0, 0.6)
+            p.fs:SetText(p.label .. " " .. junkN)
+            p:SetShown(junkN > 0)
+        else
+            p.fill:SetColor(on and C.acc or { 1, 1, 1 }, on and 1 or 0.08)
+            local tc = on and C.ink or C.tx
+            p.fs:SetTextColor(tc[1], tc[2], tc[3]); p.fs:SetShadowColor(0, 0, 0, on and 0 or 0.85)
+            p.fs:SetText(p.key == "gray" and gray > 0 and (p.label .. " " .. gray) or p.label)
+        end
         p:SetWidth(p.fs:GetStringWidth() + 22)
     end
     local x = PAD
-    for _, p in ipairs(win.tabs) do p:ClearAllPoints(); p:SetPoint("TOPLEFT", win, "TOPLEFT", x, -HEAD - 2); x = x + p:GetWidth() + 5 end
+    for _, p in ipairs(win.tabs) do
+        p:ClearAllPoints()
+        if p:IsShown() then p:SetPoint("TOPLEFT", win, "TOPLEFT", x, -HEAD - 2); x = x + p:GetWidth() + 5 end
+    end
+    -- 비우기 탭에선 아래 찾기 칸 자리에 [끝난 퀘스트 템 N개 버리기]
+    if win.junkBtn then
+        local onJ = curTab == "junk" and junkN > 0
+        win.junkBtn:SetShown(onJ)
+        if win.box then win.box:SetShown(not onJ) end
+        if onJ then
+            win.junkBtn.fs:SetText((ns.L("끝난 퀘스트 템 %d개 버리기")):format(junkN))
+            win.junkBtn:SetWidth(win.junkBtn.fs:GetStringWidth() + 26)
+        end
+    end
 end
 
 local function Pill(parent, text, primary, w)
@@ -701,6 +827,28 @@ local function BuildWindow()
     box:SetScript("OnEditFocusGained", function(self) self.bg:SetColor({ 1, 1, 1 }, 0.16) end)
     box:SetScript("OnEditFocusLost", function(self) self.bg:SetColor({ 1, 1, 1 }, 0.08) end)
     win.box = box
+
+    -- 비우기 탭: 한 번에 버리기 (한 번 더 물어봐요)
+    local jb = Pill(win, "끝난 퀘스트 템 버리기", false, 180)
+    jb.fill:SetColor({ 0.88, 0.25, 0.31 }, 1)
+    jb.fs:SetTextColor(1, 1, 1)
+    jb:SetScript("OnEnter", function(self) self.fill:SetColor({ 1, 0.36, 0.42 }, 1) end)
+    jb:SetScript("OnLeave", function(self) self.fill:SetColor({ 0.88, 0.25, 0.31 }, 1) end)
+    jb:SetPoint("LEFT", sort, "RIGHT", 6, 0)
+    jb:Hide()
+    StaticPopupDialogs["LEELUI_BAG_JUNK"] = {
+        text = "%s", button1 = ns.L("버리기"), button2 = ns.L("그만"), timeout = 0, whileDead = 1, hideOnEscape = 1,
+        OnAccept = function() if ns.BagJunkDestroy then ns.BagJunkDestroy() end end,
+    }
+    jb:SetScript("OnClick", function()
+        local L = win.junkList or {}
+        if #L == 0 then return end
+        local names = {}
+        for i, d in ipairs(L) do if i <= 8 then names[#names + 1] = d.link or "?" end end
+        if #L > 8 then names[#names + 1] = (ns.L("…외 %d개")):format(#L - 8) end
+        StaticPopup_Show("LEELUI_BAG_JUNK", (ns.L("이미 끝낸 퀘스트 템 %d개를 버릴까요?\n되돌릴 수 없어요.\n\n%s")):format(#L, table.concat(names, "\n")))
+    end)
+    win.junkBtn = jb
 
     win.money = ns.Font(win, 12)
     if ns.NUM then win.money:SetFont(ns.NUM, 15, "") end

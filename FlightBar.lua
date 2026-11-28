@@ -22,7 +22,7 @@ local BAT = { [1420] = true, [1458] = true, [1421] = true, [1424] = true, [1422]
 local function DB() return ns.db or {} end
 local function On() return DB().flyBar ~= false end
 local function Times() local d = ns.db; if not d then return {} end; d.flyTimes = d.flyTimes or {}; return d.flyTimes end
-local function Speed() return (ns.db and ns.db.flySpeed) or 27 end   -- 야드/초 (지점 사이 직선 기준)
+local function Speed() return (ns.db and ns.db.flySpeed) or 20 end   -- 야드/초 (지점 사이 직선 기준 · 실제 길은 굽어서 조금 느리게 잡아요)
 local function Secret(v) return ns.IsSecret and ns.IsSecret(v) end
 
 local function Short(name)
@@ -129,7 +129,7 @@ local function SaveLeg(k, secs)
     local l = route.len[k]
     if l and l > 50 and ns.db then
         local v = l / secs
-        if v > 8 and v < 80 then ns.db.flySpeed = math.floor(((ns.db.flySpeed or 27) * 0.7 + v * 0.3) * 10 + 0.5) / 10 end
+        if v > 8 and v < 80 then ns.db.flySpeed = math.floor(((ns.db.flySpeed or 20) * 0.7 + v * 0.3) * 10 + 0.5) / 10 end
     end
 end
 
@@ -163,6 +163,8 @@ local function Build()
     f.zone = ns.Font(f, 12, { 0.66, 0.59, 0.57 }); f.zone:SetPoint("LEFT", f.to, "RIGHT", 5, 0)
     f.from = ns.Font(f, 11.5, { 0.66, 0.59, 0.57 }); f.from:SetPoint("TOPLEFT", f.to, "BOTTOMLEFT", 0, -3)
     f.time = ns.Num(f, 26, { 1, 1, 1 }); f.time:SetPoint("TOPRIGHT", -16, -7)
+    -- "곧 도착"은 한글이라 숫자 글꼴(한글 없음) 대신 르엘 글꼴로
+    f.soon = ns.Font(f, 17, { 1, 0.84, 0.88 }); f.soon:SetPoint("TOPRIGHT", -16, -11); f.soon:Hide()
     f.about = ns.Font(f, 11, C.tx2); f.about:SetPoint("RIGHT", f.time, "LEFT", -4, -2); f.about:SetText(L("약"))
     f.eta = ns.Font(f, 11, { 0.66, 0.59, 0.57 }); f.eta:SetPoint("TOPRIGHT", f.time, "BOTTOMRIGHT", 0, -1)
 
@@ -283,9 +285,22 @@ local function PlayerPos()
 end
 
 -- 구간 시간: 날아본 시간 또는 거리 ÷ 속도
+-- OpenMap이 재 둔 비행 시간 (OpenMap을 쓰는 사람만 · "출발 전체 이름|도착 전체 이름" = 초)
+local function OpenMapTime(a, b)
+    local d = _G.OpenMapDB
+    local t = d and d.worldmap and d.worldmap.flightTimes
+    if type(t) ~= "table" or not (a and b) then return end
+    local v = t[a .. "|" .. b]
+    if type(v) == "number" and v > 5 then return v end
+end
+
+-- 구간 시간: ① 내가 날아본 시간 ② OpenMap이 재 둔 시간 ③ 거리 ÷ 속도 (어림 · "약")
 local function LegTime(j)
     local m = Times()[LegKey(j)]
     if m then return m, false end
+    local s = route.stops
+    local om = s[j] and s[j + 1] and OpenMapTime(s[j][1], s[j + 1][1])
+    if om then return om, false end
     return (route.len[j] or 0) / Speed(), true
 end
 
@@ -298,7 +313,8 @@ local function ByTime()
         local T = LegTime(j)
         if el < acc + T or j == n then
             fly.legStart = fly.started + acc
-            return j, math.max(0, math.min(1, (el - acc) / math.max(1, T)))
+            -- 예상보다 오래 걸리면 끝 바로 앞(97%)에서 기다려요 (도착 전에 끝에 닿지 않게)
+            return j, math.max(0, math.min(j == n and 0.97 or 1, (el - acc) / math.max(1, T)))
         end
         acc = acc + T
     end
@@ -330,8 +346,9 @@ local function Paint()
     local remD = (route.len[k] or 0) * (1 - t)
     local remT, guess = 0, false
     local m, g = LegTime(k)
-    if not g then remT = math.max(0, m - (GetTime() - fly.legStart))
-    else remT = m * (1 - t); guess = true end
+    -- 지금 구간: 늘 "구간 시간 − 이 구간에서 지난 시간" (직선 위치로 재면 굽은 길 끝에서 너무 일찍 0이 돼요)
+    remT = math.max(0, m - (GetTime() - fly.legStart))
+    if g then guess = true end
     local m = not g and m or nil
     for j = k + 1, #s - 1 do
         remD = remD + (route.len[j] or 0)
@@ -345,13 +362,23 @@ local function Paint()
         remT = m and math.max(0, m - (GetTime() - fly.legStart)) or remD / Speed()
         guess = not m
     end
-    bar.time:SetText(Clock(remT))
-    bar.about:SetShown(guess)
+    -- 남은 시간이 0인데 아직 날고 있으면: "곧 도착" (0:00 에 멈춰 있지 않게)
+    if remT < 1 then
+        bar.time:Hide(); bar.soon:SetText(L("곧 도착")); bar.soon:Show(); bar.about:SetShown(false)
+        -- 아래 줄은 "곧 도착" 밑으로 (숨긴 시간 숫자에 붙어 있으면 겹쳐요)
+        bar.eta:ClearAllPoints(); bar.eta:SetPoint("TOPRIGHT", bar.soon, "BOTTOMRIGHT", 0, -3)
+        fly.over = true
+    else
+        bar.soon:Hide(); bar.time:Show(); bar.time:SetText(Clock(remT)); bar.about:SetShown(guess)
+        bar.eta:ClearAllPoints(); bar.eta:SetPoint("TOPRIGHT", bar.time, "BOTTOMRIGHT", 0, -1)
+    end
     local meters = remD * 0.9144
     local dist = meters >= 1000 and ("%.1fkm"):format(meters / 1000) or ("%dm"):format(math.floor(meters / 10 + 0.5) * 10)
     local when = date("%H:%M", time() + math.floor(remT + 0.5))
     local target = fly.early and Short(s[math.min(k + 1, #s)][1]) or nil
-    if target then
+    if remT < 1 then
+        bar.eta:SetText((L("거의 다 왔어요 · 남은 거리 %s")):format(dist))
+    elseif target then
         bar.eta:SetText((L("%s에서 내려요 · %s 도착 · 남은 거리 %s")):format(target, when, dist))
     else
         bar.eta:SetText((L("%s 도착 · 남은 거리 %s")):format(when, dist))
@@ -393,13 +420,34 @@ local function Stop()
     if bar then bar:Hide() end
 end
 
+-- 비행 중 /reload 해도 이어지게: 경로 · 뜬 시각을 저장해 뒀다가 다시 읽어요 (이 캐릭터 · 30분 안)
+local function Me() return (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "") end
+local function SaveNow()
+    if not (ns.db and route and fly) or fly.test then return end
+    local now, nowE = GetTime(), time()
+    ns.db.flyNow = { who = Me(), route = route, leg = fly.leg, early = fly.early,
+        startE = nowE - (now - fly.started), legE = nowE - (now - fly.legStart) }
+end
+local function LoadNow()
+    local d = ns.db and ns.db.flyNow
+    if not (d and d.route and d.who == Me() and d.startE and time() - d.startE < 1800) then return end
+    local now, nowE = GetTime(), time()
+    route = d.route
+    fly = { leg = d.leg or 1, early = d.early, started = now - (nowE - d.startE), legStart = now - (nowE - (d.legE or d.startE)) }
+    return true
+end
+
 local function Update()
     local on = UnitOnTaxi and UnitOnTaxi("player")
     if on and pending then
         route, pending = pending, nil
         fly = { leg = 1, legStart = GetTime(), started = GetTime() }
+        SaveNow()
+    elseif on and not route then
+        LoadNow()
     end
     if not on then
+        if ns.db then ns.db.flyNow = nil end
         -- 내렸어요: 마지막 구간 시간 저장 (끝까지 갔을 때 · 일찍 내리기로 다음 지점에 내렸을 때)
         if route and fly and not fly.test then
             if fly.posSeen then
@@ -420,7 +468,13 @@ local function Update()
     bar.Paint = Paint
     if not bar:IsShown() then bar:Show(); Layout() end
     Paint()
-    if not ticker then ticker = C_Timer.NewTicker(0.25, function() pcall(Paint) end) end
+    if not ticker then
+        local n = 0
+        ticker = C_Timer.NewTicker(0.25, function()
+            pcall(Paint)
+            n = n + 1; if n % 8 == 0 then pcall(SaveNow) end   -- 2초마다 진행 저장
+        end)
+    end
 end
 ns.FlightBarUpdate = function() if route and fly then if On() then Update() else Stop() end end end
 

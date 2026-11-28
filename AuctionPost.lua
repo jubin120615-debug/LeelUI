@@ -67,6 +67,22 @@ local byKey = {}
 local function Loc(bag, slot) return ItemLocation and ItemLocation:CreateFromBagAndSlot(bag, slot) end
 local function KeyOf(e) return e.com and ("c" .. e.id) or ("i" .. e.bag .. ":" .. e.slot) end
 
+-- 전문 기술 도구는 팔지 않아요 (무두질 칼 · 곡괭이 · 대장장이 망치 · 스패너 · 낚싯대 …)
+local TOOL_ID = { [2901] = true, [7005] = true, [5956] = true, [6219] = true, [6256] = true, [6365] = true, [6366] = true,
+    [6367] = true, [12225] = true, [19022] = true, [19970] = true, [12709] = true, [9465] = true, [778] = true, [1819] = true,
+    [756] = true, [1959] = true, [20723] = true, [16207] = true, [6218] = true, [6339] = true, [11130] = true, [11145] = true }
+local TOOL_WORDS = { "무두질 칼", "가죽 벗기는 칼", "곡괭이", "채광용", "대장장이 망치", "스패너", "낚싯대",
+    "skinning knife", "mining pick", "blacksmith hammer", "arclight spanner", "fishing pole", "runed copper rod", "마력 깃든" }
+local function IsTool(id, name)
+    if TOOL_ID[id] then return true end
+    local n = tostring(name or ""):lower()
+    for _, w in ipairs(TOOL_WORDS) do if n:find(w:lower(), 1, true) then
+        if w == "마력 깃든" then return n:find("마법막대", 1, true) ~= nil end   -- 마력 깃든 ~ 마법막대 (마법부여 도구)
+        return true
+    end end
+    return false
+end
+
 local function Collect()
     local d = DB()
     local old = byKey
@@ -94,7 +110,8 @@ local function Collect()
                             e.low, e.lowT, e.mine, e.price, e.state, e.why, e.key = o.low, o.lowT, o.mine, o.price, o.state, o.why, o.key
                             if e.state == "posting" then e.state = "ready" end
                         end
-                        if d.skip[e.id] then e.state, e.why = "skip", "늘 빼기" end
+                        if d.skip[e.id] then e.state, e.why = "skip", "늘 빼기"
+                        elseif IsTool(e.id, e.name) and not (d.toolOk and d.toolOk[e.id]) then e.state, e.why = "skip", "전문 기술 도구" end
                         byKey[k] = e
                         list[#list + 1] = e
                     end
@@ -107,8 +124,9 @@ local function Collect()
         if o.state == "done" and not byKey[k] then byKey[k] = o; list[#list + 1] = o end
     end
     table.sort(list, function(a, b)
-        local oa = (a.state == "done" and 0) or (a.state == "skip" and 2) or 1
-        local ob = (b.state == "done" and 0) or (b.state == "skip" and 2) or 1
+        -- 올릴 것 먼저 · 빼기 · 다 올린 것은 맨 아래 (올릴 때마다 목록이 위로 밀려 올라가지 않게)
+        local oa = (a.state == "done" and 2) or (a.state == "skip" and 1) or 0
+        local ob = (b.state == "done" and 2) or (b.state == "skip" and 1) or 0
         if oa ~= ob then return oa < ob end
         return (a.name or "") < (b.name or "")
     end)
@@ -119,7 +137,7 @@ end
 ----------------------------------------------------------------------
 local function Decide(e)
     local d = DB()
-    if e.state == "done" or (e.state == "skip" and e.why == "늘 빼기") then return end
+    if e.state == "done" or (e.state == "skip" and (e.why == "늘 빼기" or e.why == "전문 기술 도구")) then return end
     if e.low == nil then e.state = "wait"; return end
     local unit
     if e.low == false then   -- 경매장에 매물이 없어요
@@ -319,6 +337,7 @@ local function Row(i)
         local e = self.e; if not e or btn ~= "RightButton" then return end
         local d = DB()
         if d.skip[e.id] then d.skip[e.id] = nil; e.state, e.why = "wait", nil
+        elseif e.why == "전문 기술 도구" then d.toolOk = d.toolOk or {}; d.toolOk[e.id] = true; e.state, e.why = "wait", nil
         else d.skip[e.id] = true; e.state, e.why = "skip", "늘 빼기" end
         Decide(e); Paint()
     end)
@@ -336,6 +355,14 @@ function Paint()
     end
     P.count:SetText(done .. "/" .. total)
     local maxOff = math.max(0, #list - MAXROWS)
+    -- 다음에 올릴 템이 바뀌면 그 줄이 보이게 (목록 맨 위로 튀지 않고, 보고 있던 자리 근처를 지켜요)
+    local nxt = Next()
+    if nxt and nxt ~= P.lastNext then
+        P.lastNext = nxt
+        local idx
+        for i, e in ipairs(list) do if e == nxt then idx = i break end end
+        if idx and (idx <= off or idx > off + MAXROWS) then off = math.max(0, idx - 2) end
+    end
     if off > maxOff then off = maxOff end
     for i = 1, MAXROWS do
         local r = Row(i)
