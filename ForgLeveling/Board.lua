@@ -650,6 +650,29 @@ local function ZoneKey(e)
     return e.zone or "기타"
 end
 
+-- 비행 지도 도우미(TaxiHelp)용: 퀘마다 갈 지역 · 자리
+--   완료 = 반납 NPC 지역 (Leel Quest 묶음과 같음) · 하는 중 = 목표 지역
+--   { title, done, zone, map, x, y (0~100), npc }
+function ns.LQSpots()
+    if not log or #log == 0 then pcall(ReadLog) end
+    local out = {}
+    for _, e in ipairs(log or {}) do
+        local z = ZoneKey(e)
+        local sp = { title = e.title, done = e.done and true or false, zone = z, id = e.id }
+        if e.done then
+            local t = TurnInInfo(e)
+            if t then sp.map, sp.x, sp.y, sp.npc = t.map, t.x, t.y, NpcKo(t.npc) end
+        else
+            pcall(QuestiePos, e, PlayerMap(), nil, nil)
+            local c = e.id and qieCache[e.id]
+            if c then for _, p in ipairs(c.obj or {}) do if p.map and not p.qdone then sp.map, sp.x, sp.y = p.map, p.x, p.y; break end end end
+        end
+        out[#out + 1] = sp
+    end
+    return out
+end
+_G.LeelQuestSpots = function() local ok, r = pcall(ns.LQSpots); return ok and r or nil end
+
 local function GamePos(id, m)
     if not (id and m) then return end
     local function On(map)

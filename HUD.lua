@@ -557,6 +557,17 @@ local function UpdateClass(f)
     PlaceHpValue(f, shown)
 end
 
+-- 르엘 토끼 그림: "직업 토끼"면 내 직업 색 배경 토끼 (media/pv_leel_WARRIOR …) · 아니면 분홍 토끼
+local BUNNY_CLASS = { WARRIOR = 1, PALADIN = 1, HUNTER = 1, ROGUE = 1, PRIEST = 1, SHAMAN = 1, MAGE = 1, WARLOCK = 1, DRUID = 1 }
+function ns.LeelBunnyTex()
+    local PT = ns.db and ns.db.hudText and ns.db.hudText.player
+    if PT and PT.porFace == "bunnyClass" then
+        local _, file = UnitClass("player")
+        if file and BUNNY_CLASS[file] then return ns.MEDIA .. "pv_leel_" .. file end
+    end
+    return ns.MEDIA .. "pv_leel"
+end
+
 local function UpdateInfo(f)
     local u = f.unit
     if not UnitExists(u) then return end
@@ -582,7 +593,7 @@ local function UpdateInfo(f)
     f.portrait.tex:SetTexCoord(0, 1, 0, 1)
     -- 내 창: 허브에서 "르엘 토끼"를 고르면 캐릭터 얼굴 대신 토끼 (시연 그림과 같은 토끼)
     local PT = ns.db and ns.db.hudText and ns.db.hudText.player
-    if u == "player" and PT and PT.porFace == "bunny" then f.portrait.tex:SetTexture(ns.MEDIA .. "pv_leel")
+    if u == "player" and PT and (PT.porFace == "bunny" or PT.porFace == "bunnyClass") then f.portrait.tex:SetTexture(ns.LeelBunnyTex())
     else SetPortraitTexture(f.portrait.tex, u) end
     if ns.HudPorEdge then ns.HudPorEdge(f) end
 end
@@ -991,7 +1002,7 @@ function ns.BuildHudPreview(parent)
         ns.SetText(p.name, "르엘")
         p.name:SetTextColor(C.acc[1], C.acc[2], C.acc[3])
         p.lv:SetText("60"); p.lv:SetTextColor(C.tx[1], C.tx[2], C.tx[3])
-        p.portrait.tex:SetTexture(ns.MEDIA .. "pv_leel"); p.portrait.tex:SetTexCoord(0, 1, 0, 1)
+        p.portrait.tex:SetTexture(ns.LeelBunnyTex()); p.portrait.tex:SetTexCoord(0, 1, 0, 1)
         if p.portrait.tex.SetDesaturated then p.portrait.tex:SetDesaturated(false) end
         if p.cls then
             p.cls.icon:SetTexture(ns.MEDIA .. "bunny"); p.cls.icon:SetTexCoord(0, 1, 0, 1)
@@ -1012,7 +1023,7 @@ function ns.BuildHudPreview(parent)
         -- 대상도 내 창과 같은 모형 '르엘' (LV 60 · 9999 · 토끼 초상화)
         ns.SetText(t.name, "르엘"); t.name:SetTextColor(C.acc[1], C.acc[2], C.acc[3])
         t.lv:SetText("60"); t.lv:SetTextColor(C.tx[1], C.tx[2], C.tx[3])
-        t.portrait.tex:SetTexture(ns.MEDIA .. "pv_leel"); t.portrait.tex:SetTexCoord(0, 1, 0, 1)
+        t.portrait.tex:SetTexture(ns.LeelBunnyTex()); t.portrait.tex:SetTexCoord(0, 1, 0, 1)
         if t.portrait.tex.SetDesaturated then t.portrait.tex:SetDesaturated(false) end
         if t.cls then
             t.cls.icon:SetTexture(ns.MEDIA .. "bunny"); t.cls.icon:SetTexCoord(0, 1, 0, 1)

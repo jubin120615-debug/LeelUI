@@ -285,3 +285,27 @@ P[#P + 1] = { "^귓속말 · (.+)$", "Whisper · %1" }
 P[#P + 1] = { "^(%d+)분$", "%1m" }
 P[#P + 1] = { "^(%d+)시간$", "%1h" }
 P[#P + 1] = { "^(%d+)일$", "%1d" }
+
+-- 비행 지도 도우미
+E["빠른 이동"] = "Quick travel"; E["비행 지점 · 지역 찾기"] = "Find flight point · zone"; E["바로 날아가기"] = "Fly now"
+E["퀘스트 있는 곳"] = "Where your quests are"; E["퀘 %d"] = "Q %d"; E["반납 %d"] = "Turn in %d"; E["퀘 %d · 반납 %d"] = "Q %d · turn in %d"
+E["클릭 = 경로 보기 · 두 번 = 바로 날아가기"] = "Click = show route · double-click = fly now"; E["이 지도에 퀘스트 있는 지역이 없어요"] = "No quest zones on this map"
+E["출발"] = "Start"; E["약 "] = "~"; E["총 "] = "Total "; E["여기"] = "Here"; E["비행 지도 도우미"] = "Flight map helper"
+E["비행 조련사 지도 옆 · 지점 찾기 · 경로 카드(시간 · 비용) · 퀘스트 있는 곳 배지 (/르엘비행지도)"] = "Next to the flight master map · search points · route card (time · cost) · quest badges (/leeltaxi)"
+E["탈것"] = "Mounted"; E["걸어서"] = "On foot"; E["쪽 "] = " · "; E["에서 내려서"] = " · land here"
+E["미등록 비행 지점"] = "flight point not learned"; E["지역 가운데"] = "zone center"; E["비행 지점"] = "flight point"
+E[" 거쳐"] = " via"
+E["이 지도 밖 · "] = "Not on this map · "
+E["어디로 갈까요?"] = "Where to?"; E["지역 · 비행 지점 찾기"] = "Find zone · flight point"; E["%d초"] = "%ds"; E["%d분"] = "%dm"
+E["지금 여기"] = "You're here"; E["달려서 %s"] = "Ride %s"; E["날아서 %s + 달려서 %s"] = "Fly %s + ride %s"; E["날아서 %s"] = "Fly %s"
+E["여기서 할 일"] = "Things to do here"; E["%s에서 %s쪽으로"] = "From %s, head %s"; E["%s에서 내려 %s쪽으로"] = "Land at %s, head %s"; E["%d번 갈아타기"] = "%d transfers"
+E["%s까지 날기"] = "Fly to %s"; E[" 갈아타기"] = " transfer"; E["%s쪽으로 달리기"] = "Ride %s"; E["내려서 %s쪽으로 달리기"] = "Land, then ride %s"
+E["%s 비행 지점 찍기"] = "Learn the %s flight point"; E["다음부터는 바로 날아가요"] = "Next time you can fly straight there"; E["여기서 바로 출발하세요"] = "Set off from here"
+E["여기서 할 일이에요"] = "This is right here"; E["%s로 날아가기"] = "Fly to %s"; E["누르면 지도에 길 · 두 번 = 바로 출발"] = "Click = route on map · double-click = go"
+E["여기 · "] = "Here · "; E["가야 할 곳"] = "Places to go"; E["찾는 곳이 없어요"] = "Nothing found"; E["이 지도에 퀘스트 있는 곳이 없어요"] = "No quest places on this map"
+E["다른 대륙 · 던전"] = "Other continents · dungeons"; E["다른 대륙 · 던전 %d곳"] = "Other continents · dungeons (%d)"
+E["배 %s"] = "Boat %s"; E["%s → %s · 내려서 %s쪽으로"] = "%s → %s · then head %s"; E["%s 타는 곳까지 달리기"] = "Ride to the %s"; E["쪽"] = ""
+E["%s 타고 %s까지"] = "Take the %s to the %s"; E["기다리는 시간 포함 약 "] = "~incl. waiting "
+E["언더시티 비행선"] = "Undercity zeppelin"; E["오그리마 비행선"] = "Orgrimmar zeppelin"; E["그롬골 비행선"] = "Grom'gol zeppelin"; E["무법항 배"] = "Booty Bay boat"
+E["톱니항 배"] = "Ratchet boat"; E["메네실 항구 배"] = "Menethil boat"; E["테라모어 배"] = "Theramore boat"; E["아우버다인 배"] = "Auberdine boat"
+E["총 %s"] = "%s total"; E["%s행"] = "to %s"; E["배"] = "Boat"

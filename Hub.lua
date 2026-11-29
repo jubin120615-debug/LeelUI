@@ -180,10 +180,10 @@ local MODULES = {
               set = function(v) if ns.SetHudText then ns.SetHudText("player", "porOff", not v) end end,
               more = "내 창 왼쪽 초상화를 쓰거나 안 써요. 직업 아이콘은 체력 바 앞에 그대로 있어요.\n안 써도 이름 · 체력 바 자리는 그대로예요." },
             { t = "seg", label = "초상화 그림", hint = "내 얼굴 대신 르엘 토끼", hl = "por",
-              options = { { "캐릭터 얼굴", "face" }, { "르엘 토끼", "bunny" } },
+              options = { { "캐릭터 얼굴", "face" }, { "직업 토끼", "bunnyClass" }, { "분홍 토끼", "bunny" } },
               get = function() return (ns.db.hudText and ns.db.hudText.player and ns.db.hudText.player.porFace) or "face" end,
               set = function(v) if ns.SetHudText then ns.SetHudText("player", "porFace", v) end end,
-              more = "르엘 토끼 = 소개 그림의 분홍 토끼가 내 초상화로 · 쓰러지면 회색이 돼요." },
+              more = "직업 토끼 = 르엘 토끼 배경이 내 직업 색으로 (전사 갈색 · 사제 흰색 …)\n분홍 토끼 = 소개 그림의 분홍 토끼 그대로 · 쓰러지면 회색이 돼요." },
             { t = "slider", label = "초상화 크기", min = 50, max = 150, step = 5, fmt = "%d%%", noPeek = true, hl = "por",
               get = function() return (ns.db.hudText and ns.db.hudText.player and tonumber(ns.db.hudText.player.porScale)) or 100 end,
               set = function(v) if ns.SetHudText then ns.SetHudText("player", "porScale", v) end end,
@@ -643,6 +643,9 @@ local MODULES = {
             { t = "toggle", label = "비행 남은 시간 띠", hint = "비행할 때 화면 위 가운데 · 경유지 · 남은 시간 · 도착 시각 · 남은 거리 (/르엘비행 = 미리 보기)", sec = 3,
               get = function() return ns.db.flyBar ~= false end,
               set = function(v) ns.db.flyBar = v and true or false; if ns.FlightBarUpdate then ns.FlightBarUpdate() end end },
+            { t = "toggle", label = "비행 지도 도우미", hint = "비행 조련사 지도 옆 · 지점 찾기 · 경로 카드(시간 · 비용) · 퀘스트 있는 곳 배지 (/르엘비행지도)", sec = 3,
+              get = function() return ns.db.taxiHelp ~= false end,
+              set = function(v) if ns.TaxiHelpToggle then ns.TaxiHelpToggle(v) else ns.db.taxiHelp = v and true or false end end },
             { t = "seg", label = "페이지 넘기기 키", hint = "왼쪽 10칸만 바뀌어요", sec = 3,
               dimIf = function() return not (ns.ABarDB and ns.ABarDB().style == "wing") end, dimWhy = "날개 모양에서만",
               options = { { "끔", "off" }, { "Z · X", "zx" } },
@@ -1851,6 +1854,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.65", "비행 지도 도우미 · 직업 토끼 초상화", "비행 조련사 지도 옆 \"어디로 갈까요?\" · 반납할 곳 · 비행 지점 없는 곳도 가장 빠른 길(비행 + 배 + 달리기) · 미등록 비행 지점을 지도에 파란 ? · 포에버 배 노선 · 초상화 \"직업 토끼\"" },
     { "1.3.64", "모던 모드 대상의 대상 클릭", "모던 모드에서 대상의 대상 상자를 누르면 그 대상으로 바뀌어요 · 마우스를 올리면 툴팁" },
     { "1.3.63", "가방 비우기 탭 · 경매장 목록 고침 · 지도 고른 퀘만 · 비행 띠 이어 보기", "가방에 [비우기] 탭: 끝난 퀘스트 템을 모아 한 번에 버려요 · 경매장 올리기 목록이 위로 튀던 것 · 전문 기술 도구는 건너뛰기 · 지도에 고른 퀘 목표만 보는 알약 · 비행 중 /reload 해도 띠가 이어져요 · 곧 도착 글자 겹침 고침" },
     { "1.3.62", "트레이너 옆 배운 스킬 바구니 · 비행 시간 고침 · 펫 툴팁 · 거리 고침", "트레이너 창 옆에 방금 배운 스킬이 쌓여요 (예전 → 새 레벨 · 단축바 칸) · [단축바 모두 바꾸기] 한 번 · 연달아 배워도 알약 하나에 모아요 · 비행 띠 시간이 안 줄던 것 고침 · 펫 툴팁 줄이 쌓이던 것 · 전투 밖 거리가 늘 10m이던 것 · 지도 좌표 알약이 지역 레벨과 겹치던 것" },

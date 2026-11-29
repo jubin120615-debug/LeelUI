@@ -396,6 +396,8 @@ E["위치를 켜면"] = "When locations are on"
 E["초상화 그림"] = "Portrait art"; E["내 얼굴 대신 르엘 토끼"] = "Leel bunny instead of your face"
 E["캐릭터 얼굴"] = "Character face"; E["르엘 토끼"] = "Leel bunny"
 E["르엘 토끼 = 소개 그림의 분홍 토끼가 내 초상화로 · 쓰러지면 회색이 돼요."] = "Leel bunny = the pink bunny from the preview images as your portrait · turns gray when you die."
+E["직업 토끼"] = "Class bunny"; E["분홍 토끼"] = "Pink bunny"
+E["직업 토끼 = 르엘 토끼 배경이 내 직업 색으로 (전사 갈색 · 사제 흰색 …)\n분홍 토끼 = 소개 그림의 분홍 토끼 그대로 · 쓰러지면 회색이 돼요."] = "Class bunny = the Leel bunny on your class color (warrior tan · priest white …)\nPink bunny = the pink bunny from the preview images · turns gray when you die."
 -- 허브 · 파티 찾기 칸
 E["신청한 사람 위치 · 거리"] = "Applicant location · distance"
 E["게임 파티 찾기 목록에서 신청한 사람이 어디 있는지 보여줘요.\n던전 이름 옆에 지역 · 메모 옆에 거리 말 (같은 곳 · 던전 안 · 입구 · 멀리)."] = "Shows where applicants are in the game's Group Finder list.\nZone next to the dungeon name · distance word next to the note (Same zone · In the dungeon · Gate · Far)."
