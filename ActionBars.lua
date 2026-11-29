@@ -3312,6 +3312,34 @@ local function ExBuild()
     ex.tot.hp = CreateFrame("StatusBar", nil, ex.tot); ex.tot.hp:SetSize(36, 5); ex.tot.hp:SetPoint("BOTTOMRIGHT", -8, 10)
     ex.tot.hp:SetStatusBarTexture(WH); ex.tot.hp:SetStatusBarColor(0.37, 0.83, 0.54)
     local hb = ex.tot.hp:CreateTexture(nil, "BACKGROUND"); hb:SetAllPoints(); hb:SetColorTexture(0, 0, 0, 0.6)
+    -- 클릭 = 그 대상으로 바꾸기: 보안 단추를 따로 UIParent에 두고 상자 위에 겹쳐요
+    --   (상자 부모에 보안 단추를 넣으면 전투 중 대상 창을 켜고 끌 때 막혀요) · 전투 중에 처음 만들게 되면 전투 끝나고 만들어요
+    local function MakeToTClick()
+        if ex.totBtn then return end
+        if InCombatLockdown() then
+            local w = CreateFrame("Frame"); w:RegisterEvent("PLAYER_REGEN_ENABLED")
+            w:SetScript("OnEvent", function(self) self:UnregisterAllEvents(); MakeToTClick() end)
+            return
+        end
+        local b = CreateFrame("Button", "LeelUI_LATargetToT", UIParent, "SecureUnitButtonTemplate")
+        b:SetAllPoints(ex.tot)
+        b:SetFrameStrata(top:GetFrameStrata()); b:SetFrameLevel(top:GetFrameLevel() + 20)
+        b:SetAttribute("unit", "targettarget")
+        b:SetAttribute("*type1", "target")
+        b:RegisterForClicks("AnyUp")
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT"); GameTooltip:SetUnit("targettarget"); GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        ex.totBtn = b
+        local function Sync()
+            if InCombatLockdown() then return end
+            if top:IsShown() then RegisterUnitWatch(b) else UnregisterUnitWatch(b); b:Hide() end
+        end
+        top:HookScript("OnShow", Sync); top:HookScript("OnHide", Sync)
+        Sync()
+    end
+    MakeToTClick()
     -- 같이 치는 파티원 (직업 색 점)
     ex.pt = CreateFrame("Frame", nil, top); ex.pt:SetSize(124, 26); ex.pt:SetPoint("TOPLEFT", ex.tot, "BOTTOMLEFT", 0, -6)
     ex.pt.cap = ns.Font(ex.pt, 8.5, { 0.81, 0.78, 0.77 }); ex.pt.cap:SetPoint("TOPLEFT", 2, 0); ex.pt.cap:SetText("같이 치는 파티원")
