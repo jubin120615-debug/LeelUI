@@ -93,6 +93,7 @@ local function Buttons()
         track = Find(_G.MiniMapTrackingFrame, _G.MiniMapTracking, mc.Tracking),
         cal   = _G.GameTimeFrame,
         pvp   = _G.MiniMapBattlefieldFrame,
+        bis   = ns.BiSMinimapButton and ns.BiSMinimapButton(),   -- 르엘 BiS (별 · 초록 점 = 가방에 더 좋은 템)
         lfg   = Find(_G.MiniMapLFGFrame, _G.LFGMinimapFrame, _G.QueueStatusMinimapButton),
     }
 end
@@ -437,7 +438,7 @@ styles.bar = function()
     local sep = bar:CreateTexture(nil, "ARTWORK")
     sep:SetColorTexture(C.acc[1], C.acc[2], C.acc[3], 0.3); sep:SetSize(1, 16)
     local list = {}
-    for _, k in ipairs({ "mail", "track", "cal", "sun", "comp", "lfg", "pvp" }) do
+    for _, k in ipairs({ "mail", "track", "cal", "sun", "bis", "comp", "lfg", "pvp" }) do
         if B[k] then Orb(B[k], 22, true); list[#list + 1] = B[k] end
     end
     local function Lay()
@@ -505,7 +506,7 @@ styles.tac = function()
     -- 단추: 지도 오른쪽 바깥 네모 칸 세로 줄 (보이는 것만 위에서부터)
     local col = CreateFrame("Frame", nil, skin); col:SetSize(32, 10); col:SetPoint("TOPLEFT", Minimap, "TOPRIGHT", 6, 0)
     local list, plates = {}, {}
-    for _, k in ipairs({ "mail", "track", "cal", "sun", "comp", "lfg", "pvp" }) do
+    for _, k in ipairs({ "mail", "track", "cal", "sun", "bis", "comp", "lfg", "pvp" }) do
         if B[k] then Orb(B[k], 22, true); list[#list + 1] = B[k] end
     end
     local bun = BunnyButton(skin, 22)

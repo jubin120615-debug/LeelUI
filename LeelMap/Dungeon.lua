@@ -54,14 +54,37 @@ local function RoomHere(key)
     end
 end
 
+local ckT, ckV = 0, nil
+local CurrentKeyRaw
 local function CurrentKey()
+    -- 1초에 한 번만 다시 찾아요 (지도 열려 있는 동안 여러 곳에서 자주 불러요)
+    local now = GetTime()
+    if now - ckT < 1 then return ckV end
+    ckT, ckV = now, CurrentKeyRaw()
+    return ckV
+end
+function CurrentKeyRaw()
     if not Data() then return end
     local inInst, kind = IsInInstance()
     if not inInst or (kind ~= "party" and kind ~= "raid") then return end
-    local _, _, _, _, _, _, _, instID = GetInstanceInfo()
-    if not instID or (issecretvalue and issecretvalue(instID)) then return end
+    local iname, _, _, _, _, _, _, instID = GetInstanceInfo()
+    if issecretvalue and issecretvalue(instID) then instID = nil end
     local cands = {}
-    for _, d in ipairs(D.dungeons) do if d.inst == instID then cands[#cands + 1] = d end end
+    if instID then for _, d in ipairs(D.dungeons) do if d.inst == instID then cands[#cands + 1] = d end end end
+    if #cands == 0 then
+        -- 인스턴스 번호가 데이터와 다를 때 (포에버 패치 등): 인스턴스 이름 · 지역 이름으로
+        local names = { iname, GetRealZoneText and GetRealZoneText(), GetZoneText and GetZoneText() }
+        for _, nm in ipairs(names) do
+            if type(nm) == "string" and nm ~= "" and not (issecretvalue and issecretvalue(nm)) then
+                for _, d in ipairs(D.dungeons) do if d.ko == nm or d.en == nm then cands[#cands + 1] = d end end
+                if #cands == 0 then
+                    -- "혈투의 전장" 처럼 날개 이름 앞부분만 같을 때
+                    for _, d in ipairs(D.dungeons) do if d.ko:sub(1, #nm) == nm or d.en:sub(1, #nm) == nm then cands[#cands + 1] = d end end
+                end
+                if #cands > 0 then break end
+            end
+        end
+    end
     if #cands <= 1 then return cands[1] and cands[1].key end
     -- 한 인스턴스에 여러 날개 (붉은십자군 수도원 · 혈투의 전장 …): 게임 지도 번호 · 방 이름으로
     local mid = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
@@ -155,12 +178,18 @@ local function Pin(size)
         b.glow:SetPoint("TOPLEFT", -9, 9); b.glow:SetPoint("BOTTOMRIGHT", 9, -9); b.glow:SetBlendMode("ADD")
         b.fs = b:CreateFontString(nil, "OVERLAY"); b.fs:SetFont(NUM, 19, ""); b.fs:SetPoint("CENTER", 0, 0)
         b.icon = b:CreateTexture(nil, "OVERLAY"); b.icon:SetPoint("CENTER"); b.icon:SetSize(14, 14)
+        -- 르엘 BiS: 이 우두머리가 주는 "내게 좋은 템" 아이콘 (금빛 테 = BiS · 초록 테 = 업그레이드)
+        b.dropEdge = b:CreateTexture(nil, "OVERLAY", nil, 5); b.dropEdge:SetSize(24, 24); b.dropEdge:SetPoint("LEFT", b, "RIGHT", 2, 8)
+        b.drop = b:CreateTexture(nil, "OVERLAY", nil, 6); b.drop:SetPoint("TOPLEFT", b.dropEdge, "TOPLEFT", 2, -2); b.drop:SetPoint("BOTTOMRIGHT", b.dropEdge, "BOTTOMRIGHT", -2, 2)
+        b.drop:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        b.dropN = b:CreateFontString(nil, "OVERLAY"); b.dropN:SetFont(NUM, 13, "OUTLINE"); b.dropN:SetPoint("BOTTOMLEFT", b.dropEdge, "BOTTOMRIGHT", 1, -2)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
         pools.btn[used.btn] = b
     end
     b:SetSize(size, size)
     b:SetFrameLevel(V.pinLayer:GetFrameLevel() + 2)
     b.glow:Hide(); b.icon:Hide(); b.icon:SetRotation(0); b.fs:SetText("")
+    b.drop:Hide(); b.dropEdge:Hide(); b.dropN:SetText(""); b.drops = nil
     b:SetScript("OnEnter", nil); b:SetScript("OnClick", nil)
     b:ClearAllPoints(); b:Show()
     return b
@@ -302,6 +331,17 @@ local function TipStop(self)
     if note and note ~= "" then GameTooltip:AddLine(note, 1, 1, 1, true) end
     if s[1] == "optional" then GameTooltip:AddLine(T("선택 · 안 잡아도 돼요"), 0.7, 0.7, 0.7)
     elseif s[1] == "rare" then GameTooltip:AddLine(T("희귀 · 있을 때만"), 0.7, 0.7, 0.7) end
+    -- 르엘 BiS: 내게 좋은 드랍
+    if self.drops and #self.drops > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine((T("내게 좋은 드랍 %d개")):format(#self.drops), 0.96, 0.78, 0.42)
+        for _, it in ipairs(self.drops) do
+            local right = it.bis and "BiS" or it.gainText or (it.gain and ("+%.0f%%"):format(it.gain)) or T("빈 칸")
+            local r, g, bb = 0.5, 0.86, 0.6
+            if it.bis then r, g, bb = 0.96, 0.78, 0.42 end
+            GameTooltip:AddDoubleLine("|T" .. (it.icon or 134400) .. ":16:16:0:0|t " .. (it.name or "?") .. "  |cffa8928f" .. (it.slot or "") .. "|r", right, 1, 1, 1, r, g, bb)
+        end
+    end
     GameTooltip:AddLine(self.done and T("잡았어요 · 오른쪽 클릭 = 되돌리기") or T("오른쪽 클릭 = 잡았어요로 표시"), 0.55, 0.55, 0.55)
     GameTooltip:Show()
 end
@@ -361,7 +401,12 @@ function Paint()
     if route then
         -- 우두머리 번호 · 선택/희귀 점
         local bi = 0
-        for _, s in ipairs(route.stops) do
+        local drops
+        if _G.LeelUI_BiSDungeonDrops then
+            local okD, dd = pcall(_G.LeelUI_BiSDungeonDrops, cur.key)
+            if okD then drops = dd end
+        end
+        for si, s in ipairs(route.stops) do
             local isBoss = s[1] == "boss"
             if isBoss then bi = bi + 1 end
             if s[2] == cur.floor then
@@ -384,6 +429,21 @@ function Paint()
                 else
                     b.bg:SetVertexColor(done and 0.42 or 0.78, done and 0.37 or 0.72, done and 0.36 or 0.95, 1)
                     b.fs:SetText("")
+                end
+                -- 르엘 BiS: 이 멈춤에서 나오는 내게 좋은 템
+                local dl = drops and drops[si]
+                if dl and #dl > 0 then
+                    b.drops = dl
+                    b.drop:SetTexture(dl[1].icon or 134400); b.drop:Show()
+                    if dl[1].bis then b.dropEdge:SetColorTexture(1, 0.82, 0.35, 1) else b.dropEdge:SetColorTexture(0.5, 0.86, 0.6, 1) end
+                    b.dropEdge:Show()
+                    if #dl > 1 then b.dropN:SetText("+" .. (#dl - 1)); b.dropN:SetTextColor(1, 1, 1) end
+                end
+                -- 르엘 BiS 에서 "던전 경로 보기": 그 템이 나오는 멈춤을 금빛으로
+                if cur.star == si and cur.starKey == cur.key then
+                    b.ring:SetVertexColor(1, 0.82, 0.35, 1)
+                    b.glow:SetVertexColor(1, 0.82, 0.35, 0.75); b.glow:Show()
+                    if not isBoss or done then b.bg:SetVertexColor(1, 0.82, 0.35, 1) end
                 end
                 b:RegisterForClicks("RightButtonUp")
                 b:SetScript("OnEnter", TipStop)
@@ -489,7 +549,7 @@ function Paint()
             if on then b.bg:SetVertexColor(ACC[1], ACC[2], ACC[3], 1); b.fs:SetTextColor(0.23, 0.11, 0.14)
             else b.bg:SetVertexColor(0.2, 0.15, 0.14, 0.95); b.fs:SetTextColor(0.85, 0.78, 0.76) end
             b.floor = f
-            b:SetScript("OnClick", function(self) cur.floor = self.floor; Paint() end)
+            b:SetScript("OnClick", function(self) cur.floor = self.floor; cur.manualT = GetTime(); Paint() end)
             b:SetScript("OnEnter", function(self)
                 local fi = D.floors[self.floor]
                 if fi then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetText(Pick(fi.ko, fi.en)); GameTooltip:Show() end
@@ -644,11 +704,126 @@ local function Update(opening)
 end
 ns.DungeonUpdate = Update
 
+----------------------------------------------------------------------
+-- 내 위치 (던전 안 · DungeonPos.lua 의 위치 찾기)
+----------------------------------------------------------------------
+local LOC = ns.DungeonLocator
+local me
+local function MeMarker()
+    if me then return me end
+    me = CreateFrame("Frame", nil, V.pinLayer)
+    me:SetSize(22, 22)
+    me.glow = me:CreateTexture(nil, "BACKGROUND"); me.glow:SetTexture(MEDIA .. "circle"); me.glow:SetBlendMode("ADD")
+    me.glow:SetPoint("CENTER"); me.glow:SetSize(52, 52); me.glow:SetVertexColor(ACC[1], ACC[2], ACC[3], 0.5)
+    me.ring = me:CreateTexture(nil, "BORDER"); me.ring:SetTexture(MEDIA .. "circle"); me.ring:SetAllPoints()
+    me.ring:SetVertexColor(1, 1, 1, 1)
+    me.dot = me:CreateTexture(nil, "ARTWORK"); me.dot:SetTexture(MEDIA .. "circle")
+    me.dot:SetPoint("TOPLEFT", 3, -3); me.dot:SetPoint("BOTTOMRIGHT", -3, 3); me.dot:SetVertexColor(ACC[1], ACC[2], ACC[3], 1)
+    me.arrow = me:CreateTexture(nil, "OVERLAY"); me.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
+    me.arrow:SetPoint("CENTER"); me.arrow:SetSize(30, 30)
+    me.fs = MakeFS(me, 11.5, ACC); me.fs:SetPoint("BOTTOM", me, "TOP", 0, 6); me.fs:SetText(T("나"))
+    me:EnableMouse(true)
+    me:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(T("내 위치"))
+        GameTooltip:AddLine(self.held and T("전투 중이라 마지막 자리예요") or T("비행 조련사까지 거리로 잰 자리 (몇 야드 오차)"), 0.8, 0.75, 0.73, true)
+        GameTooltip:Show()
+    end)
+    me:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return me
+end
+local function InsideMap(u, v) return u and u >= -0.02 and u <= 1.02 and v >= -0.02 and v <= 1.02 end
+
+-- 위치 찾기가 돌아도 되는 때: 지도에 지금 들어와 있는 던전이 떠 있을 때만
+if LOC then
+    LOC.want = function()
+        if not (V and V:IsVisible() and cur.key) then return end
+        local k = CurrentKey()
+        if k ~= cur.key then return end
+        return k, Dungeon(k).floors
+    end
+end
+
+local meT = 0
+local function UpdateMe()
+    if not (LOC and V and V:IsVisible() and cur.key and cur.key == CurrentKey()) then if me then me:Hide() end return end
+    local x, y, held = LOC.Get(cur.key)
+    if not x then if me then me:Hide() end return end
+    local dg = Dungeon(cur.key)
+    local u, v = LOC.ToFloor(cur.floor, x, y)
+    if not InsideMap(u, v) then
+        -- 다른 층에 있어요: 층을 직접 고른 지 15초 지났으면 따라가요
+        local found
+        for _, f in ipairs(dg.floors) do
+            local fu, fv = LOC.ToFloor(f, x, y)
+            if InsideMap(fu, fv) then found = f; u, v = fu, fv; break end
+        end
+        if not found then if me then me:Hide() end return end
+        if GetTime() - (cur.manualT or -100) < 15 then if me then me:Hide() end return end
+        cur.floor = found
+        Paint()
+    end
+    local m = MeMarker()
+    m:SetFrameLevel(V.pinLayer:GetFrameLevel() + 30)
+    m:ClearAllPoints(); Place(m, u, v)
+    m.held = held
+    m:SetAlpha(held and 0.45 or 1)
+    local w = D.world[cur.floor]
+    local face = GetPlayerFacing and GetPlayerFacing()
+    if type(face) == "number" and not (issecretvalue and issecretvalue(face)) and w and not w.f then
+        m.arrow:SetRotation(face); m.arrow:Show(); m.dot:Hide()
+    else
+        m.arrow:Hide(); m.dot:Show()
+    end
+    local p = (GetTime() % 1.6) / 1.6
+    m.glow:SetSize(30 + 34 * p, 30 + 34 * p); m.glow:SetAlpha((1 - p) * (held and 0.2 or 0.6))
+    m:Show()
+end
+local meFrame = CreateFrame("Frame")
+meFrame:SetScript("OnUpdate", function(_, el)
+    meT = meT + el
+    if meT < 0.15 then return end
+    meT = 0
+    UpdateMe()
+end)
+
+SLASH_LEELDPOS1 = "/르엘던전위치"
+SlashCmdList.LEELDPOS = function(msg)
+    if not LOC then return end
+    msg = (msg or ""):lower()
+    if msg == "끄기" or msg == "off" then LeelMapDB = LeelMapDB or {}; LeelMapDB.dpos = false; print("|cfff2b3c2[르엘 지도]|r " .. T("던전 내 위치: 꺼짐"))
+    elseif msg == "켜기" or msg == "on" then LeelMapDB = LeelMapDB or {}; LeelMapDB.dpos = nil; LOC.Reset(); print("|cfff2b3c2[르엘 지도]|r " .. T("던전 내 위치: 켜짐"))
+    else print("|cfff2b3c2[르엘 지도]|r " .. T("던전 내 위치") .. ": " .. LOC.Describe()) end
+end
+
 -- 던전 밖에서 던전 지도를 볼 때: 게임 지도가 던전 층으로 바뀌었거나 OpenMap 이 던전 지도를 띄우면 → 그 던전 경로
+local function Trim(t) return (t:gsub("^%s+", ""):gsub("%s+$", "")) end
 local function NameKey(nm)
     if type(nm) ~= "string" or nm == "" or not Data() then return end
-    nm = nm:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if issecretvalue and issecretvalue(nm) then return end
+    nm = Trim(nm:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
     for _, d in ipairs(D.dungeons) do if d.ko == nm or d.en == nm then return d.key end end
+    -- OpenMap 카드: "검은바위 첨탑 (Lower Blackrock Spire)" · 길면 끝이 "..." 로 잘려요
+    local ko, en = nm:match("^(.-)%s*%((.*)$")
+    if en then
+        en = Trim(en:gsub("%)%s*$", ""):gsub("%.%.%.$", ""):gsub("…$", "")):lower()
+        if #en >= 4 then
+            for _, d in ipairs(D.dungeons) do
+                local de = d.en:lower()
+                if de == en or de:sub(1, #en) == en then return d.key end
+            end
+            -- 영어 이름 앞의 "The " 같은 차이: 포함으로 한 번 더
+            for _, d in ipairs(D.dungeons) do if d.en:lower():find(en, 1, true) then return d.key end end
+        end
+        ko = Trim(ko)
+        for _, d in ipairs(D.dungeons) do if d.ko == ko then return d.key end end
+        -- 한국어 이름이 앞부분만 같을 때 (검은바위 첨탑 → 하층 · 상층): 하나뿐이면 그것
+        local hit
+        for _, d in ipairs(D.dungeons) do
+            if d.ko:sub(1, #ko) == ko then if hit then hit = nil; break end hit = d.key end
+        end
+        return hit
+    end
 end
 local function FloorKey(mid)
     if not mid or not Data() then return end
@@ -662,16 +837,64 @@ local function FindCard()
         if type(c) == "table" and c.title and c.close and c.back and c.title.GetText then omCard = c; return c end
     end
 end
-local function CardKey()
-    local c = FindCard()
-    if not (c and c:IsVisible() and c.close:IsShown()) then return end
-    local t = c.title:GetText()
-    if type(t) ~= "string" then return end
+local function TextKey(t)
+    if type(t) ~= "string" or (issecretvalue and issecretvalue(t)) then return end
     t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     for part in (t .. ","):gmatch("([^,]+),") do
         local nm = part:gsub("%s+%d+%s*%-%s*%d+%s*$", "")
         local k = NameKey(nm)
         if k then return k end
+    end
+end
+-- 지도 위에 떠 있는 작은 이름표 (OpenMap 입구 카드 · 다른 애드온 알림) 글자에서 던전 이름 찾기
+local function ScanKey(f, depth)
+    for _, r in ipairs({ f:GetRegions() }) do
+        if r.GetText and r:IsVisible() then
+            local k = TextKey(r:GetText())
+            if k then return k end
+        end
+    end
+    if depth > 0 then
+        for _, c in ipairs({ f:GetChildren() }) do
+            if c ~= V and c:IsVisible() and c ~= WorldMapFrame.ScrollContainer then
+                local k = ScanKey(c, depth - 1)
+                if k then return k end
+            end
+        end
+    end
+end
+local scanT, scanKey = 0, nil
+local function CardKey()
+    local c = FindCard()
+    if c and c:IsVisible() and c.title and c.title:IsVisible() then
+        local k = TextKey(c.title:GetText())
+        if k then return k end
+    end
+    if GetTime() - scanT < 1 then return scanKey end
+    scanT, scanKey = GetTime(), nil
+    for _, ch in ipairs({ WorldMapFrame:GetChildren() }) do
+        if ch ~= V and ch:IsVisible() and ch ~= WorldMapFrame.ScrollContainer then
+            local k = ScanKey(ch, 2)
+            if k then scanKey = k; return k end
+        end
+    end
+    -- 지도 위에 붙은 입구 카드 (지도 그림 안쪽): "스트라솔름  58-60" 처럼 레벨 범위가 붙은 글자만
+    local sc = WorldMapFrame.ScrollContainer
+    local child = sc and sc.Child
+    if child then
+        for _, ch in ipairs({ child:GetChildren() }) do
+            if ch:IsVisible() then
+                for _, r in ipairs({ ch:GetRegions() }) do
+                    if r.GetText and r:IsVisible() then
+                        local t = r:GetText()
+                        if type(t) == "string" and not (issecretvalue and issecretvalue(t)) and t:find("%d+%s*%-%s*%d+%s*$") and t:find("%S%s+%d") then
+                            local k = TextKey(t)
+                            if k then scanKey = k; return k end
+                        end
+                    end
+                end
+            end
+        end
     end
 end
 local watch = CreateFrame("Frame")
@@ -711,11 +934,12 @@ ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("ZONE_CHANGED_INDOORS")
 ev:RegisterEvent("ZONE_CHANGED")
 ev:SetScript("OnEvent", function(_, e, a1, _, _, _, a5)
+    ckT = 0   -- 지역이 바뀌면 지금 던전을 다시 찾아요
     if e == "PLAYER_LOGIN" then
         if ns.ApplyOpenMapDungeons then ns.ApplyOpenMapDungeons() end
         if WorldMapFrame then
-            WorldMapFrame:HookScript("OnShow", function() C_Timer.After(0, function() Update(true) end) end)
-            WorldMapFrame:HookScript("OnHide", function() previewKey = nil; seenKey = nil; if V then V:Hide() end end)
+            WorldMapFrame:HookScript("OnShow", function() ckT = 0; C_Timer.After(0, function() Update(true) end) end)
+            WorldMapFrame:HookScript("OnHide", function() previewKey = nil; seenKey = nil; cur.star, cur.starKey = nil, nil; if V then V:Hide() end end)
             -- 다른 지역으로 넘겨 보면 경로 지도는 비켜요 (다시 열면 또 떠요)
             hooksecurefunc(WorldMapFrame, "OnMapChanged", function()
                 if V and V:IsShown() and openMapID and WorldMapFrame:GetMapID() ~= openMapID then V:Hide(); hiddenByUser = true end
@@ -758,13 +982,18 @@ end
 _G.LeelMap_ApplyOpenMapDungeons = ns.ApplyOpenMapDungeons
 
 -- 허브 미리 보기 · 슬래시: /lmap 던전 (던전 밖에서도 아무 던전이나)
-function ns.DungeonPreview(key)
+function ns.DungeonPreview(key, star)
     if not Data() then return end
     key = key or "deadmines"
+    if not Dungeon(key) then return end
     previewKey = key
     if not WorldMapFrame:IsShown() then ToggleWorldMap() end
     if not V then Build() end
     cur.key, cur.floor = key, Dungeon(key).floors[1]
+    cur.star, cur.starKey = star, star and key or nil
+    -- 금빛 멈춤이 있는 층으로
+    local st = star and D.routes[key] and D.routes[key].stops[star]
+    if st and InList(Dungeon(key).floors, st[2]) then cur.floor = st[2] end
     hiddenByUser = false
     openMapID = WorldMapFrame:GetMapID()
     V:Show(); Fit(); Paint()

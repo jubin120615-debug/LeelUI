@@ -786,19 +786,30 @@ local function CreateCoords()
     tip:Hide()
 
     local t = 0
+    -- 같은 글자면 다시 안 써요 (SetText 는 글자 폭을 다시 재서, 초당 20번이면 지도 열 때 버벅여요)
+    local changed
+    local function ST(fs, v) if fs.leelT ~= v then fs.leelT = v; fs:SetText(v); changed = true end end
+    local miCache = {}
+    local function MapName(id)
+        if not id then return nil end
+        local n = miCache[id]
+        if n == nil then local mi = C_Map.GetMapInfo(id); n = mi and mi.name or false; miCache[id] = n end
+        return n or nil
+    end
     coords:SetScript("OnUpdate", function(self, el)
         t = t + el
-        if t < 0.05 then return end
+        if t < 0.1 then return end
         t = 0
+        changed = false
         local mapID = wm:GetMapID()
         local API = _G.OpenMapAPI
         local stitched = API and API.IsStitched and API.IsStitched()
         -- 나: 이어 붙인 지도(OpenMap)면 내가 있는 지역 기준
         local meMap = mapID
         if stitched and C_Map.GetBestMapForUnit then meMap = C_Map.GetBestMapForUnit("player") or mapID end
-        local mi = stitched and C_Map.GetMapInfo(meMap)
-        coords.meL:SetText(mi and mi.name and ("나 · " .. mi.name) or "나")   -- 지역 이름은 한글 글꼴 쪽에
-        coords.me:SetText(PlayerXY(meMap) or "-")
+        local mn = stitched and MapName(meMap)
+        ST(coords.meL, mn and ("나 · " .. mn) or "나")   -- 지역 이름은 한글 글꼴 쪽에
+        ST(coords.me, PlayerXY(meMap) or "-")
         -- 마우스: 이어 붙인 지도면 OpenMap이 알려 주는 마우스 아래 지역 기준
         local cx, cy, curMap = nil, nil, mapID
         if stitched then
@@ -814,13 +825,15 @@ local function CreateCoords()
             cx, cy = wm:GetNormalizedCursorPosition()
         end
         local cs = Fmt(cx, cy)
-        local ci = stitched and cs and C_Map.GetMapInfo(curMap)
-        coords.curL:SetText(ci and ci.name and ("마우스 · " .. ci.name) or "마우스")
-        coords.cur:SetText(cs or "-")
+        local cn = stitched and cs and MapName(curMap)
+        ST(coords.curL, cn and ("마우스 · " .. cn) or "마우스")
+        ST(coords.cur, cs or "-")
         if cs then coords.lastCur, coords.lastMap = cs, curMap end
         local hp = coords.hdr
         if hp then
-            hp.me:SetText(coords.me:GetText() or "-"); hp.cur:SetText(cs or "-")
+            ST(hp.me, coords.me:GetText() or "-"); ST(hp.cur, cs or "-")
+        end
+        if hp and (changed or not hp.w) then
             -- 너비는 글자 길이에 흔들리지 않게: 내 좌표는 지금까지 가장 긴 폭, "마우스" 글자 폭은 한 번 재 둔 값
             --   (전엔 "마우스"를 뺄 때 폭이 줄어서 다음 순간 다시 넣고 · 빼고를 반복했어요 · 비행 중 깜빡임)
             hp.meMax = math.max(hp.meMax or 0, hp.me:GetStringWidth())

@@ -11,6 +11,7 @@
 
 Core.lua
 DungeonData.lua
+DungeonPos.lua
 Dungeon.lua
 Guild.lua
 Exits.lua

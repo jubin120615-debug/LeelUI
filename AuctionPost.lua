@@ -262,6 +262,26 @@ local stats = { n = 0, money = 0 }
 local function Next()
     for _, e in ipairs(list) do if e.state == "ready" then return e end end
 end
+-- 와우 기본 판매 칸에 올려 둔 템을 우리가 대신 올리면 그 칸이 빈 자리를 붙잡고 오류를 내요
+--   (Blizzard_AuctionHouseItemSellFrame: GetCurrentItemLevel) → 올리기 전에 기본 판매 칸을 비워요
+local function ClearBlizzSell(e)
+    local ah = _G.AuctionHouseFrame
+    if not ah then return end
+    for _, f in ipairs({ ah.ItemSellFrame, ah.CommoditiesSellFrame }) do
+        if f and f.GetItem and f.SetItem then
+            local ok, loc = pcall(f.GetItem, f)
+            if ok and loc then
+                local same = true
+                if e and loc.GetBagAndSlot then
+                    local okb, b, sl = pcall(loc.GetBagAndSlot, loc)
+                    if okb and b then same = (b == e.bag and sl == e.slot) or (e.com and true) end
+                end
+                if same then pcall(f.SetItem, f, nil) end
+            end
+        end
+    end
+end
+
 local function Post()
     if posting then return end
     local e = Next()
@@ -277,6 +297,7 @@ local function Post()
     if e.com then deposit = select(2, pcall(AHC.CalculateCommodityDeposit, e.id, dur, e.qty))
     else deposit = select(2, pcall(AHC.CalculateItemDeposit, e.loc, dur, 1)) end
     if type(deposit) == "number" and GetMoney() < deposit then ns.Print(L("보증금이 모자라요.")); return end
+    ClearBlizzSell(e)
     posting = e
     e.state = "posting"
     local ok, err

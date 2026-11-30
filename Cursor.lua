@@ -20,7 +20,7 @@ fx:EnableMouse(false)
 local function On(k) return not (ns.db and ns.db[k] == false) end
 
 -- 허브 > 마우스 세부 설정 (기본값 = 지금 모습)
-local CFX_DEF = { size = 100, col = "pink", shape = "heart", trail = "mid", combat = "on", find = false }
+local CFX_DEF = { size = 100, col = "pink", shape = "heart", trail = "mid", combat = "off", find = false }
 local function CO(k)
     local t = ns.db and ns.db.cfxO
     local v = t and t[k]

@@ -34,17 +34,57 @@ local TREE_ROLE = {
 }
 local function ClassTag() local _, c = UnitClass("player"); return c end
 
+-- 전문화 (새 게임 판): 역할(TANK · HEALER · DAMAGER) + 주 능력치(지능 = 주문)로
+local function SpecRole(cls)
+    local getSpec = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
+    local getInfo = (C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo) or GetSpecializationInfo
+    if not (getSpec and getInfo) then return nil end
+    local okS, spec = pcall(getSpec)
+    if not okS or type(spec) ~= "number" or spec < 1 then return nil end
+    local okI, _, name, _, _, role, primary = pcall(getInfo, spec)
+    if not okI then return nil end
+    if role == "TANK" then return "tank", name end
+    if role == "HEALER" then return "healer", name end
+    if role == "DAMAGER" then
+        if cls == "HUNTER" then return "ranged", name end
+        if primary == 4 or primary == (LE_UNIT_STAT_INTELLECT or 4) then return "caster", name end
+        if primary == 1 or primary == 2 then return "melee", name end
+        -- 주 능력치를 안 알려 주면 직업으로
+        local casters = { MAGE = true, WARLOCK = true, PRIEST = true }
+        if casters[cls] then return "caster", name end
+        if cls == "DRUID" or cls == "SHAMAN" then
+            -- 조화 · 정기는 1번 전문화
+            return (spec == 1) and "caster" or "melee", name
+        end
+        return "melee", name
+    end
+    return nil
+end
+ns.GearSpecRole = SpecRole
+
 local function GuessRole()
     local cls = ClassTag()
+    local sr = SpecRole(cls)
+    if sr then return sr end
     local map = TREE_ROLE[cls] or { "melee", "melee", "melee" }
     local best, bp = 1, -1
-    if GetNumTalentTabs and GetTalentTabInfo then
+    if GetNumTalentTabs then
         for i = 1, (GetNumTalentTabs() or 0) do
-            local ok, a, b, c, d = pcall(GetTalentTabInfo, i)
-            -- 클래식: name, icon, pointsSpent / 다른 판: id, name, desc, icon, pointsSpent
-            local pts = (type(c) == "number" and c) or (type(d) == "number" and d) or 0
-            if ok then
-                for _, v in ipairs({ a, b, c, d }) do if type(v) == "number" and v > pts and v < 100 then pts = v end end
+            local pts = 0
+            -- 1) 특성 하나하나의 찍은 점수를 더해요 (어느 판이든 GetTalentInfo 의 5번째 = 현재 점수)
+            if GetNumTalents and GetTalentInfo then
+                for j = 1, (GetNumTalents(i) or 0) do
+                    local okT, _, _, _, _, rank = pcall(GetTalentInfo, i, j)
+                    if okT and type(rank) == "number" then pts = pts + rank end
+                end
+            end
+            -- 2) 안 되면 계열 정보에서: 클래식 = (이름, 아이콘, 점수) · 새 판 = (번호, 이름, 설명, 아이콘, 점수)
+            if pts == 0 and GetTalentTabInfo then
+                local r = { pcall(GetTalentTabInfo, i) }
+                if r[1] then
+                    if type(r[2]) == "string" and type(r[4]) == "number" then pts = r[4]
+                    elseif type(r[3]) == "string" and type(r[6]) == "number" then pts = r[6] end
+                end
             end
             if pts > bp then best, bp = i, pts end
         end
@@ -58,7 +98,14 @@ local function GuessRole()
     return map[best] or "melee"
 end
 
-local function Role() return DB().role or GuessRole() end
+-- 특성 짐작은 5초에 한 번만 (BiS 창이 점수를 수천 번 셀 때마다 특성을 다 훑지 않게)
+local guessT, guessV = -100, nil
+local function Role()
+    if DB().role then return DB().role end
+    local now = GetTime and GetTime() or 0
+    if not guessV or now - guessT > 5 then guessV, guessT = GuessRole(), now end
+    return guessV
+end
 ns.GearRole = Role
 
 ----------------------------------------------------------------------
@@ -148,8 +195,10 @@ end
 
 local wCache, wKey
 local function Weights()
-    local r, cls = Role(), ClassTag()
-    local hf = HitFactor(r)
+    -- 르엘 BiS 에서 다른 직업을 볼 때: ns.GearAs = { cls = "WARRIOR", role = "tank" } (적중 상한은 안 따져요)
+    local as = ns.GearAs
+    local r, cls = (as and as.role) or Role(), (as and as.cls) or ClassTag()
+    local hf = as and 1 or HitFactor(r)
     local key = (cls or "") .. r .. hf
     if wCache and wKey == key then return wCache end
     local base = (W[cls] and W[cls][r]) or ROLE_FALLBACK[r](cls)
@@ -353,13 +402,27 @@ local function ItemInfo(link, data)
     return c
 end
 
+-- 주문력(피해와 치유 둘 다) = 주문 공격력 + 치유량 으로 풀어서 셈해요
+--   게임 비교 창처럼 "주문 공격력 +5 · 주문 치유 -24" 로 맞춰 보려고
+--   (안 풀면 "피해와 치유량 20" ↔ "치유량 44 · 주문 공격력 15" 가 주문력 +20 · 주문 공격력 -15 · 치유량 -44 로 나왔어요)
+local function Expand(stats)
+    if not stats.SP then return stats end
+    local o = {}
+    for k, v in pairs(stats) do o[k] = v end
+    o.SPD = (o.SPD or 0) + o.SP
+    o.HEAL = (o.HEAL or 0) + o.SP
+    o.SP = nil
+    return o
+end
+
 local function Score(info, slotKind)
     local w = Weights()
     local s, parts = 0, {}
-    local healer = Role() == "healer"
-    for k, v in pairs(info.stats) do
+    local healer = ((ns.GearAs and ns.GearAs.role) or Role()) == "healer"
+    local st = Expand(info.stats)
+    for k, v in pairs(st) do
         local wk = w[k] or 0
-        if k == "HEAL" and info.stats.SPD and not healer then wk = 0 end
+        if k == "HEAL" and st.SPD and not healer then wk = 0 end
         parts[k] = v * wk
         s = s + v * wk
     end
@@ -440,7 +503,7 @@ local function Judge(link, data)
 
     -- 능력치를 그대로 더해서 비교 (두손 무기 ↔ 지금 한손 + 보조 손)
     local function Raw(ci, into)
-        for k, v in pairs(ci.stats) do into[k] = (into[k] or 0) + v end
+        for k, v in pairs(Expand(ci.stats)) do into[k] = (into[k] or 0) + v end
         if ci.dps then local key = (kind == "ranged") and "RDPS" or "DPS"; into[key] = (into[key] or 0) + ci.dps end
     end
     local newRaw, curRaw = {}, {}
@@ -453,7 +516,10 @@ local function Judge(link, data)
     res.diff = newS - curS
 
     -- 바뀌는 능력치를 셋으로: 늘어서 좋은 것 · 줄어서 아쉬운 것 · 이 역할은 안 쓰는 것
-    local w = Weights()
+    local w = {}
+    for k, v in pairs(Weights()) do w[k] = v end
+    -- 치유량: 주문 공격력이 따로 붙어 있으면 딜러에겐 안 쳐요 (Score 와 같게)
+    if Role() ~= "healer" and (newRaw.SPD or curRaw.SPD) then w.HEAL = 0 end
     local gains, losses, unused = {}, {}, {}
     local keys = {}
     for k in pairs(newRaw) do keys[k] = true end
@@ -485,6 +551,13 @@ local function Judge(link, data)
     return res
 end
 ns.GearJudge = Judge
+-- 르엘 BiS 가 같은 무게로 셈하려고: 능력치 표 { stats = {...}, dps = n } 점수 · 낀 템 점수
+ns.GearScore = Score
+function ns.GearScoreSlot(slot)
+    local ci = EquippedInfo(slot)
+    if not ci then return nil end
+    return (Score(ci, slot == 18 and "ranged" or nil))
+end
 
 ----------------------------------------------------------------------
 -- 보여 주기: 툴팁 줄 + 토끼 말풍선
@@ -645,6 +718,7 @@ local RED, GRN, GRY = "|cffc0392b", "|cff2e8b3a", "|cff9a7f84"
 local LINE_H = 14
 
 local pads = {}       -- 툴팁마다 말풍선 하나
+local PlacePad
 local function Pad(tt)
     local p = pads[tt]
     if p then return p end
@@ -677,6 +751,12 @@ local function Pad(tt)
     p.role:SetPoint("TOPRIGHT", p.box, "TOPRIGHT", -8, -7)
     p.meas = ns.Font and ns.Font(p, 12, TXT) or p:CreateFontString(nil, "OVERLAY", "GameTooltipText")
     p.meas:Hide()
+    -- 툴팁이 커지거나 옮겨지면 자리 다시 보기 (0.1초마다)
+    p:SetScript("OnUpdate", function(self, e)
+        self.t = (self.t or 0) + e
+        if self.t < 0.1 then return end
+        self.t = 0; PlacePad(self)
+    end)
     p:Hide()
     local function Reset()
         p:Hide()
@@ -735,6 +815,59 @@ local function Talk(res)
     return lines
 end
 
+-- 말풍선 자리: 보통은 툴팁 위 · 위에 자리가 없으면(긴 툴팁이 화면 위에 붙을 때) 툴팁 아래로 · 둘 다 없으면 옆으로
+local function Num(v) return type(v) == "number" and not (issecretvalue and issecretvalue(v)) and v or nil end
+PlacePad = function(p)
+    local tt = p.tt
+    if not tt then return end
+    local ok, top, bot, left, right = pcall(function() return tt:GetTop(), tt:GetBottom(), tt:GetLeft(), tt:GetRight() end)
+    top, bot, left, right = ok and Num(top), ok and Num(bot), ok and Num(left), ok and Num(right)
+    -- 기본은 예전처럼 툴팁 위 · 위가 화면에 막히면 오른쪽으로 (비교 툴팁이 오른쪽에 있으면 그 바깥) · 그래도 안 되면 왼쪽 → 아래
+    local side, anchor = "up", tt
+    if top and bot and right and left then
+        local k = (tt:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+        local pw, ph = (p:GetWidth() or 200) + 24, (p:GetHeight() or 30) + 26
+        local sw, sh = UIParent:GetWidth() or 1024, UIParent:GetHeight() or 768
+        if top * k + ph > sh then
+            -- 오른쪽 · 왼쪽에 붙은 비교 툴팁(장착) 찾기
+            local rA, rX, lA, lX = tt, right * k, tt, left * k
+            for _, n in ipairs({ "ShoppingTooltip1", "ShoppingTooltip2" }) do
+                local st = _G[n]
+                if st and st:IsShown() then
+                    local okS, sl, sr = pcall(function() return st:GetLeft(), st:GetRight() end)
+                    sl, sr = okS and Num(sl), okS and Num(sr)
+                    if sl and sr then
+                        local ks = (st:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+                        if sl * ks >= right * k - 8 and sr * ks > rX then rA, rX = st, sr * ks end
+                        if sr * ks <= left * k + 8 and sl * ks < lX then lA, lX = st, sl * ks end
+                    end
+                end
+            end
+            if rX + pw <= sw then side, anchor = "right", rA
+            elseif lX - pw >= 0 then side, anchor = "left", lA
+            else side = "down" end
+        end
+    end
+    if side == p.side and anchor == p.anchor then return end
+    p.side, p.anchor = side, anchor
+    p:ClearAllPoints(); p.tail:ClearAllPoints(); p.tail:Show()
+    if side == "up" then
+        -- 툴팁 오른쪽 위 모서리의 토끼가 말하는 것처럼: 말풍선 오른쪽 아래를 그 토끼 위에
+        p:SetPoint("BOTTOMRIGHT", tt, "TOPRIGHT", 8, 22)
+        p.tail:SetPoint("CENTER", p.box, "BOTTOMRIGHT", -12, 1)
+    elseif side == "down" then
+        p:SetPoint("TOPRIGHT", tt, "BOTTOMRIGHT", 8, -12)
+        p.tail:SetPoint("CENTER", p.box, "TOPRIGHT", -12, -1)
+    elseif side == "left" then
+        p:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -10, -6)
+        p.tail:SetPoint("CENTER", p.box, "TOPRIGHT", 1, -12)
+    else
+        p:SetPoint("TOPLEFT", anchor, "TOPRIGHT", anchor == tt and 16 or 10, anchor == tt and 8 or -6)
+        p.tail:SetPoint("CENTER", p.box, "TOPLEFT", -1, -10)
+    end
+    if anchor ~= tt then p.tail:Hide() end   -- 비교 툴팁 바깥에 붙을 땐 꼬리 없이
+end
+
 -- 툴팁 바로 위에 토끼 + 말풍선 (툴팁 안에는 아무것도 안 넣어요)
 local function AddLines(tt, res)
     local lines
@@ -752,9 +885,8 @@ local function AddLines(tt, res)
     local maxW = 0
     for i, l in ipairs(lines) do maxW = math.max(maxW, Width(p, l) + ((i == 1 and roleTag ~= "") and 64 or 0)) end
     p:SetSize(11 + maxW + 12, math.max(26, #lines * LINE_H + 11))
-    p:ClearAllPoints()
-    -- 툴팁 오른쪽 위 모서리의 토끼가 말하는 것처럼: 말풍선 오른쪽 아래를 그 토끼 위에
-    p:SetPoint("BOTTOMRIGHT", tt, "TOPRIGHT", 8, 22)
+    p.tt = tt; p.side = nil; p.anchor = nil
+    PlacePad(p)
     p:Show()
 end
 
@@ -880,4 +1012,30 @@ do
         pcall(ShowHelm, not on)
         print(ns.L("|cfff2b3c2[르엘]|r 모자 " .. (on and "숨겼어요" or "보이게 했어요")))
     end
+end
+
+-- /르엘역할 : 역할을 어떻게 짐작했는지 보여 줘요 (자동이 틀릴 때 확인용)
+SLASH_LEELROLE1 = "/르엘역할"; SLASH_LEELROLE2 = "/leelrole"
+SlashCmdList.LEELROLE = function()
+    local cls = ClassTag()
+    local out = {}
+    local sr, sn = SpecRole(cls)
+    out[#out + 1] = "전문화: " .. tostring(sn) .. " → " .. tostring(sr)
+    if GetNumTalentTabs then
+        for i = 1, (GetNumTalentTabs() or 0) do
+            local pts = 0
+            if GetNumTalents and GetTalentInfo then
+                for j = 1, (GetNumTalents(i) or 0) do
+                    local okT, _, _, _, _, rank = pcall(GetTalentInfo, i, j)
+                    if okT and type(rank) == "number" then pts = pts + rank end
+                end
+            end
+            local r = { pcall(GetTalentTabInfo or function() end, i) }
+            out[#out + 1] = ("특성 %d: 합 %d · 탭 %s %s %s %s %s"):format(i, pts, tostring(r[2]), tostring(r[3]), tostring(r[4]), tostring(r[5]), tostring(r[6]))
+        end
+    else
+        out[#out + 1] = "특성 탭 함수 없음"
+    end
+    out[#out + 1] = "지금 역할: " .. tostring(Role()) .. (DB().role and " (직접 고름)" or " (자동)")
+    for _, l in ipairs(out) do print("|cfff2b3c2[르엘 장비]|r " .. l) end
 end
