@@ -118,14 +118,13 @@ local function Add(key, line)
 end
 local function Visible() return F and F:IsShown() end
 
--- 와우 포에버는 보낸 사람을 "성기사 기애란"(직업 + 이름)이나 "이름 길드"로 줄 때가 있어요
---   → 캐릭터 이름엔 띄어쓰기가 없으니, 직업 이름이 아닌 낱말 하나만 이름으로
+-- 와우 포에버는 보낸 사람을 "성기사 기애란"(직업 + 이름)으로 줄 때가 있어요 → 앞의 직업 이름만 떼요
+--   (포에버는 "창크 재력단"처럼 이름에 띄어쓰기가 있을 수 있어서, 직업이 아니면 그대로 둬요)
 local function CleanName(name)
     if type(name) ~= "string" or Secret(name) or not name:find(" ", 1, true) then return name, nil end
-    local words = {}
-    for w in name:gmatch("%S+") do words[#words + 1] = w end
-    if CLASS_OF[words[1]] and words[2] then return words[2], CLASS_OF[words[1]] end
-    return words[1], nil
+    local first, rest = name:match("^(%S+)%s+(.+)$")
+    if first and CLASS_OF[first] and rest then return rest, CLASS_OF[first] end
+    return name, nil
 end
 local function KeyOfName(name)
     if type(name) ~= "string" or Secret(name) then return nil end
@@ -630,6 +629,10 @@ Paint = function()
             -- 같은 사람이 같은 분에 이어 말하면 시간은 마지막 말에만
             local nx = cv.lines[i + 1]
             local same = nx and not nx.sys and (nx.me and true or false) == (l.me and true or false) and date("%H%M", nx.t or 0) == date("%H%M", l.t or 0)
+            if l.fail then
+                -- 상대가 접속해 있지 않아서 안 간 말: 흐리게 + 빨간 "안 보내짐"
+                b:SetAlpha(0.55); b.time:SetText("|cffff8a8a" .. L("안 보내짐") .. "|r"); same = false
+            else b:SetAlpha(1) end
             b:Show(); b.time:SetShown(not same)
             local up = cv.lines[i - 1]
             yy = yy + bh + ((up and not up.sys and (up.me and true or false) == (l.me and true or false)) and 6 or 14)
@@ -935,7 +938,7 @@ if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil,
 ----------------------------------------------------------------------
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_LOGOUT", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_BN_WHISPER",
-                     "CHAT_MSG_BN_WHISPER_INFORM", "PARTY_INVITE_REQUEST", "FRIENDLIST_UPDATE", "GUILD_ROSTER_UPDATE" }) do
+                     "CHAT_MSG_BN_WHISPER_INFORM", "PARTY_INVITE_REQUEST", "FRIENDLIST_UPDATE", "GUILD_ROSTER_UPDATE", "CHAT_MSG_SYSTEM" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, e, ...)
@@ -965,6 +968,25 @@ ev:SetScript("OnEvent", function(_, e, ...)
             -- 저장 파일에 비밀 값이 남지 않게
             for k = #cv.lines, 1, -1 do if Secret(cv.lines[k].x) then table.remove(cv.lines, k) end end
         end
+        return
+    end
+    if e == "CHAT_MSG_SYSTEM" then
+        -- "현재 OO라는 플레이어는 게임에 접속해 있지 않습니다." → 그 대화의 방금 보낸 말을 "안 보내짐"으로
+        local msg = ...
+        if type(msg) ~= "string" or Secret(msg) or not ERR_CHAT_PLAYER_NOT_FOUND_S then return end
+        local pat = "^" .. ERR_CHAT_PLAYER_NOT_FOUND_S:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)") .. "$"
+        local who = msg:match(pat)
+        if not who then return end
+        local key = KeyOfName(who)
+        local cv = key and DB().convs[key]
+        if not cv then return end
+        for k = #cv.lines, math.max(1, #cv.lines - 5), -1 do
+            local l = cv.lines[k]
+            if l.me and not l.fail and Now() - (l.t or 0) < 10 then l.fail = true; break end
+        end
+        local last = cv.lines[#cv.lines]
+        if not (last and last.sys and last.off) then Add(key, { sys = true, off = true, x = L("지금 접속해 있지 않아요") }) end
+        if Visible() then Paint() end
         return
     end
     if e == "PARTY_INVITE_REQUEST" then
