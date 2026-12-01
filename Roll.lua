@@ -1828,6 +1828,32 @@ function ns.RollDo(e, rt)
     if rt == 0 and DB().board ~= "all" then HideCardLater(e, 0.6) end
 end
 
+-- 귀속 템 "차비 · 차익" → 게임이 "귀속됩니다" 확인을 물어요 · 거기서 [취소]하면 굴린 게 아니에요 → 카드를 다시 고르는 상태로
+do
+    local function Undo(_, data)
+        local id = type(data) == "table" and (data.rollID or data.id) or data
+        if not id then return end
+        for _, f in ipairs(active) do
+            local e = f.e
+            if e and e.id == id and e.mine and e.mine ~= "pass" and not e.done then
+                local mine = e.mine
+                e.mine = nil
+                if e.rolls and e.me and e.rolls[e.me] and e.rolls[e.me].t == mine and not e.rolls[e.me].n then e.rolls[e.me] = nil end
+                Refresh(e)
+            end
+        end
+    end
+    local function Hook()
+        local d = StaticPopupDialogs and StaticPopupDialogs["CONFIRM_LOOT_ROLL"]
+        if not d or d.leelUndo then return end
+        d.leelUndo = true
+        if d.OnCancel then hooksecurefunc(d, "OnCancel", Undo) else d.OnCancel = Undo end
+    end
+    Hook()
+    local hf = CreateFrame("Frame"); hf:RegisterEvent("PLAYER_LOGIN"); hf:RegisterEvent("CONFIRM_LOOT_ROLL")
+    hf:SetScript("OnEvent", Hook)
+end
+
 function ns.RollAll(how)
     local list = {}
     for _, f in ipairs(active) do if f.e and not f.e.mine and not f.e.done then list[#list + 1] = f.e end end

@@ -961,6 +961,14 @@ local function UpdateDispel(f)
     if ns.party and ns.party.preview then return end
     if not UnitExists(f.unit) or f.gone or (ns.db and ns.db.partyDispelFx == false) then ShowDispel(f, nil); PaintSlots(f, nil); PaintRim(f) return end
     local found, typ, hasSecret, secret, set = DispelOf(f.unit, f.debuffs)
+    if InCombatLockdown() and f.debuffs then
+        -- 전투 중: 게임 디버프 칸이 대신 보여요 (르엘 해제 칸 그림은 겹치지 않게 숨김 · 클릭 단추는 그대로)
+        f.debuffs:SetAlpha(1)
+        if f.slots then for _, v in ipairs(f.slots) do v:Hide() end end
+        ShowDispel(f, (found and (DISPEL[typ] or DISPEL_ANY)) or nil)
+        PaintRim(f)
+        return
+    end
     if hasSecret then
         ShowDispel(f, DISPEL_ANY)
         if not (f.dspFillF.SetAlphaFromBoolean and pcall(f.dspFillF.SetAlphaFromBoolean, f.dspFillF, secret, 1, 0)) then ShowDispel(f, nil) end
@@ -1436,7 +1444,15 @@ function ns:CreateParty()
         pcall(sev.RegisterEvent, sev, e)
     end
     sev:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_REGEN_DISABLED" then ns.PartyArmSlots(true) return end
+        -- 전투 중엔 디버프 정보가 숨겨져서 르엘이 못 읽어요 → 게임이 직접 그리는 "내가 풀 수 있는 디버프" 칸을 그 자리에 보여 줘요
+        local fight = event == "PLAYER_REGEN_DISABLED"
+        if not box.preview then
+            for _, f in ipairs(members) do
+                if f.debuffs then f.debuffs:SetAlpha(fight and 1 or 0); f.debuffs:SetFrameLevel(f.top:GetFrameLevel() + 6) end
+                if fight and f.slots then for _, v in ipairs(f.slots) do v:Hide() end end
+            end
+        end
+        if fight then ns.PartyArmSlots(true) return end
         if event ~= "PLAYER_REGEN_ENABLED" then ReadSlots() end
         ns.PartyArmSlots(false)
         if not box.preview then for _, f in ipairs(members) do if UnitExists(f.unit) then UpdateDispel(f) end end end

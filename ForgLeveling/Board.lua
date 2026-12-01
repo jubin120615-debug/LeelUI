@@ -1827,12 +1827,14 @@ local function QuestDetailText(e)
         local n = GetNumQuestLogRewards and GetNumQuestLogRewards() or 0
         for i = 1, math.min(n, 6) do
             local name, tex = GetQuestLogRewardInfo(i)
-            if tex then rewards[#rewards + 1] = { name = name, tex = tex, kind = "reward", i = i } end
+            local okL, link = pcall(GetQuestLogItemLink, "reward", i)
+            if tex then rewards[#rewards + 1] = { name = name, tex = tex, kind = "reward", i = i, link = okL and link or nil } end
         end
         local nc = GetNumQuestLogChoices and GetNumQuestLogChoices() or 0
         for i = 1, math.min(nc, 6 - #rewards) do
             local name, tex = GetQuestLogChoiceInfo(i)
-            if tex then rewards[#rewards + 1] = { name = name, tex = tex, kind = "choice", i = i } end
+            local okL, link = pcall(GetQuestLogItemLink, "choice", i)
+            if tex then rewards[#rewards + 1] = { name = name, tex = tex, kind = "choice", i = i, link = okL and link or nil } end
         end
     end)
     if prev and prev > 0 and SelectQuestLogEntry then pcall(SelectQuestLogEntry, prev) end
@@ -1891,12 +1893,25 @@ MakeDetail = function()
         local b = CreateFrame("Button", nil, d); b:SetSize(22, 22)
         b.t = b:CreateTexture(nil, "ARTWORK"); b.t:SetAllPoints(); b.t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         b:SetScript("OnEnter", function(self)
-            if not (self.e and self.e.index) then return end
+            if not self.e then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            pcall(function()
-                SelectQuestLogEntry(self.e.index)
-                if self.kind == "choice" then GameTooltip:SetQuestLogItem("choice", self.i) else GameTooltip:SetQuestLogItem("reward", self.i) end
-            end)
+            -- 템 링크가 있으면 그걸로 (퀘 목록 순서가 바뀌어도 맞아요) · 없으면 퀘를 다시 골라서
+            if self.link then pcall(GameTooltip.SetHyperlink, GameTooltip, self.link)
+            else
+                local prev = GetQuestLogSelection and GetQuestLogSelection()
+                pcall(function()
+                    local idx = self.e.index
+                    if self.e.id then
+                        local r = (C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(self.e.id))
+                            or (GetQuestLogIndexByID and GetQuestLogIndexByID(self.e.id))
+                        if r and r > 0 then idx = r end
+                    end
+                    SelectQuestLogEntry(idx)
+                    GameTooltip:SetQuestLogItem(self.kind == "choice" and "choice" or "reward", self.i, self.e.id)
+                end)
+                if prev and prev > 0 and SelectQuestLogEntry then pcall(SelectQuestLogEntry, prev) end
+            end
+            if self.name and GameTooltip:NumLines() == 0 then GameTooltip:SetText(self.name) end
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2046,7 +2061,7 @@ PaintDetail = function(d, e, w)
     for i, b in ipairs(d.icons) do
         local r = rewards and rewards[i]
         if r then
-            b.e, b.kind, b.i = e, r.kind, r.i
+            b.e, b.kind, b.i, b.link, b.name = e, r.kind, r.i, r.link, r.name
             b.t:SetTexture(r.tex)
             b:ClearAllPoints()
             if prevI then b:SetPoint("LEFT", prevI, "RIGHT", 4, 0) else b:SetPoint("LEFT", d.rew, "RIGHT", #rw > 0 and 8 or 0, 0) end

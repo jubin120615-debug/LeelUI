@@ -127,7 +127,7 @@ local V                 -- 덮개 (지도 칸 전체)
 local cv                -- 1002x668 그림판 (크기에 맞게 늘이고 줄여요)
 local cur = { key = nil, floor = nil }
 local hiddenByUser = false
-local openMapID
+local openMapID, openT
 local previewKey     -- 허브 미리 보기 (던전 밖에서도)
 local seenKey        -- 던전 밖: OpenMap 이나 게임 지도가 띄운 던전 지도 (그 던전 경로로 바꿔 보여줘요)
 
@@ -575,6 +575,23 @@ local function Build()
     V = CreateFrame("Frame", "LeelMap_DungeonView", wm)
     V:SetAllPoints(sc)
     V:SetFrameLevel(sc:GetFrameLevel() + 40)
+    -- 다른 애드온의 던전 지도(보스 얼굴 지도 등)가 위에 덮으면: 보일 때마다 그보다 위로
+    V:HookScript("OnShow", function(self)
+        C_Timer.After(0.05, function()
+            if not self:IsShown() then return end
+            local top = self:GetFrameLevel()
+            for _, ch in ipairs({ wm:GetChildren() }) do
+                if ch ~= self and ch:IsShown() and ch.GetFrameLevel and ch ~= wm.BorderFrame and ch ~= wm.NavBar then
+                    local l, r, t, b = ch:GetLeft(), ch:GetRight(), ch:GetTop(), ch:GetBottom()
+                    local sl, sr = sc:GetLeft(), sc:GetRight()
+                    if l and sl and r and sr and (r - l) > (sr - sl) * 0.6 and ch:GetFrameStrata() == self:GetFrameStrata() then
+                        top = math.max(top, ch:GetFrameLevel() + 30)
+                    end
+                end
+            end
+            if top > self:GetFrameLevel() then self:SetFrameLevel(math.min(top, 9000)) end
+        end)
+    end)
     V:EnableMouse(true)
     V.bg = V:CreateTexture(nil, "BACKGROUND", nil, -8); V.bg:SetAllPoints(); V.bg:SetColorTexture(0.06, 0.045, 0.04, 1)
     cv = CreateFrame("Frame", nil, V); cv:SetSize(MAP_W, MAP_H)
@@ -681,6 +698,7 @@ local function Update(opening)
     if opening then
         hiddenByUser = false
         openMapID = WorldMapFrame:GetMapID()
+        openT = GetTime()
         -- 층: 방 이름 > 게임 지도 번호 > 다음 우두머리 층 > 첫 층
         local dg = Dungeon(key)
         local floor
@@ -942,7 +960,10 @@ ev:SetScript("OnEvent", function(_, e, a1, _, _, _, a5)
             WorldMapFrame:HookScript("OnHide", function() previewKey = nil; seenKey = nil; cur.star, cur.starKey = nil, nil; if V then V:Hide() end end)
             -- 다른 지역으로 넘겨 보면 경로 지도는 비켜요 (다시 열면 또 떠요)
             hooksecurefunc(WorldMapFrame, "OnMapChanged", function()
-                if V and V:IsShown() and openMapID and WorldMapFrame:GetMapID() ~= openMapID then V:Hide(); hiddenByUser = true end
+                if not (V and V:IsShown() and openMapID and WorldMapFrame:GetMapID() ~= openMapID) then return end
+                -- 연 직후(1.5초 안) 다른 애드온(던전 도감 등)이 지도를 바꾼 거면: 비키지 말고 경로 지도를 지켜요
+                if openT and GetTime() - openT < 1.5 then openMapID = WorldMapFrame:GetMapID(); return end
+                V:Hide(); hiddenByUser = true
             end)
         end
     elseif e == "ENCOUNTER_END" or e == "BOSS_KILL" then

@@ -339,6 +339,38 @@ local function NavRow()
     if _G.LeelMapPlaceTools then _G.LeelMapPlaceTools() end
 end
 
+-- 1안: 머리 줄 단추를 모두 같은 모양으로 (어두운 동그라미 + 가는 선 아이콘 · 마우스 = 분홍)
+local TOOL_ICON = { WorldMapTrackingPinButton = "mi_diamond", WorldMapTrackingOptionsButton = "mi_excl" }
+function _G.LeelMapToolLook(f, w, icon)
+    if f.leelLook then return f.leelLook end
+    local o = CreateFrame("Frame", nil, f); o:SetAllPoints(f); o:SetFrameLevel(f:GetFrameLevel() + 2); o:EnableMouse(false)
+    local rim = o:CreateTexture(nil, "BACKGROUND", nil, -2); rim:SetTexture(MEDIA .. "circle"); rim:SetAllPoints(); rim:SetVertexColor(0.29, 0.23, 0.24, 1)
+    local bg = o:CreateTexture(nil, "BACKGROUND", nil, -1); bg:SetTexture(MEDIA .. "circle")
+    local ins = w * 0.045; bg:SetPoint("TOPLEFT", ins, -ins); bg:SetPoint("BOTTOMRIGHT", -ins, ins); bg:SetVertexColor(0.165, 0.125, 0.118, 1)
+    local ic = o:CreateTexture(nil, "ARTWORK"); ic:SetTexture(MEDIA .. icon); ic:SetSize(w * 0.52, w * 0.52); ic:SetPoint("CENTER")
+    ic:SetVertexColor(C.tx[1], C.tx[2], C.tx[3], 1)
+    o.ic = ic
+    f:HookScript("OnEnter", function() ic:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1) end)
+    f:HookScript("OnLeave", function() ic:SetVertexColor(C.tx[1], C.tx[2], C.tx[3], 1) end)
+    f.leelLook = o
+    return o
+end
+function _G.LeelMapSkinTool(f, w)
+    if f.leelLook then return end
+    local name = (f.GetName and f:GetName()) or ""
+    local icon
+    for k, v in pairs(TOOL_ICON) do if f == WorldMapFrame[k] or name:find(k, 1, true) then icon = v end end
+    -- 퀘스트 애드온(Questie 등)의 ! 단추도 같은 모양으로
+    if not icon and (name:find("uest", 1, true) or (f.GetDebugName and tostring(f:GetDebugName() or ""):find("uest", 1, true))) then icon = "mi_excl" end
+    if not icon then return end   -- 모르는 단추(다른 애드온)는 그대로
+    -- 원래 그림은 투명하게 (단추 기능은 그대로)
+    for _, r in ipairs({ f:GetRegions() }) do pcall(r.SetAlpha, r, 0) end
+    for _, c in ipairs({ f:GetChildren() }) do
+        for _, r in ipairs({ c:GetRegions() }) do pcall(r.SetAlpha, r, 0) end
+    end
+    _G.LeelMapToolLook(f, w, icon)
+end
+
 -- 지도 위 동그란 단추(◆ 추적 핀, ! 표시 설정)와 길드원을 머리 줄 오른쪽으로
 -- [◆] [!] [길드원 2]  같은 높이 · 같은 간격
 do
@@ -387,6 +419,7 @@ do
             local f = tools[i]
             local w = f.leelW or f:GetWidth()
             f.leelW = w
+            _G.LeelMapSkinTool(f, w)
             local k = (w and w > 0) and (SZ / w) or 1
             f:SetScale(k)
             f:ClearAllPoints()
@@ -396,6 +429,65 @@ do
         end
         wm.leelToolsRight = right + GAP
         if _G.LeelMapPlaceHdr then _G.LeelMapPlaceHdr() end
+        -- 다른 애드온(OpenMap 등)의 "장소 찾기" 칸: 평소엔 🔍 동그라미 단추로 접어 두고, 누르면 그 왼쪽에 칸이 펼쳐져요
+        pcall(function()
+            local sb = wm.leelSearch
+            if not sb then
+                local wt = wm:GetTop()
+                local function scan(p, depth)
+                    for _, f in ipairs({ p:GetChildren() }) do
+                        if sb then return end
+                        local ok, typ = pcall(f.GetObjectType, f)
+                        if ok and typ == "EditBox" and f:IsShown() and (f:GetWidth() or 0) > 80 and wt and f:GetTop() and wt - f:GetTop() < 70 then
+                            local par = f:GetParent()
+                            sb = (par and par ~= wm and par ~= wm.BorderFrame and par ~= wm.ScrollContainer and (par:GetWidth() or 999) < 320) and par or f
+                            wm.leelSearchEB = f
+                        elseif depth < 2 and ok and typ ~= "EditBox" and f ~= wm.QuestLog and f ~= QuestMapFrame and f ~= wm.SidePanelToggle then scan(f, depth + 1) end
+                    end
+                end
+                scan(wm, 0)
+                if not sb and wm.BorderFrame then scan(wm.BorderFrame, 1) end
+                wm.leelSearch = sb
+                if sb then
+                    local eb = wm.leelSearchEB
+                    -- 🔍 단추
+                    local ic = CreateFrame("Button", nil, wm.BorderFrame)
+                    ic:SetSize(SZ, SZ); ic:SetFrameLevel(lv)
+                    ic:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); TipAdd("장소 찾기", 1, 1, 1); GameTooltip:Show() end)
+                    ic:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                    _G.LeelMapToolLook(ic, SZ, "mi_search")
+                    wm.leelSearchIcon = ic
+                    local function Fold()
+                        if wm.leelSearchOpen then return end
+                        sb:SetAlpha(0); sb:EnableMouse(false); if eb then eb:EnableMouse(false) end
+                    end
+                    ic:SetScript("OnClick", function()
+                        wm.leelSearchOpen = not wm.leelSearchOpen
+                        if wm.leelSearchOpen then
+                            sb:SetAlpha(1); sb:EnableMouse(true); if eb then eb:EnableMouse(true); eb:SetFocus() end
+                        else
+                            if eb then eb:ClearFocus() end
+                            Fold()
+                        end
+                    end)
+                    if eb then
+                        eb:HookScript("OnEditFocusLost", function(self)
+                            local t = self:GetText()
+                            if not t or t == "" then wm.leelSearchOpen = false; Fold() end
+                        end)
+                    end
+                    Fold()
+                end
+            end
+            local ic = wm.leelSearchIcon
+            if sb and ic then
+                ic:ClearAllPoints()
+                ic:SetPoint("CENTER", wm, "TOPRIGHT", wm.leelToolsRight - 8 - SZ / 2, ROW_Y)
+                sb:ClearAllPoints()
+                sb:SetPoint("RIGHT", ic, "LEFT", -6, 0)
+                wm.leelToolsRight = wm.leelToolsRight - 8 - SZ
+            end
+        end)
         placing = false
     end
     local hooked
@@ -469,10 +561,10 @@ local function RoundButton(b, icon, filled)
     StripRegions(b)
     local bg = b:CreateTexture(nil, "BACKGROUND", nil, -7)
     bg:SetTexture(MEDIA .. "circle")
-    bg:SetSize(24, 24); bg:SetPoint("CENTER")
+    bg:SetSize(28, 28); bg:SetPoint("CENTER")
     local ring = b:CreateTexture(nil, "BACKGROUND", nil, -6)
     ring:SetTexture(MEDIA .. "rim")
-    ring:SetSize(24, 24); ring:SetPoint("CENTER")
+    ring:SetSize(28, 28); ring:SetPoint("CENTER")
     local ic = b:CreateTexture(nil, "ARTWORK", nil, 7)
     ic:SetTexture(MEDIA .. icon)
     ic:SetSize(13, 13); ic:SetPoint("CENTER")
@@ -480,11 +572,11 @@ local function RoundButton(b, icon, filled)
         bg:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1); ring:SetAlpha(0)
         ic:SetVertexColor(C.ink[1], C.ink[2], C.ink[3], 1)
     else
-        bg:SetVertexColor(0.18, 0.137, 0.129, 0.97)
-        ring:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 0.6)
+        bg:SetVertexColor(0.165, 0.125, 0.118, 0.97)
+        ring:SetVertexColor(0.29, 0.23, 0.24, 1)
         ic:SetVertexColor(C.tx[1], C.tx[2], C.tx[3], 1)
     end
-    b:HookScript("OnEnter", function() ic:SetVertexColor(1, 1, 1, 1) end)
+    b:HookScript("OnEnter", function() if filled then ic:SetVertexColor(1, 1, 1, 1) else ic:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1) end end)
     b:HookScript("OnLeave", function()
         if filled then ic:SetVertexColor(C.ink[1], C.ink[2], C.ink[3], 1) else ic:SetVertexColor(C.tx[1], C.tx[2], C.tx[3], 1) end
     end)
@@ -843,9 +935,9 @@ local function CreateCoords()
             local labelW = 7 + (hp.labelW or 40) - 2
             -- 왼쪽 지역 이름 · 레벨 알약과 안 겹치게: 자리가 모자라면 "마우스" 글자 → 마우스 좌표 순서로 빼요
             local lim
-            local pl = header and header.pill
+            local pl = (not hp.bottom) and header and header.pill
             if pl and pl:IsShown() then lim = pl:GetRight() end
-            if not lim and wm.leelNavLast and wm.leelNavLast:IsShown() then lim = wm.leelNavLast:GetRight() end
+            if not lim and not hp.bottom and wm.leelNavLast and wm.leelNavLast:IsShown() then lim = wm.leelNavLast:GetRight() end
             local right = hp:GetRight()
             local avail = (lim and right) and (right - lim - 10) or 9999
             local typing = coords.way and coords.way.box and coords.way.box:IsShown()
@@ -896,7 +988,9 @@ local function CreateCoords()
     local hp = CreateFrame("Button", nil, bf)
     hp:SetFrameLevel(bf:GetFrameLevel() + 12)
     hp:SetHeight(24)
-    hp:SetPoint("TOP", bf, "TOP", 90, -(HEAD_CUT + 9))
+    -- B안: 좌표 알약은 윗줄 대신 지도 왼쪽 아래 귀퉁이에 (윗줄은 길 · 찾기 · 퀘스트 단추 자리)
+    hp:SetPoint("BOTTOMLEFT", sc, "BOTTOMLEFT", 10, 10)
+    hp.bottom = true
     local hbg = hp:CreateTexture(nil, "BACKGROUND"); hbg:SetTexture(MEDIA .. "pill22")
     pcall(hbg.SetTextureSliceMargins, hbg, 11, 11, 11, 11); hbg:SetAllPoints(); hbg:SetVertexColor(0.18, 0.137, 0.129, 1)
     local hrim = hp:CreateTexture(nil, "BORDER"); hrim:SetTexture(MEDIA .. "pill22rim")
@@ -906,7 +1000,7 @@ local function CreateCoords()
     hp.curL = Font(hp, 11.5, C.tx2); hp.curL:SetText("마우스"); hp.curL:SetPoint("LEFT", hp.dot, "RIGHT", 7, 0)
     hp.cur = Font(hp, 14, C.tx, NUM); hp.cur:SetPoint("LEFT", hp.curL, "RIGHT", 5, 0)
     hp:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
         TipAdd(coords.meL:GetText() or "나", 1, 1, 1)
         TipAdd(coords.curL:GetText() or "마우스", C.tx2[1], C.tx2[2], C.tx2[3])
         TipAdd("누르면 마지막 마우스 좌표를 찍기 칸에", C.tx2[1], C.tx2[2], C.tx2[3])
@@ -1041,7 +1135,8 @@ local function CreateWayBox()
     -- 아래로 펼치는 목록
     local dd = CreateFrame("Frame", nil, hp)
     dd:SetFrameStrata("DIALOG"); dd:SetWidth(214)
-    dd:SetPoint("TOPRIGHT", pb, "BOTTOMRIGHT", 3, -8)
+    if hp.bottom then dd:SetPoint("BOTTOMLEFT", hp, "TOPLEFT", 0, 8)   -- 아래 귀퉁이라 목록은 위로
+    else dd:SetPoint("TOPRIGHT", pb, "BOTTOMRIGHT", 3, -8) end
     local dbg = RoundTex(dd, "BACKGROUND", 0, "panel", { 0.11, 0.078, 0.086 }, 0.97); dbg:SetAllPoints()
     local drim = RoundTex(dd, "BORDER", 0, "rim", C.acc, 0.85); drim:SetAllPoints()
     dd:EnableMouse(true); dd:Hide()
@@ -1128,8 +1223,12 @@ local function CreateWayBox()
 
     -- 알약을 오른쪽 단추들 바로 왼쪽에 붙여서 왼쪽으로 늘어나게 (지역 이름 쪽과 안 부딪히게)
     function _G.LeelMapPlaceHdr()
-        local r = wm.leelToolsRight or -160
         hp:ClearAllPoints()
+        if hp.bottom and wm.ScrollContainer then
+            hp:SetPoint("BOTTOMLEFT", wm.ScrollContainer, "BOTTOMLEFT", 10, 10)   -- B안: 지도 왼쪽 아래
+            return
+        end
+        local r = wm.leelToolsRight or -160
         hp:SetPoint("RIGHT", wm, "TOPRIGHT", r - 8, ROW_Y)
     end
     _G.LeelMapPlaceHdr()

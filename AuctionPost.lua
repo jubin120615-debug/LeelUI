@@ -207,6 +207,8 @@ local function Found(e, low, mine)
     end
     e.low, e.mine, e.lowT = low, mine, GetTime()
     if low and low ~= false and not mine then Remember(e.id, low) end
+    -- A안: 블리자드 판매 칸에 대신 올려 읽었으면 판매 칸을 다시 비워요
+    if e.viaBlizz then e.viaBlizz = nil; if ns.AHClearSell then C_Timer.After(0.1, function() ns.AHClearSell(e) end) end end
     Decide(e)
     finding = nil
     if Paint then Paint() end
@@ -219,6 +221,13 @@ local function FindNext()
             local e = finding
             local low, mine = ReadResult(e)
             if low then Found(e, low, mine) return end
+            -- 판매 칸으로 못 읽었으면 판매 칸을 비우고 예전 찾기로 한 번 더
+            if e.viaBlizz then
+                e.viaBlizz = nil; e.noBlizz = true
+                if ns.AHClearSell then ns.AHClearSell(e) end
+                finding = nil; e.state = "wait"
+                return
+            end
             -- 장비(접미사 붙은 템 "전투력의 …"): 접미사 없는 넓은 찾기로 한 번 더
             if not e.com and not e.wide then
                 e.wide = true
@@ -234,7 +243,9 @@ local function FindNext()
     for _, e in ipairs(list) do
         if e.state == "wait" or (e.state == "ready" and e.lowT and GetTime() - e.lowT > 90) then
             -- 장비: 방금(5분 안) 본 시세가 있으면 찾지 않고 바로 (빨라요)
-            local f = not e.com and e.state == "wait" and Fresh(e.id, 300)
+            -- (접미사가 달라도 같은 번호라 틀릴 수 있어서, 블리자드 판매 칸을 쓸 수 있으면 이건 건너뛰어요)
+            local canBlizz = _G.AuctionHouseFrame and _G.AuctionHouseFrame.ItemSellFrame and not e.noBlizz
+            local f = not e.com and e.state == "wait" and not canBlizz and Fresh(e.id, 300)
             if f then Found(e, f, false) return end
             if not e.key then
                 if e.com then e.key = AHC.MakeItemKey(e.id)
@@ -243,9 +254,16 @@ local function FindNext()
             finding, findT = e, GetTime()
             e.state = "find"
             e.rkey = nil
-            -- 장비는 경매 등록 창과 같은 찾기 (접미사 붙은 녹색 템도 같은 것끼리)
+            -- A안: 장비는 블리자드 판매 칸에 대신 올려요 (가방 오른쪽 클릭과 똑같은 찾기 → 같은 시세)
             local ok
-            if not e.com and not e.wide and AHC.SendSellSearchQuery then ok = pcall(AHC.SendSellSearchQuery, e.key, Sorts(), true) end
+            local ah = _G.AuctionHouseFrame
+            local sf = ah and ah.ItemSellFrame
+            if not e.com and not e.wide and not e.noBlizz and sf and sf.SetItem and e.loc then
+                if ah.SetPostItem then ok = pcall(ah.SetPostItem, ah, e.loc) else ok = pcall(sf.SetItem, sf, e.loc) end
+                if ok then e.viaBlizz = true else e.noBlizz = true end
+            end
+            -- 안 되면 예전처럼: 경매 등록 창과 같은 찾기 (접미사 붙은 녹색 템도 같은 것끼리)
+            if not ok and not e.com and not e.wide and AHC.SendSellSearchQuery then ok = pcall(AHC.SendSellSearchQuery, e.key, Sorts(), true) end
             if not ok then ok = pcall(AHC.SendSearchQuery, e.key, Sorts(), true) end
             if not ok then Found(e, false, false) end
             if Paint then Paint() end
@@ -281,6 +299,8 @@ local function ClearBlizzSell(e)
         end
     end
 end
+
+ns.AHClearSell = ClearBlizzSell
 
 local function Post()
     if posting then return end

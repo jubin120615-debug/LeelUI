@@ -456,7 +456,11 @@ local cache = {}
 local function ItemInfo(link, data)
     if not link then return end
     local c = cache[link]
-    if c and (not data or c.fromData) then return c end
+    if c and (not data or c.fromData) then
+        -- 빨간 줄(못 쓰는 이유)은 그때그때 새로: 무기 기술을 배우면 바로 풀려요
+        if data then local t = { stats = {} }; ReadLines(data, t); c.red = t.red end
+        return c
+    end
     c = { stats = {}, effect = false }
     local getStats = (C_Item and C_Item.GetItemStats) or GetItemStats
     if getStats then
@@ -1004,7 +1008,8 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:RegisterEvent("CHARACTER_POINTS_CHANGED")
-for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "TRAIT_CONFIG_UPDATED" }) do
+for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "TRAIT_CONFIG_UPDATED",
+                     "SKILL_LINES_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_LEVEL_UP" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 -- 특성을 바꾸면 자동 역할도 바로 다시 짐작 (장비 비교 · BiS · 주사위 추천이 다 같이 따라가요)

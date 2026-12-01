@@ -285,8 +285,8 @@ local function PanelPaint()
     panel.pill.fs:SetText(#list)   -- 토끼 동그라미 + 노란 숫자 뱃지
     panel.pill.badge:SetWidth(math.max(16, panel.pill.fs:GetStringWidth() + 8))
     local on = #list > 0
-    panel.pill.badgeY:SetVertexColor(on and 1 or 0.42, on and 0.827 or 0.38, on and 0.42 or 0.37, 1)
-    panel.pill.icon:SetDesaturated(not on); panel.pill.bgc:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], on and 1 or 0.45)
+    if on then panel.pill.badgeY:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1) else panel.pill.badgeY:SetVertexColor(0.42, 0.38, 0.37, 1) end
+    panel.pill.icon:SetAlpha(on and 1 or 0.45); panel.pill.bgc:SetVertexColor(0.165, 0.125, 0.118, 1)
     if panel.empty then panel.empty:SetShown(not on) end
     if not panel.list:IsShown() then return end
     local rows = panel.rows
@@ -332,16 +332,18 @@ local function MakePanel()
     -- A안: ◆ · ! 와 같은 크기 토끼 동그라미 + 오른쪽 위 노란 숫자 (자리는 Core가 머리 줄 오른쪽에)
     pill:SetSize(28, 28); pill:SetPoint("TOPLEFT", W.ScrollContainer, "TOPLEFT", 52, -12)
     pill:SetFrameLevel(W.ScrollContainer:GetFrameLevel() + 50)
-    local bo = pill:CreateTexture(nil, "BACKGROUND", nil, -1); bo:SetTexture(LM .. "circle"); bo:SetPoint("TOPLEFT", -1.5, 1.5); bo:SetPoint("BOTTOMRIGHT", 1.5, -1.5); bo:SetVertexColor(0, 0, 0, 0.85)
-    local bg = pill:CreateTexture(nil, "BACKGROUND"); bg:SetTexture(LM .. "circle"); bg:SetAllPoints(); bg:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1)
-    local ic = pill:CreateTexture(nil, "ARTWORK"); ic:SetTexture(LM .. "bunny"); ic:SetSize(24, 24); ic:SetPoint("CENTER")
+    -- 1안: 다른 머리 줄 단추와 같은 모양 (어두운 동그라미 + 사람 선 아이콘 · 분홍 숫자)
+    local bo = pill:CreateTexture(nil, "BACKGROUND", nil, -1); bo:SetTexture(LM .. "circle"); bo:SetAllPoints(); bo:SetVertexColor(0.29, 0.23, 0.24, 1)
+    local bg = pill:CreateTexture(nil, "BACKGROUND"); bg:SetTexture(LM .. "circle"); bg:SetPoint("TOPLEFT", 1.3, -1.3); bg:SetPoint("BOTTOMRIGHT", -1.3, 1.3); bg:SetVertexColor(0.165, 0.125, 0.118, 1)
+    local ic = pill:CreateTexture(nil, "ARTWORK"); ic:SetTexture("Interface\\AddOns\\LeelMap\\media\\mi_guild"); ic:SetSize(15, 15); ic:SetPoint("CENTER")
+    ic:SetVertexColor(C.tx[1], C.tx[2], C.tx[3], 1)
     local hl = pill:CreateTexture(nil, "HIGHLIGHT"); hl:SetTexture(LM .. "circle"); hl:SetAllPoints(); hl:SetVertexColor(1, 1, 1, 0.25); hl:SetBlendMode("ADD")
     local badge = CreateFrame("Frame", nil, pill); badge:SetSize(16, 16); badge:SetPoint("CENTER", pill, "TOPRIGHT", -2, -2)
     badge:SetFrameLevel(pill:GetFrameLevel() + 3)
     local bb = badge:CreateTexture(nil, "BACKGROUND"); bb:SetTexture(LM .. "pill16"); pcall(bb.SetTextureSliceMargins, bb, 8, 8, 8, 8)
     bb:SetPoint("TOPLEFT", -1.5, 1.5); bb:SetPoint("BOTTOMRIGHT", 1.5, -1.5); bb:SetVertexColor(0.137, 0.102, 0.106, 1)
     local by = badge:CreateTexture(nil, "BORDER"); by:SetTexture(LM .. "pill16"); pcall(by.SetTextureSliceMargins, by, 8, 8, 8, 8)
-    by:SetAllPoints(); by:SetVertexColor(1, 0.827, 0.42, 1)
+    by:SetAllPoints(); by:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1)
     pill.badge, pill.badgeY, pill.icon, pill.bgc = badge, by, ic, bg
     pill.fs = Font(badge, 10.5, C.ink); pill.fs:SetPoint("CENTER", 0, 0); pill.fs:SetShadowColor(0, 0, 0, 0)
     local list = CreateFrame("Frame", nil, pill)
@@ -361,6 +363,8 @@ local function MakePanel()
         TipAdd("누르면 목록 · 목록에서 클릭하면 그 지역 지도로, 오른쪽 클릭은 귓말", 0.85, 0.85, 0.85, true); GameTooltip:Show()
     end)
     pill:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    pill:HookScript("OnEnter", function() ic:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1) end)
+    pill:HookScript("OnLeave", function() ic:SetVertexColor(C.tx[1], C.tx[2], C.tx[3], 1) end)
     panel.pill, panel.list, panel.rows = pill, list, {}
     pill:Hide()
 end

@@ -361,8 +361,12 @@ local function FlushErr()
     errQT = false
     local q = errQ; errQ = {}
     local toastIt = false
+    if E.Pass then pcall(E.Pass) end
     for _, it in ipairs(q) do
-        local e = Record(it[1], it[2])
+        -- 와우 포에버 특성 창 자체 오류 (게임 문구 버그 · 기능 영향 없음) → 조용히
+        local m = it[1]
+        if type(m) == "string" and m:find("Blizzard_SharedTalentUtil", 1, true) and m:find("invalid option in `format'", 1, true) then it = nil end
+        local e = it and Record(it[1], it[2])
         if e and (e.n == 1 or (e.n and e.n % 20 == 0)) then toastIt = true end
     end
     local cv = GetCVar and GetCVar("scriptErrors")
@@ -371,22 +375,27 @@ end
 do
     local okH, orig = pcall(geterrorhandler)
     if okH and orig and seterrorhandler then
-        pcall(seterrorhandler, function(msg, ...)
-            -- 와우 포에버 특성 창 자체 오류 (게임 문구 버그 · 기능 영향 없음) → 조용히
-            if type(msg) == "string" and msg:find("Blizzard_SharedTalentUtil", 1, true) and msg:find("invalid option in `format'", 1, true) then
-                return
-            end
-            -- 오류 처리기는 게임 코드 안에서도 불려요 → 거기서 오래 일하면 "insecure scripts exceeded execution limit"
-            --   그래서 여기선 글만 줄에 넣고, 기록 · 알림은 다음 순간(게임 코드 밖)에 해요
-            if #errQ < 30 then
-                local st
-                if #errQ < 3 then local okS, r = pcall(debugstack, 2, 14, 0); if okS then st = r end end   -- 어디서 났는지는 여기서만 알 수 있어요
-                errQ[#errQ + 1] = { msg, st }
-            end
-            if not errQT then errQT = true; C_Timer.After(0, FlushErr) end
-            -- BugSack이 있거나 · "게임 기본 창"이거나 · 빨간 오류 창을 켠 사람은 원래대로
+        -- 원래 처리기로 넘길지 (BugSack · 게임 기본 창 · 빨간 오류 창) · 오류 순간엔 다시 묻지 않고 기억해 둔 값으로
+        local passOrig = false
+        local function Pass()
             local cv = GetCVar and GetCVar("scriptErrors")
-            if BugGrabberOn() or Mode() == "blizz" or cv == "1" then return orig(msg, ...) end
+            passOrig = (BugGrabberOn() or Mode() == "blizz" or cv == "1") and true or false
+        end
+        E.Pass = Pass
+        pcall(Pass); C_Timer.After(1, function() pcall(Pass) end)
+        pcall(seterrorhandler, function(msg, ...)
+            -- 오류 처리기는 게임 코드(보안 실행) 안에서도 불려요 → 여기서 조금이라도 오래 일하면
+            --   "insecure scripts exceeded execution limit" 가 르엘 이름으로 떠요 → 아주 가볍게: 줄에 넣기만
+            local n = #errQ
+            if n < 30 then
+                local st
+                if n < 3 and not InCombatLockdown() and type(msg) == "string" and not msg:find("execution limit", 1, true) then
+                    local okS, r = pcall(debugstack, 2, 14, 0); if okS then st = r end   -- 어디서 났는지는 여기서만 알 수 있어요
+                end
+                errQ[n + 1] = { msg, st }
+                if not errQT then errQT = true; C_Timer.After(0, FlushErr) end
+            end
+            if passOrig then return orig(msg, ...) end
         end)
     end
     -- 그래도 "애드온 오류가 많아요" 기본 창이 뜨면 닫기 (토끼 알림 쓰는 동안)

@@ -1391,17 +1391,11 @@ local function Build()
     D:EnableMouseWheel(true)
     D:SetScript("OnMouseWheel", function(_, d)
         if (DB().view or "slot") ~= "dungeon" then return end
-        -- 휠 = 다음 · 이전 네임드 (그 네임드 템이 한 화면을 넘으면 먼저 그 안에서 내려요)
-        local hs, cur = F.dHeads or {}, nil
-        for k, st in ipairs(hs) do if st == F.dFocus then cur = k end end
+        -- 휠 = 그 네임드 템 안에서만 오르내려요 (다음 네임드는 위 얼굴을 눌러서)
         if d < 0 then
-            if (F.dMore or 0) > 0 then F.dSkip = (F.dSkip or 0) + 2
-            elseif cur and hs[cur + 1] ~= nil then F.dFocus = hs[cur + 1]; F.dSkip = 0
-            else return end
+            if (F.dMore or 0) > 0 then F.dSkip = (F.dSkip or 0) + 2 else return end
         else
-            if (F.dSkip or 0) > 0 then F.dSkip = math.max(0, F.dSkip - 2)
-            elseif cur and cur > 1 then F.dFocus = hs[cur - 1]; F.dSkip = 0
-            else return end
+            if (F.dSkip or 0) > 0 then F.dSkip = math.max(0, F.dSkip - 2) else return end
         end
         Paint()
     end)
@@ -1442,13 +1436,15 @@ local function Build()
     end
     D.dl = {}
     for i = 1, 24 do
-        local a = CreateFrame("Button", nil, D); a:SetHeight(30)
+        -- 던전 드랍 줄 (A안): 아이콘 40 · 이름 15 · 부위 · 오르는 % 18
+        -- 던전 드랍 타일 (2칸): 아이콘 38 · 이름 13 · 아래 줄 = 부위 · 오르는 %
+        local a = CreateFrame("Button", nil, D); a:SetHeight(54)
         a:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        a.bg = ns.RoundRect(a, 8, { 1, 1, 1 }, "BACKGROUND", 0, 0); a.bg:SetColor({ 1, 1, 1 }, 0.035)
-        a.icon = Icon(a, 22); a.icon:SetPoint("LEFT", 6, 0); a.icon:EnableMouse(false)
-        a.name = ns.Font(a, 11.5); a.name:SetPoint("LEFT", 34, 0); a.name:SetJustifyH("LEFT"); a.name:SetWordWrap(false); a.name:SetWidth(250)
-        a.slot = ns.Font(a, 10.5, DIM); a.slot:SetPoint("LEFT", a.name, "RIGHT", 6, 0)
-        a.gain = ns.Font(a, 11.5, GREEN); a.gain:SetPoint("RIGHT", -8, 0)
+        a.bg = ns.RoundRect(a, 9, { 1, 1, 1 }, "BACKGROUND", 0, 0); a.bg:SetColor({ 1, 1, 1 }, 0.05)
+        a.icon = Icon(a, 38); a.icon:SetPoint("LEFT", 8, 0); a.icon:EnableMouse(false)
+        a.name = ns.Font(a, 13); a.name:SetPoint("TOPLEFT", 54, -10); a.name:SetJustifyH("LEFT"); a.name:SetWordWrap(false); a.name:SetWidth(150)
+        a.slot = ns.Font(a, 11, DIM); a.slot:SetPoint("TOPLEFT", 54, -30); a.slot:SetJustifyH("LEFT")
+        a.gain = ns.Font(a, 11.5, GREEN); a.gain:SetPoint("LEFT", a.slot, "RIGHT", 2, 0)
         D.dl[i] = a
     end
     D.chips = {}
@@ -1462,6 +1458,10 @@ local function Build()
         fc.disc = fc:CreateTexture(nil, "BACKGROUND", nil, 2); fc.disc:SetTexture(ns.MEDIA .. "circle"); fc.disc:SetAllPoints(); fc.disc:SetVertexColor(0.16, 0.11, 0.12, 1)
         fc.model = CreateFrame("PlayerModel", nil, fc); fc.model:SetPoint("TOPLEFT", 2, -2); fc.model:SetPoint("BOTTOMRIGHT", -2, 2); fc.model:EnableMouse(false)
         fc.ic = fc:CreateTexture(nil, "ARTWORK"); fc.ic:SetPoint("CENTER"); fc.ic:SetSize(16, 16)
+        -- H안: 안 고른 얼굴은 어두운 회색 막을 덮어 실루엣처럼 (마우스 = 색)
+        fc.dim = CreateFrame("Frame", nil, fc); fc.dim:SetAllPoints(); fc.dim:SetFrameLevel(fc:GetFrameLevel() + 5)
+        fc.dimT = fc.dim:CreateTexture(nil, "OVERLAY"); fc.dimT:SetTexture(ns.MEDIA .. "circle"); fc.dimT:SetAllPoints()
+        fc.dimT:SetVertexColor(0.13, 0.12, 0.13, 0.72)
         fc.badge = CreateFrame("Frame", nil, fc); fc.badge:SetSize(13, 13); fc.badge:SetPoint("BOTTOMRIGHT", 4, -4); fc.badge:SetFrameLevel(fc:GetFrameLevel() + 6)
         fc.bt = fc.badge:CreateTexture(nil, "ARTWORK"); fc.bt:SetTexture(ns.MEDIA .. "circle"); fc.bt:SetAllPoints()
         fc.bn = ns.Font(fc.badge, 8.5, { 0.16, 0.08, 0.10 }); fc.bn:SetShadowColor(0, 0, 0, 0); fc.bn:SetPoint("CENTER", 0, 0)
@@ -1474,7 +1474,9 @@ local function Build()
     for i = 1, 8 do
         local cd = CreateFrame("Frame", nil, D); cd:SetFrameLevel(D:GetFrameLevel())
         cd.bg = ns.RoundRect(cd, 11, { 1, 1, 1 }, "BACKGROUND", 0, 0)
-        local fc = CreateFrame("Frame", nil, cd); fc:SetSize(40, 40); fc:SetPoint("TOPLEFT", 10, -8)
+        local fc = CreateFrame("Frame", nil, cd); fc:SetSize(40, 40); fc:SetPoint("TOPLEFT", 4, -4)
+        fc.glow = fc:CreateTexture(nil, "BACKGROUND", nil, 0); fc.glow:SetTexture(ns.MEDIA .. "soft_glow"); fc.glow:SetPoint("CENTER"); fc.glow:SetSize(70, 70)
+        fc.glow:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 0.55); fc.glow:SetBlendMode("ADD")
         fc.rim = fc:CreateTexture(nil, "BACKGROUND", nil, 1); fc.rim:SetTexture(ns.MEDIA .. "circle"); fc.rim:SetPoint("TOPLEFT", -2, 2); fc.rim:SetPoint("BOTTOMRIGHT", 2, -2)
         fc.disc = fc:CreateTexture(nil, "BACKGROUND", nil, 2); fc.disc:SetTexture(ns.MEDIA .. "circle"); fc.disc:SetAllPoints(); fc.disc:SetVertexColor(0.16, 0.11, 0.12, 1)
         fc.model = CreateFrame("PlayerModel", nil, fc); fc.model:SetPoint("TOPLEFT", 3, -3); fc.model:SetPoint("BOTTOMRIGHT", -3, 3)
@@ -1483,8 +1485,8 @@ local function Build()
         fc.bt = fc.badge:CreateTexture(nil, "ARTWORK"); fc.bt:SetTexture(ns.MEDIA .. "circle"); fc.bt:SetAllPoints()
         fc.bn = ns.Font(fc.badge, 9.5, { 0.16, 0.08, 0.10 }); fc.bn:SetShadowColor(0, 0, 0, 0); fc.bn:SetPoint("CENTER", 0, 0)
         cd.face = fc
-        cd.name = ns.Font(cd, 13); cd.name:SetPoint("TOPLEFT", fc, "TOPRIGHT", 11, -4); cd.name:SetJustifyH("LEFT"); cd.name:SetWordWrap(false)
-        cd.sub = ns.Font(cd, 10.5, DIM); cd.sub:SetPoint("TOPLEFT", fc, "TOPRIGHT", 11, -22); cd.sub:SetJustifyH("LEFT")
+        cd.name = ns.Font(cd, 17); cd.name:SetPoint("LEFT", fc, "RIGHT", 12, 0); cd.name:SetJustifyH("LEFT"); cd.name:SetWordWrap(false)
+        cd.sub = ns.Font(cd, 11, DIM); cd.sub:SetPoint("LEFT", cd.name, "RIGHT", 10, -1); cd.sub:SetJustifyH("LEFT")
         cd:Hide()
         D.cards[i] = cd
     end
@@ -2348,6 +2350,26 @@ function BF.StopOf(key, st)
     return rt and rt.stops and rt.stops[st]
 end
 BF.SILVER = { 0.79, 0.83, 0.88 }
+-- 3D 얼굴을 사진처럼: 움직임 멈춤 (모델이 늦게 불러와져도 다시) · 빛은 손대면 까매져서 그대로
+function BF.Still(m)
+    local function go()
+        pcall(m.SetAnimation, m, 0)
+        if m.FreezeAnimation then pcall(m.FreezeAnimation, m, 0, 0, 0) end
+        if m.SetPaused then pcall(m.SetPaused, m, true) end
+    end
+    go()
+    if not m.leelStill then
+        m.leelStill = true
+        pcall(m.HookScript, m, "OnModelLoaded", go)
+    end
+    if C_Timer then C_Timer.After(0.2, go) end
+end
+-- 동그라미 안에 3D 얼굴이 다 들어가게: 모델 칸을 원 안쪽 네모로 (모서리가 원 밖으로 안 삐져나와요)
+function BF.Inset(fc)
+    local w = fc:GetWidth() or 26
+    local ins = math.ceil(w * 0.16)
+    fc.model:ClearAllPoints(); fc.model:SetPoint("TOPLEFT", ins, -ins); fc.model:SetPoint("BOTTOMRIGHT", -ins, ins)
+end
 function BF.CardFace(fc, key, st, num)
     local stop = st > 0 and BF.StopOf(key, st)
     local kind = stop and stop[1] or "trash"
@@ -2364,7 +2386,9 @@ function BF.CardFace(fc, key, st, num)
             pcall(fc.model.ClearModel, fc.model)
             pcall(fc.model.SetCreature, fc.model, id)
             pcall(fc.model.SetPortraitZoom, fc.model, 1)
+            BF.Still(fc.model)
         end
+        BF.Inset(fc)
     else
         fc.model:Hide(); fc.model.leelId = nil
         fc.ic:Show(); fc.ic:SetTexture(ns.MEDIA .. "bunny"); fc.ic:SetVertexColor(0.8, 0.72, 0.7, 0.8)
@@ -2444,12 +2468,14 @@ local function DetailDungeon(dg)
             local num = h.name:match("^(%d+) ·")
             local kind = BF.CardFace(c.face, dg.key, h.st, num)
             local sz = on and 32 or 26
-            c.face:SetSize(sz, sz); c.face:Show()
+            c.face:SetSize(sz, sz); BF.Inset(c.face); c.face:Show()
             local ring = (on and C.acc) or (h.bis and GOLD) or (kind == "rare" and BF.SILVER) or (kind == "optional" and GOLD) or { 0.33, 0.27, 0.28 }
             local bcol = (on and C.acc) or (h.bis and GOLD) or (kind == "rare" and BF.SILVER) or (kind == "optional" and GOLD) or { 0.55, 0.47, 0.48 }
             c.face.rim:SetVertexColor(ring[1], ring[2], ring[3], 1)
             c.face.bt:SetVertexColor(bcol[1], bcol[2], bcol[3], 1)
-            c.face:SetAlpha((on or h.bis) and 1 or 0.85)
+            c.face:SetAlpha(1)
+            c.dimOn = not (on or h.bis)
+            c.face.dim:SetShown(c.dimOn)
             c.bg:SetColor({ 1, 1, 1 }, 0); c.fs:SetText("")
             w, hh = sz + 6, 36
         else
@@ -2467,13 +2493,14 @@ local function DetailDungeon(dg)
             if F.dFocus ~= h.st then F.dFocus = h.st; F.dSkip = 0; Paint() end
         end)
         c:SetScript("OnEnter", function(self)
+            if self.face then self.face.dim:Hide() end
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText(self.head.name, C.acc[1], C.acc[2], C.acc[3])
             GameTooltip:AddLine((L("템 %d개")):format(flat[self.head.at].n), 1, 1, 1)
             if self.head.bis then GameTooltip:AddLine(L("BiS 가 나와요"), GOLD[1], GOLD[2], GOLD[3]) end
-            GameTooltip:AddLine(L("누르면 이 몹 템 · 휠 = 다음 · 이전 몹"), 0.66, 0.57, 0.56)
+            GameTooltip:AddLine(L("누르면 이 몹 템"), 0.66, 0.57, 0.56)
             GameTooltip:Show()
         end)
-        c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        c:SetScript("OnLeave", function(self) GameTooltip:Hide(); if self.face and self.dimOn then self.face.dim:Show() end end)
         c:Show()
         cx = cx + w + 6
     end
@@ -2491,8 +2518,8 @@ local function DetailDungeon(dg)
     local cards, card, cardTop = 0, nil, 0
     local function CloseCard()
         if not card then return end
-        if col == 1 then col = 0; y = y - 34 end
-        card:SetHeight(math.max(56, cardTop - y + 6))
+        if col == 1 then col = 0; y = y - 60 end
+        card:SetHeight(math.max(48, cardTop - y + 4))
         y = y - 12
         card = nil
     end
@@ -2506,28 +2533,29 @@ local function DetailDungeon(dg)
         local num = e.name and e.name:match("^(%d+) ·")
         local kind = BF.CardFace(card.face, dg.key, st, num)
         local nm = (e.name or ""):gsub("^%d+ · ", "")
+        card.order = num
         if kind == "rare" then nm = nm .. "  |cffc9d3e0" .. L("희귀 · 가끔 나와요") .. "|r"
         elseif kind == "optional" then nm = nm .. "  |cffe7c46a" .. L("선택") .. "|r" end
         card.name:SetText(nm)
         local nc = kind == "rare" and BF.SILVER or C.tx; card.name:SetTextColor(nc[1], nc[2], nc[3])
-        card.name:SetWidth(dW - 24 - 80)
+        card.name:SetWidth(math.min(dW - 200, (card.name:GetStringWidth() or 120) + 4))
         local hb, hu = 0, 0
         for j = (e.at or i) + 1, #vf do local x = vf[j]; if x.head then break end; if x.it.bis and x.it.use then hb = hb + 1 elseif x.it.good then hu = hu + 1 end end
-        local sub = (L("드랍 %d")):format(e.n or 0)
+        local sub = (card.order and (L("%s번째 우두머리 · ")):format(card.order) or "") .. (L("드랍 %d")):format(e.n or 0)
         if hb > 0 then sub = sub .. " · |cffe7c46aBiS " .. hb .. "|r" end
         if hu > 0 then sub = sub .. " · |cff86dc9c" .. (L("업그레이드 %d")):format(hu) .. "|r" end
         card.sub:SetText(sub)
         local t = kind == "rare" and { 0.12, 0.13, 0.16 } or { 1, 1, 1 }
         card.bg:SetColor(t, kind == "rare" and 0.9 or 0.045)
         card:Show()
-        y = y - 56
+        y = y - 52
         return true
     end
     while vf[i] do
         local e = vf[i]
         if e.head then
             CloseCard()
-            if y - 90 < bottom then break end
+            if y - 110 < bottom then break end
             e.at = i
             if not OpenCard(e) then break end
         else
@@ -2537,21 +2565,24 @@ local function DetailDungeon(dg)
                 for j = i - 1, 1, -1 do if vf[j].head then h = vf[j]; h.at = j; break end end
                 if not (h and OpenCard(h, true)) then break end
             end
-            if (col == 0 and y - 32 < bottom) or n >= #D.dl then break end
+            if (col == 0 and y - 54 < bottom) or n >= #D.dl then break end
             local it, st = e.it, e.st
             n = n + 1
             local a = D.dl[n]
             local nm, qq = ItemName(it.id)
-            a:ClearAllPoints(); a:SetPoint("TOPLEFT", 22 + col * (cellW + 6), y); a:SetWidth(cellW)
+            local tw = math.floor((dW - 24 - 6) / 2)
+            a:ClearAllPoints(); a:SetPoint("TOPLEFT", 12 + col * (tw + 6), y); a:SetWidth(tw)
             a.icon:Set(it.id)
             local qc = QColor(qq)
             local pinned = false
             for _, pid in pairs(DB().pins) do if pid == it.id then pinned = true end end
-            a.name:SetWidth(cellW - 92)
+            a.name:SetWidth(tw - 62)
             a.name:SetText((pinned and "|cfff4c66a★|r " or "") .. nm); a.name:SetTextColor(qc[1], qc[2], qc[3])
             a.name:SetAlpha(it.use and 1 or 0.45); a.icon:SetAlpha(it.use and 1 or 0.45)
-            a.slot:SetText("")
-            a.bg:SetColor({ 1, 1, 1 }, 0.035)
+            local sn
+            for _, r in ipairs(ROWS) do if r.inv == it.inv then sn = r.name break end end
+            a.slot:SetText(sn and (L(sn) .. " ·") or "")
+            a.bg:SetColor({ 1, 1, 1 }, 0.05)
             if it.bis and it.use then a.gain:SetText("BiS"); a.gain:SetTextColor(GOLD[1], GOLD[2], GOLD[3]); a.bg:SetColor(GOLD, 0.12)
             elseif it.good and it.empty then a.gain:SetText(L("빈 칸")); a.gain:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
             elseif it.good then a.gain:SetText(Pct(it.gain or 0)); a.gain:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
@@ -2559,6 +2590,7 @@ local function DetailDungeon(dg)
             elseif it.gain and it.gain > -90 then a.gain:SetText(Pct(it.gain)); a.gain:SetTextColor(DIM[1], DIM[2], DIM[3])
             elseif it.gain then a.gain:SetText(L("별로")); a.gain:SetTextColor(DIM[1], DIM[2], DIM[3])
             else a.gain:SetText("") end
+            if a.gain:GetText() == "" then a.slot:SetText(sn and L(sn) or "") end
             a.it = it
             a:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetItemByID(self.it.id)
                 GameTooltip:AddLine(" "); GameTooltip:AddLine(L("누르기 = 경로에서 이 우두머리 · 오른쪽 클릭 = 목표로 고정"), 0.66, 0.57, 0.56, true); GameTooltip:Show() end)
@@ -2578,7 +2610,7 @@ local function DetailDungeon(dg)
                 end
             end)
             a:Show()
-            if col == 0 then col = 1 else col = 0; y = y - 34 end
+            if col == 0 then col = 1 else col = 0; y = y - 60 end
         end
         i = i + 1
     end
@@ -2594,7 +2626,7 @@ local function DetailDungeon(dg)
     b:SetShown(_G.LeelMap_DungeonPreview ~= nil)
     local tip = D.lines[#D.lines]
     tip:ClearAllPoints(); tip:SetPoint("LEFT", b, "RIGHT", 12, 0); tip:SetFont(ns.FONT, 11, ""); tip:SetWidth(dW - b:GetWidth() - 60)
-    tip:SetText(L("휠 = 다음 · 이전 몹 · 금빛 테 = BiS")); tip:SetTextColor(DIM[1], DIM[2], DIM[3]); tip:Show()
+    tip:SetText(L("위 얼굴 = 우두머리 고르기 · 금빛 테 = BiS")); tip:SetTextColor(DIM[1], DIM[2], DIM[3]); tip:Show()
 end
 
 ----------------------------------------------------------------------
