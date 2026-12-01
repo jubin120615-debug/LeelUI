@@ -7,11 +7,33 @@
 
 local _, ns = ...
 
+-- 비교 기준 역할은 캐릭터마다 따로 (d.roles["이름-서버"]) · 예전엔 계정 전체가 하나라 부캐에도 그대로 적용됐어요
+local function CharKey()
+    local n = UnitName and UnitName("player")
+    if not n or n == "" or n == UNKNOWNOBJECT then return nil end
+    return n .. "-" .. ((GetRealmName and GetRealmName()) or "")
+end
 local function DB()
     ns.db.gear = ns.db.gear or {}
     local d = ns.db.gear
     if d.on == nil then d.on = true end
-    return d                       -- d.role = nil(자동) | "tank" | "melee" | "ranged" | "caster" | "healer"
+    if not getmetatable(d) and CharKey() then
+        d.roles = d.roles or {}
+        -- 옛 계정 공용 값: 지금 접속한 캐릭터에만 옮기고 지워요 (다른 캐릭은 자동)
+        local old = rawget(d, "role")
+        if old ~= nil then
+            rawset(d, "role", nil)
+            if d.roles[CharKey()] == nil then d.roles[CharKey()] = old end
+        end
+        setmetatable(d, {
+            __index = function(t, k) if k == "role" then local key = CharKey(); return key and rawget(t, "roles")[key] or nil end end,
+            __newindex = function(t, k, v)
+                if k == "role" then local key = CharKey(); if key then rawget(t, "roles")[key] = v end
+                else rawset(t, k, v) end
+            end,
+        })
+    end
+    return d                       -- d.role = nil(자동) | "tank" | "melee" | "ranged" | "caster" | "healer"  (이 캐릭터 것)
 end
 ns.GearDB = DB
 
@@ -43,29 +65,81 @@ local function SpecRole(cls)
     if not okS or type(spec) ~= "number" or spec < 1 then return nil end
     local okI, _, name, _, _, role, primary = pcall(getInfo, spec)
     if not okI then return nil end
-    if role == "TANK" then return "tank", name end
-    if role == "HEALER" then return "healer", name end
+    if role == "TANK" then return "tank", name, spec end
+    if role == "HEALER" then return "healer", name, spec end
     if role == "DAMAGER" then
-        if cls == "HUNTER" then return "ranged", name end
-        if primary == 4 or primary == (LE_UNIT_STAT_INTELLECT or 4) then return "caster", name end
-        if primary == 1 or primary == 2 then return "melee", name end
+        if cls == "HUNTER" then return "ranged", name, spec end
+        if primary == 4 or primary == (LE_UNIT_STAT_INTELLECT or 4) then return "caster", name, spec end
+        if primary == 1 or primary == 2 then return "melee", name, spec end
         -- 주 능력치를 안 알려 주면 직업으로
         local casters = { MAGE = true, WARLOCK = true, PRIEST = true }
-        if casters[cls] then return "caster", name end
+        if casters[cls] then return "caster", name, spec end
         if cls == "DRUID" or cls == "SHAMAN" then
             -- 조화 · 정기는 1번 전문화
-            return (spec == 1) and "caster" or "melee", name
+            return (spec == 1) and "caster" or "melee", name, spec
         end
-        return "melee", name
+        return "melee", name, spec
     end
     return nil
 end
 ns.GearSpecRole = SpecRole
 
+-- 와우 포에버: 옛날식 특성 나무 3개가 새 게임 판 특성(C_Traits) 한 판에 나란히 들어 있어요
+--   칸의 가로 자리(posX)로 왼쪽 · 가운데 · 오른쪽 나무를 나눠서 찍은 점수를 세요
+--   (빈 가로 틈이 가장 큰 두 곳에서 자름 · 왼쪽부터 = 옛날 특성 창 탭 순서)
+local function TraitTreePoints()
+    local CT, TR = C_ClassTalents, C_Traits
+    if not (CT and TR and CT.GetActiveConfigID and TR.GetConfigInfo and TR.GetTreeNodes and TR.GetNodeInfo) then return end
+    local okC, cfg = pcall(CT.GetActiveConfigID)
+    if not okC or not cfg then return end
+    local okI, ci = pcall(TR.GetConfigInfo, cfg)
+    local tree = okI and ci and ci.treeIDs and ci.treeIDs[1]
+    if not tree then return end
+    local okN, nodes = pcall(TR.GetTreeNodes, tree)
+    if not okN or type(nodes) ~= "table" then return end
+    local list, xs, seen = {}, {}, {}
+    for _, nid in ipairs(nodes) do
+        local ok, n = pcall(TR.GetNodeInfo, cfg, nid)
+        if ok and n and n.posX and (n.isVisible ~= false) then
+            local r = n.activeRank or n.currentRank or 0
+            list[#list + 1] = { x = n.posX, r = r }
+            if not seen[n.posX] then seen[n.posX] = true; xs[#xs + 1] = n.posX end
+        end
+    end
+    if #xs < 3 then return end
+    table.sort(xs)
+    local gaps = {}
+    for i = 2, #xs do gaps[#gaps + 1] = { g = xs[i] - xs[i - 1], at = (xs[i] + xs[i - 1]) / 2 } end
+    table.sort(gaps, function(a, b) return a.g > b.g end)
+    local c1, c2
+    local g3 = gaps[3] and gaps[3].g or 0
+    if gaps[2] and gaps[2].g > g3 * 1.3 then
+        c1, c2 = gaps[1].at, gaps[2].at
+        if c1 > c2 then c1, c2 = c2, c1 end
+    else
+        -- 틈이 뚜렷하지 않으면 전체 폭을 셋으로
+        local lo, hi = xs[1], xs[#xs]
+        c1, c2 = lo + (hi - lo) / 3, lo + (hi - lo) * 2 / 3
+    end
+    local pts = { 0, 0, 0 }
+    for _, n in ipairs(list) do
+        local t = (n.x < c1) and 1 or ((n.x < c2) and 2 or 3)
+        pts[t] = pts[t] + n.r
+    end
+    return pts
+end
+ns.GearTraitPoints = TraitTreePoints
+
+-- 자동 역할: 내가 실제로 찍은 특성이 먼저예요
+--   (와우 포에버는 특성 나무를 쓰는데, 전문화 정보는 찍은 특성과 상관없이 같은 값을 줄 때가 있어서
+--    전문화만 믿으면 캐릭마다 똑같은 역할이 나와요)
+--   전문화 번호가 가장 많이 찍은 나무와 같을 때만 전문화의 자세한 역할(곰 탱커 등)을 써요
 local function GuessRole()
     local cls = ClassTag()
-    local sr = SpecRole(cls)
-    if sr then return sr end
+    local sr, _, sspec = SpecRole(cls)
+    -- 전문화가 하나뿐이면(와우 포에버: 이름 = 직업 이름) 특성과 상관없는 값이라 안 믿어요
+    local okNS, nspec = pcall(GetNumSpecializations or function() return 2 end)
+    if okNS and type(nspec) == "number" and nspec <= 1 then sr = nil end
     local map = TREE_ROLE[cls] or { "melee", "melee", "melee" }
     local best, bp = 1, -1
     if GetNumTalentTabs then
@@ -89,6 +163,16 @@ local function GuessRole()
             if pts > bp then best, bp = i, pts end
         end
     end
+    -- 옛날 특성 함수가 없거나 비었으면 새 판 특성(C_Traits)에서
+    if bp <= 0 then
+        local tp = TraitTreePoints()
+        if tp then for i = 1, 3 do if tp[i] > bp then best, bp = i, tp[i] end end end
+    end
+    if bp > 0 then
+        if sr and sspec == best then return sr end
+        return map[best] or "melee"
+    end
+    if sr then return sr end
     if bp <= 0 then
         -- 특성이 없으면 직업 기본
         local def = { WARRIOR = "melee", PALADIN = "melee", HUNTER = "ranged", ROGUE = "melee", PRIEST = "healer",
@@ -100,6 +184,7 @@ end
 
 -- 특성 짐작은 5초에 한 번만 (BiS 창이 점수를 수천 번 셀 때마다 특성을 다 훑지 않게)
 local guessT, guessV = -100, nil
+function ns.GearRoleForget() guessV = nil end
 local function Role()
     if DB().role then return DB().role end
     local now = GetTime and GetTime() or 0
@@ -538,6 +623,7 @@ local function Judge(link, data)
     table.sort(losses, function(x, y) return x.wd < y.wd end)
     table.sort(unused, function(x, y) return math.abs(x.d) > math.abs(y.d) end)
     res.gains, res.losses, res.unusedList = gains, losses, unused
+    res.newRaw, res.curRaw = newRaw, curRaw
     res.gain = gains[1] and gains[1].k
     res.loss = losses[1] and losses[1].k
     res.unused = unused[1] and unused[1].k
@@ -553,6 +639,12 @@ end
 ns.GearJudge = Judge
 -- 르엘 BiS 가 같은 무게로 셈하려고: 능력치 표 { stats = {...}, dps = n } 점수 · 낀 템 점수
 ns.GearScore = Score
+-- 지금 낀 템의 능력치 (르엘 BiS 요약 줄: 바꾸면 무엇이 오르고 내리나)
+function ns.GearSlotStats(slot)
+    local ci = EquippedInfo(slot)
+    -- "주문력"(SP) 은 주문 공격력 + 치유량 둘로 나눠서 (르엘 BiS 자료와 같은 이름으로)
+    return ci and Expand(ci.stats) or nil
+end
 function ns.GearScoreSlot(slot)
     local ci = EquippedInfo(slot)
     if not ci then return nil end
@@ -912,7 +1004,14 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ev:RegisterEvent("CHARACTER_POINTS_CHANGED")
-ev:SetScript("OnEvent", function() wipe(cache); wCache = nil end)
+for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "TRAIT_CONFIG_UPDATED" }) do
+    pcall(ev.RegisterEvent, ev, e)
+end
+-- 특성을 바꾸면 자동 역할도 바로 다시 짐작 (장비 비교 · BiS · 주사위 추천이 다 같이 따라가요)
+ev:SetScript("OnEvent", function(_, e)
+    if e == "PLAYER_LOGIN" and ns.db then DB() end   -- 캐릭터별 역할 저장을 접속하자마자 걸어 둬요
+    wipe(cache); wCache = nil; ns.GearRoleForget()
+end)
 
 ----------------------------------------------------------------------
 -- 명령: /장비  역할 탱커|근접|원거리|주문|힐러|자동 · 끄기 · 켜기 · 토끼
@@ -1016,7 +1115,7 @@ end
 
 -- /르엘역할 : 역할을 어떻게 짐작했는지 보여 줘요 (자동이 틀릴 때 확인용)
 SLASH_LEELROLE1 = "/르엘역할"; SLASH_LEELROLE2 = "/leelrole"
-SlashCmdList.LEELROLE = function()
+SlashCmdList.LEELROLE = function(msg)
     local cls = ClassTag()
     local out = {}
     local sr, sn = SpecRole(cls)
@@ -1036,6 +1135,53 @@ SlashCmdList.LEELROLE = function()
     else
         out[#out + 1] = "특성 탭 함수 없음"
     end
+    do
+        local tp = TraitTreePoints()
+        out[#out + 1] = "특성 나무별 점수 (왼쪽 · 가운데 · 오른쪽): " .. (tp and (tp[1] .. " / " .. tp[2] .. " / " .. tp[3]) or "못 읽음")
+    end
+    -- 자세히 보기: /르엘역할 자세히
+    if (msg or ""):find("자세히") then pcall(function()
+        local function has(n) local t = _G; for part in n:gmatch("[^%.]+") do t = type(t) == "table" and t[part] or nil end; return t ~= nil and "O" or "X" end
+        out[#out + 1] = "함수: CT " .. has("C_ClassTalents") .. " · Tr " .. has("C_Traits") .. " · 탭수 " .. has("GetNumTalentTabs") ..
+            " · 남은점 " .. has("GetUnspentTalentPoints") .. " · 그룹 " .. has("GetActiveTalentGroup") .. " · 전문화수 " .. tostring(GetNumSpecializations and GetNumSpecializations()) ..
+            " · 창 " .. (PlayerTalentFrame and "PTF " or "") .. (ClassTalentFrame and "CTF " or "") .. (PlayerSpellsFrame and "PSF " or "") .. (TalentFrame and "TF" or "")
+        local CT, TR = C_ClassTalents, C_Traits
+        if not (CT and TR and CT.GetActiveConfigID) then return end
+        local cfg = CT.GetActiveConfigID()
+        local ci = cfg and TR.GetConfigInfo and TR.GetConfigInfo(cfg)
+        out[#out + 1] = "설정 " .. tostring(cfg) .. " · 나무 " .. (ci and ci.treeIDs and table.concat(ci.treeIDs, ",") or "없음")
+        for _, tree in ipairs((ci and ci.treeIDs) or {}) do
+            local nodes = TR.GetTreeNodes(tree) or {}
+            local sum, act, minX, maxX = 0, 0, 1e9, -1e9
+            local bySub, byX, names = {}, {}, {}
+            for _, nid in ipairs(nodes) do
+                local n = TR.GetNodeInfo(cfg, nid)
+                if n then
+                    if n.posX then minX = math.min(minX, n.posX); maxX = math.max(maxX, n.posX) end
+                    local r = n.activeRank or n.currentRank or 0
+                    if r > 0 then
+                        act = act + 1; sum = sum + r
+                        local sk = tostring(n.subTreeID or "-"); bySub[sk] = (bySub[sk] or 0) + r
+                        local xk = n.posX and math.floor(n.posX / 1000) or -1; byX[xk] = (byX[xk] or 0) + r
+                        if #names < 4 and n.activeEntry and n.activeEntry.entryID and TR.GetEntryInfo then
+                            local e = TR.GetEntryInfo(cfg, n.activeEntry.entryID)
+                            local d = e and e.definitionID and TR.GetDefinitionInfo and TR.GetDefinitionInfo(e.definitionID)
+                            local sp = d and (d.spellID or d.overriddenSpellID)
+                            local nm = sp and ((C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sp)) or (GetSpellInfo and GetSpellInfo(sp)))
+                            names[#names + 1] = tostring(nm or sp)
+                        end
+                    end
+                end
+            end
+            local sub, xs = {}, {}
+            for k, v in pairs(bySub) do sub[#sub + 1] = k .. "=" .. v end
+            for k, v in pairs(byX) do xs[#xs + 1] = k .. "=" .. v end
+            table.sort(xs)
+            out[#out + 1] = ("나무 %s: 칸 %d · 찍은 칸 %d · 점수 %d · x %s~%s"):format(tostring(tree), #nodes, act, sum, tostring(minX), tostring(maxX))
+            out[#out + 1] = "  하위 나무별 " .. (#sub > 0 and table.concat(sub, " ") or "없음") .. " · 가로(천 단위)별 " .. (#xs > 0 and table.concat(xs, " ") or "없음")
+            if #names > 0 then out[#out + 1] = "  찍은 예: " .. table.concat(names, ", ") end
+        end
+    end) end
     out[#out + 1] = "지금 역할: " .. tostring(Role()) .. (DB().role and " (직접 고름)" or " (자동)")
     for _, l in ipairs(out) do print("|cfff2b3c2[르엘 장비]|r " .. l) end
 end

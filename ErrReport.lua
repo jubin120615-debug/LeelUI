@@ -405,6 +405,9 @@ do
         else
             -- 게임이 막은 동작 (클릭이 안 먹히는 원인) · 오류 창이 안 떠서 기록에도 남겨요 · 다른 애드온 것도
             local addon = type(who) == "string" and who or "?"
+            -- 전투 중 지도를 열면 게임이 "지도 읽는 몸짓"(PerformEmote)을 하려다 막혀요
+            --   몸짓만 안 나오고 지도는 잘 열려서(해가 없어요) 기록 · 알림에서 빼요 (OpenMap 등 지도 애드온이 있으면 자주 떠요)
+            if type(what) == "string" and (what:find("PerformEmote", 1, true) or what:find("DoEmote", 1, true)) then return end
             if addon:find("^Leel") or addon == "ForgLeveling" then ns.lastErr = "차단:" .. tostring(what or "?") end
             local e = Record(("Interface/AddOns/%s/차단.lua:0: 게임이 막은 동작 (%s) %s"):format(addon,
                 event == "ADDON_ACTION_FORBIDDEN" and "금지" or "전투 중 차단", tostring(what or "?")))

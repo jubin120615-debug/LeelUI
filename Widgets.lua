@@ -560,6 +560,8 @@ do
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("PLAYER_LOGIN")
     ev:SetScript("OnEvent", function()
+        -- 허브 > 툴팁 > 모양 '블리자드': 게임 기본 툴팁 그대로 (모양 · 자리 · 덧붙이는 줄 모두 안 건드려요)
+        if ns.db and ns.db.tipStyle == "blizz" then return end
         Skin(GameTooltip, true)
         for _, n in ipairs({ "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "EmbeddedItemTooltip" }) do
             Skin(_G[n], false)

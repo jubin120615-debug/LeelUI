@@ -882,8 +882,8 @@ do
     wf:RegisterEvent("PLAYER_LOGIN")
     wf:SetScript("OnEvent", function(_, ev)
         if not ns.db then return end
-        if ev == "PLAYER_LOGIN" then C_Timer.After(1, function() if DB().fade == false then ns.ChatApplyLook() end end) return end
-        if DB().wSound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081, "Master") end
+        if ev == "PLAYER_LOGIN" then C_Timer.After(1, function() if DB().on ~= false and DB().fade == false then ns.ChatApplyLook() end end) return end
+        if DB().on ~= false and DB().wSound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081, "Master") end
     end)
 end
 
@@ -1163,6 +1163,8 @@ boot:RegisterEvent("PLAYER_REGEN_ENABLED")
 boot:SetScript("OnEvent", function(_, e)
     if e == "PLAYER_LOGOUT" then pcall(SaveGeo) return end
     if e == "PLAYER_LOGIN" then
+        -- 르엘 채팅창을 끄면 자리 · 크기도 게임(블리자드) 그대로 둬요
+        if not (ns.db and DB().on ~= false) then return end
         C_Timer.After(1, function() pcall(Init); pcall(ApplyPos) end)
         C_Timer.After(4, function() pcall(ApplyPos); pcall(KeepOnScreen) end)    -- 화면 편집 배치가 늦게 덮어써도 다시
         return
@@ -1184,7 +1186,7 @@ do
         while #d.hist > MAXH do table.remove(d.hist) end   -- 예전에 20개까지 쌓인 것도 5개로
         return d.hist
     end
-    local function On() return DB().histOn ~= false end
+    local function On() return DB().on ~= false and DB().histOn ~= false end
     local NAME = { SAY = "일반", PARTY = "파티", PARTY_LEADER = "파티", GUILD = "길드", OFFICER = "관리자", RAID = "공격대",
                    RAID_LEADER = "공격대", RAID_WARNING = "공격대 경보", INSTANCE_CHAT = "인스턴스", YELL = "외침", EMOTE = "감정",
                    WHISPER = "귓속말", BN_WHISPER = "귓속말" }
@@ -1443,7 +1445,7 @@ do
     local SHOW, RH = 6, 22
     local pop, owner, list, cur, filling = nil, nil, {}, 0, false
     local recent = {}   -- { name, cls } 최근 말한 사람 (새 것이 앞)
-    local function On() return DB().atPick ~= false end
+    local function On() return DB().on ~= false and DB().atPick ~= false end
     local function Short(n) return type(n) == "string" and not (issecretvalue and issecretvalue(n)) and (n:gsub("%-.*$", "")) or nil end
     local function Push(name, cls)
         name = Short(name)
@@ -1616,7 +1618,7 @@ end
 ----------------------------------------------------------------------
 do
     local recent = {}   -- [말] = { col = {r,g,b}, at = 시간 }
-    local function On() return DB().bubbleCls ~= false end
+    local function On() return DB().on ~= false and DB().bubbleCls ~= false end
     -- "이름-서버" · 와우 포에버 채팅의 "이름 길드" 꼴도 앞 이름만 (와우 이름엔 띄어쓰기가 없어요)
     local function Short(n) return type(n) == "string" and (n:gsub("%-.*$", ""):gsub("%s.*$", "")) or nil end
     local function ClassOf(name)

@@ -678,7 +678,7 @@ local MODULES = {
         desc = "모양을 바꾸면 다시 불러오기 후 적용.\n자리 옮기기는 아래 '이동 모드'.",
         items = {
             { sec = 2, t = "seg", label = "모양", hint = "내 시전바 · 적 시전바 같이",
-              options = { { "깡충 토끼", "bunny" }, { "토끼 발자국", "paw" }, { "예전 얇은 바", "hud" } },
+              options = { { "깡충 토끼", "bunny" }, { "발자국", "paw" }, { "얇은 바", "hud" }, { "블리자드", "blizz" } },
               get = function() return ns.db.castStyle or "bunny" end,
               set = function(v) SetCastStyle(v) end },
             { sec = 2, t = "toggle", label = "내 시전바", hint = "내가 주문을 걸 때",
@@ -877,6 +877,15 @@ local MODULES = {
         title = "툴팁", sub = "마우스 설명 창", icon = "hb_search",
         desc = "몹·아이템에 마우스를 올리면 뜨는 설명 창.\n르엘 판 + 왼쪽 색 줄(적 빨강, 중립 노랑, 우호 초록).",
         items = {
+            { sec = 2, t = "seg", label = "모양", hint = "다시 불러오기 후 적용",
+              options = { { "르엘", "leel" }, { "블리자드", "blizz" } },
+              get = function() return ns.db.tipStyle == "blizz" and "blizz" or "leel" end,
+              set = function(v)
+                  local nv = v == "blizz" and "blizz" or nil
+                  if ns.db.tipStyle == nv then return end
+                  ns.db.tipStyle = nv
+                  StaticPopup_Show("LEELUI_HUB_RELOAD")
+              end },
             { sec = 2, t = "toggle", label = "대상의 대상", hl = "tot", hint = "\"대상: 르엘\" 한 줄 (몹이 누구를 노리는지)", get = function() return ns.TipOpt and ns.TipOpt("tot") end, set = function(v) if ns.SetTipOpt then ns.SetTipOpt("tot", v) end end },
             { sec = 2, t = "seg", label = "체력 줄", hl = "hp", hint = "툴팁 아래 얇은 체력 바",
               options = { { "바 + %", "both" }, { "바만", "bar" }, { "끔", "off" } }, get = function() return ns.TipOpt and ns.TipOpt("hpBar") end, set = function(v) if ns.SetTipOpt then ns.SetTipOpt("hpBar", v) end end },
@@ -1007,6 +1016,51 @@ local MODULES = {
               set = function(v) if ns.ChatDB then ns.ChatDB().allowFloat = v and true or nil; if not v and ns.ChatRedock then ns.ChatRedock() end end end },
             { sec = 5, t = "button", label = "떨어진 탭 다시 붙이기", hl = "rail",
               run = function() if ns.ChatRedock then local a = ns.ChatDB().allowFloat; ns.ChatDB().allowFloat = nil; ns.ChatRedock(); ns.ChatDB().allowFloat = a end end },
+        },
+    },
+    {
+        key = "LeelUI_Msgr", builtin = true, cat = "view",
+        title = "귓말 메신저", sub = "카톡처럼 귓말 대화", icon = "hb_chat",
+        desc = "귓말을 사람별 말풍선 대화로. 왼쪽 = 대화한 사람 (검색 · 친구/길드/배틀넷 · 고정 · 접속 점), 오른쪽 = 대화.\n채팅창 위 얼굴 줄: 귓말이 오면 얼굴이 두근두근 · 안 읽으면 분홍 고리 · 마우스 = 이름 · 레벨 · 직업 · 위치 · 클릭 = 메신저 · 오른쪽 클릭 = 줄에서 빼기. /귓말 = 열기",
+        onoff = { get = function() return ns.MsgrDB and ns.MsgrDB().on end,
+                  set = function(v) ns.MsgrDB().on = v and true or false; local f = _G.LeelUI_Messenger; if f and not v then f:Hide() end; if ns.MsgrStripPaint then ns.MsgrStripPaint() end end },
+        items = {
+            { sec = 1, t = "toggle", label = "채팅창 위 얼굴 줄", hint = "귓말한 사람 얼굴을 채팅창 위에",
+              get = function() return ns.MsgrSDB and ns.MsgrSDB().strip end,
+              set = function(v) ns.MsgrSDB().strip = v and true or false; if ns.MsgrStripPaint then ns.MsgrStripPaint() end end },
+            { sec = 1, child = true, t = "seg", label = "얼굴 크기",
+              options = { { "작게", "s" }, { "보통", "m" }, { "크게", "l" } },
+              get = function() return ns.MsgrSDB and ns.MsgrSDB().stripSize or "m" end,
+              set = function(v) ns.MsgrSDB().stripSize = v; if ns.MsgrStripPaint then ns.MsgrStripPaint() end end },
+            { sec = 1, child = true, t = "seg", label = "자리",
+              options = { { "채팅창 위", "up" }, { "채팅창 아래", "down" } },
+              get = function() return ns.MsgrSDB and ns.MsgrSDB().stripPos or "up" end,
+              set = function(v) ns.MsgrSDB().stripPos = v; if ns.MsgrStripPaint then ns.MsgrStripPaint() end end },
+            { sec = 1, child = true, t = "seg", label = "오래된 얼굴 정리", hint = "읽은 사람이 줄에서 빠지는 때 · 고정한 사람은 그대로",
+              options = { { "1시간", "hour" }, { "하루", "day" }, { "안 함", "never" } },
+              get = function() return ns.MsgrSDB and ns.MsgrSDB().stripAge or "day" end,
+              set = function(v) ns.MsgrSDB().stripAge = v; if ns.MsgrStripPaint then ns.MsgrStripPaint() end end },
+            { sec = 1, t = "seg", label = "메신저 색",
+              options = { { "르엘 로즈", "rose" }, { "카톡 하늘", "kakao" }, { "딸기우유", "berry" }, { "블랙 글래스", "glass" } },
+              get = function() return ns.MsgrDB and ns.MsgrDB().theme or "rose" end,
+              set = function(v) ns.MsgrDB().theme = v; if ns.MsgrTheme then ns.MsgrTheme() end end },
+            { sec = 2, t = "toggle", label = "귓말은 메신저에만", hint = "채팅창에는 귓말이 안 보이게",
+              get = function() return ns.MsgrDB and ns.MsgrDB().only end,
+              set = function(v) ns.MsgrDB().only = v and true or false end },
+            { sec = 2, t = "toggle", label = "새 귓말 소리",
+              get = function() return ns.MsgrDB and ns.MsgrDB().sound end,
+              set = function(v) ns.MsgrDB().sound = v and true or false end },
+            { sec = 2, child = true, t = "toggle", label = "전투 중엔 조용히",
+              get = function() return ns.MsgrDB and ns.MsgrDB().quiet end,
+              set = function(v) ns.MsgrDB().quiet = v and true or false end },
+            { sec = 3, t = "toggle", label = "대화 기록 남기기", hint = "사람마다 최근 50줄 · 끄면 접속을 끊을 때 지워요",
+              get = function() return ns.MsgrDB and ns.MsgrDB().log end,
+              set = function(v) ns.MsgrDB().log = v and true or false end },
+            { sec = 3, t = "toggle", label = "바쁨 자동 답장", hint = "\"지금 바빠요. 조금 뒤에 답할게요!\" · 사람마다 5분에 한 번",
+              get = function() return ns.MsgrDB and ns.MsgrDB().busy end,
+              set = function(v) ns.MsgrDB().busy = v and true or false end },
+            { sec = 5, t = "button", label = "메신저 열기 (/귓말)",
+              run = function() if ns.MsgrOpen then ns.MsgrOpen() end end },
         },
     },
     {
@@ -1761,6 +1815,29 @@ local MODULES = {
 }
 ns.HUB_MODULES = MODULES
 -- 새 소식: 왼쪽 목록 맨 위 (설정 대신 업데이트 기록)
+-- 시전바 · 툴팁 '블리자드' 모양을 고르면 나머지 르엘 설정은 흐리게 (쉬는 중)
+do
+    local BLIZZ = {
+        LeelUI_Cast = { why = "블리자드 기본 시전바를 쓰는 중 · 쉬어요", on = function() return ns.db.castStyle == "blizz" end, keep = { ["모양"] = true, ["끊었을 때 알림"] = true } },
+        LeelUI_Tip = { why = "블리자드 기본 툴팁을 쓰는 중 · 쉬어요", on = function() return ns.db.tipStyle == "blizz" end, keep = { ["모양"] = true } },
+    }
+    for _, m in ipairs(MODULES) do
+        local B = BLIZZ[m.key]
+        if B and m.items then
+            for _, it in ipairs(m.items) do
+                if not B.keep[it.label] then
+                    local old, oldWhy = it.dimIf, it.dimWhy
+                    it.dimIf = function()
+                        if ns.db and B.on() then it.dimWhy = B.why; return true end
+                        it.dimWhy = oldWhy
+                        return old and old() or false
+                    end
+                end
+            end
+        end
+    end
+end
+
 table.insert(MODULES, 1, { key = "_news", builtin = true, always = true, news = true,
     title = "새 소식", sub = "업데이트 기록", icon = "bag_bunny",
     desc = "새로 나온 건 분홍 NEW · 단추로 바로 켜러 가요", items = {} })
@@ -1778,7 +1855,7 @@ local CATS = {
 }
 local MOD_CAT = {
     LeelUI = "view", LeelUI_ABar = "view", LeelUI_Cast = "view", LeelUI_Plates = "view", LeelUI_Tip = "view", LeelUI_Mouse = "view", LeelUI_BuffRing = "view",
-    LeelUI_Chat = "view", LeelUI_Font = "view", LeelUI_RankUp = "view",
+    LeelUI_Chat = "view", LeelUI_Msgr = "view", LeelUI_Font = "view", LeelUI_RankUp = "view",
     ForgLeveling = "quest", LeelUI_QTracker = "none", LeelUI_Quest = "quest", LeelUI_QItem = "quest", LeelSpot = "quest",
     LeelMap = "map", LeelUI_Minimap = "map",
     LeelUI_Party = "party", LeelUI_LFG = "party", LeelMark = "party", LeelUI_TotemSet = "party", LeelUI_Roll = "party",
@@ -1787,7 +1864,7 @@ local MOD_CAT = {
 }
 local MOD_ORDER = {}
 do
-    local order = { "_news", "LeelUI_Profile", "LeelUI_Err", "LeelUI_Veil", "LeelUI", "LeelUI_Cast", "LeelUI_Plates", "LeelUI_Tip", "LeelUI_Mouse", "LeelUI_BuffRing", "LeelUI_Chat", "LeelUI_Font", "LeelUI_RankUp", "LeelUI_ABar",
+    local order = { "_news", "LeelUI_Profile", "LeelUI_Err", "LeelUI_Veil", "LeelUI", "LeelUI_Cast", "LeelUI_Plates", "LeelUI_Tip", "LeelUI_Mouse", "LeelUI_BuffRing", "LeelUI_Chat", "LeelUI_Msgr", "LeelUI_Font", "LeelUI_RankUp", "LeelUI_ABar",
         "ForgLeveling", "LeelUI_QTracker", "LeelUI_Quest", "LeelUI_QItem", "LeelSpot",
         "LeelMap", "LeelUI_Minimap", "LeelUI_Party", "LeelUI_LFG", "LeelMark", "LeelUI_TotemSet", "LeelUI_Roll",
         "LeelUI_Bags", "LeelUI_Stash", "LeelUI_AH", "LeelUI_LootWin", "LeelUI_Loot", "LeelUI_Shop", "LeelUI_Gear", "LeelUI_Profile" }
@@ -1854,6 +1931,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.67", "귓말 메신저 · 채팅창 위 얼굴 줄 · BiS 던전 정리", "카톡 같은 귓말 메신저 (/귓말 · 색 4가지) · 귓말이 오면 채팅창 위 얼굴이 두근두근 · 안 읽으면 분홍 고리 · 클릭 = 대화 · 오른쪽 클릭 = 빼기 · 자동 역할을 특성 점수로 · BiS 던전 목록 게임과 똑같이 (스트라솔름 둘) · 우두머리 얼굴 카드 · 더 좋은 장비 팝업 없앰 · 시전 바 · 툴팁 블리자드 기본" },
     { "1.3.66", "르엘 BiS 창 · 찾기 · 내 세트", "미니맵 LB 단추로 여는 BiS 창: WoWSims 세트 · 내 캐릭터에 입어 보기 · 던전별 좋은 드랍 · 찾기 탭 (얻는 곳 · 종류 · 세부 · 부위 · 능력치) · ★ 내 세트 여러 개 (1순위 · 대체) · 낀 템 초록 체크 · 던전 경로에 내 위치 · 장비 비교 말풍선 · 경매장 오류 고침" },
     { "1.3.65", "비행 지도 도우미 · 직업 토끼 초상화", "비행 조련사 지도 옆 \"어디로 갈까요?\" · 반납할 곳 · 비행 지점 없는 곳도 가장 빠른 길(비행 + 배 + 달리기) · 미등록 비행 지점을 지도에 파란 ? · 포에버 배 노선 · 초상화 \"직업 토끼\"" },
     { "1.3.64", "모던 모드 대상의 대상 클릭", "모던 모드에서 대상의 대상 상자를 누르면 그 대상으로 바뀌어요 · 마우스를 올리면 툴팁" },
@@ -4678,6 +4756,25 @@ end
 PV.LeelUI_Cast = function(st)
     -- 진짜 시전바와 같은 모양 (깡충 토끼 / 토끼 발자국 / 예전 얇은 바) + 허브 세부 설정 그대로
     local v = CreateFrame("Frame", nil, st); v:SetSize(330, 250); v:SetPoint("CENTER")
+    if ns.db.castStyle == "blizz" then
+        -- 블리자드 기본: 게임 시전바 모양 그대로 보여 주기
+        for i, me in ipairs({ false, true }) do
+            local cap = ns.Font(v, 10.5, { 0.66, 0.58, 0.56 }); cap:SetText(me and "내 시전바 (블리자드)" or "적 시전바 (블리자드)")
+            local sb = CreateFrame("StatusBar", nil, v); sb:SetSize(195, 13)
+            sb:SetPoint("CENTER", v, "CENTER", 0, i == 1 and 52 or -48)
+            sb:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+            sb:SetStatusBarColor(1, 0.7, 0); sb:SetMinMaxValues(0, 1); sb:SetValue(me and 0.58 or 0.40)
+            local bg = sb:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0, 0, 0, 0.6)
+            local bd = sb:CreateTexture(nil, "OVERLAY"); bd:SetTexture("Interface\\CastingBar\\UI-CastingBar-Border")
+            bd:SetSize(256, 64); bd:SetPoint("TOP", sb, "TOP", 0, 28)
+            local nm = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); nm:SetPoint("CENTER", 0, 1); nm:SetText(me and "화염구" or "번개 화살")
+            cap:SetPoint("BOTTOM", sb, "TOP", 0, 16)
+        end
+        local note = ns.Font(v, 10.5, { 0.9, 0.78, 0.54 }); note:SetPoint("BOTTOM", v, "BOTTOM", 0, 4)
+        note:SetText("게임 기본 시전바를 그대로 써요")
+        function v:Update() end
+        return v
+    end
     local COLME, COLEN = { 0.95, 0.70, 0.76 }, { 1.00, 0.54, 0.44 }
     local function Row(me)
         local r = CreateFrame("Frame", nil, v); r:SetSize(330, 90)

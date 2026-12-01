@@ -337,6 +337,23 @@ end
 --   db.mysets[직업] = { { name = "던전 졸업용", s = { [칸 번호] = { 1순위, 대체, 대체 ... } } }, ... }
 --   db.mine[직업 .. 역할] = 지금 보는 내 세트 번호 (없으면 WoWSims 세트)
 ----------------------------------------------------------------------
+-- 고른 세트(WoWSims 몇 번 · 내 세트 몇 번)는 캐릭터마다 따로 기억해요
+--   예전 값(직업 + 역할 하나로 계정 전체 공유)은 이 캐릭에 아직 고른 게 없을 때만 읽어요
+local function SelKey(cls, role)
+    local n = UnitName and UnitName("player")
+    if AS or not n or n == "" then return cls .. role end
+    return n .. "-" .. ((GetRealmName and GetRealmName()) or "") .. ":" .. cls .. role
+end
+local function PickedSet(db, cls, role)
+    db.set = db.set or {}
+    local v = db.set[SelKey(cls, role)]
+    if v == nil then v = db.set[cls .. role] end
+    return v or 1
+end
+local function SetPickedSet(db, cls, role, i)
+    db.set = db.set or {}
+    db.set[SelKey(cls, role)] = i
+end
 local function MySets(cls)
     local d = DB()
     d.mysets = d.mysets or {}
@@ -348,15 +365,15 @@ local function ActiveMine()
     local d = DB()
     d.mine = d.mine or {}
     local cls = Me()
-    local k = cls .. MyRole()
+    local k = SelKey(cls, MyRole())
     local i = d.mine[k]
+    if i == nil then i = d.mine[cls .. MyRole()] end   -- 예전 공유 값
     local l = MySets(cls)
-    if i and l[i] then return l[i], i end
-    d.mine[k] = nil
+    if type(i) == "number" and l[i] then return l[i], i end
 end
 local function SetMine(i)
     local d = DB(); d.mine = d.mine or {}
-    d.mine[Me() .. MyRole()] = i
+    d.mine[SelKey(Me(), MyRole())] = i or false   -- false = 이 캐릭은 WoWSims 세트를 골랐어요
 end
 -- 이 템이 들어갈 칸 번호 (반지 · 장신구는 두 칸 · 무기는 주무기 / 보조)
 local function SlotRows(id)
@@ -465,7 +482,7 @@ local function BuildRows(db)
     local mode = #sets > 0 and "set" or "lv"
     local set
     if mode == "set" then
-        local pick = db.set[cls .. role] or 1
+        local pick = PickedSet(db, cls, role)
         set = B.sets[sets[pick] or sets[1] or 0]
         if not set then mode = "lv" end
     end
@@ -766,6 +783,7 @@ end
 local function Paint() end
 local Refresh
 local FindMenu
+local XDialog, ChatShare
 
 -- 왼쪽 한 줄
 local function MakeRow(p)
@@ -801,6 +819,40 @@ local function MakeRow(p)
     b.rk1 = Pill(b, 20); b.rk2 = Pill(b, 20)
     b.rk1:Hide(); b.rk2:Hide()
     b.tag = Chip(b); b.tag:Hide()
+    -- 던전 줄: 뒤에 로딩 그림 (오른쪽에서 왼쪽으로 흐려져요)
+    b.art = b:CreateTexture(nil, "BACKGROUND", nil, 2); b.art:Hide()
+    -- 던전 줄: 왼쪽 입장권 조각 (시안 J) · LV / 시작 레벨 / ~끝 레벨 · 오른쪽 점선
+    local st = CreateFrame("Frame", nil, b); st:SetWidth(44); st:SetPoint("TOPLEFT", 3, -3); st:SetPoint("BOTTOMLEFT", 3, 3); st:Hide()
+    st.bg = ns.RoundRect(st, 8, GREEN, "BACKGROUND", 0, 0)
+    st.sq = st:CreateTexture(nil, "BACKGROUND", nil, 1); st.sq:SetTexture(ns.WHITE); st.sq:SetPoint("TOPRIGHT"); st.sq:SetPoint("BOTTOMRIGHT"); st.sq:SetWidth(10)
+    local ink = { 0.20, 0.07, 0.10 }
+    -- 줄 높이(약 38)에 맞춰 세 줄이 겹치지 않게: LV 7 · 숫자 15 · ~끝 8.5
+    -- 시안 32 · 대각선: 왼쪽 위 시작 레벨 · 사선 · 오른쪽 아래 끝 레벨
+    st.lo = ns.Font(st, 14, ink); st.lo:SetShadowColor(0, 0, 0, 0); st.lo:SetPoint("TOPLEFT", 5, -4)
+    st.hi = ns.Font(st, 10.5, ink); st.hi:SetShadowColor(0, 0, 0, 0); st.hi:SetPoint("BOTTOMRIGHT", -7, 4); st.hi:SetAlpha(0.8)
+    st.sl = st:CreateTexture(nil, "ARTWORK"); st.sl:SetTexture(ns.WHITE); st.sl:SetSize(26, 1.5); st.sl:SetPoint("CENTER", -2, 0)
+    st.sl:SetVertexColor(ink[1], ink[2], ink[3], 0.4)
+    if st.sl.SetRotation then st.sl:SetRotation(math.rad(40)) end
+    -- 점선 + 위아래 반달 홈 (입장권 떼는 자리)
+    st.dash = {}
+    for k = 1, 9 do
+        local d = st:CreateTexture(nil, "OVERLAY"); d:SetTexture(ns.WHITE); d:SetSize(1.5, 3.5); d:SetVertexColor(0.20, 0.07, 0.10, 0.55)
+        d:SetPoint("TOPRIGHT", st, "TOPRIGHT", -0.5, -6 - (k - 1) * 6); d:Hide(); st.dash[k] = d
+    end
+    st.n1 = st:CreateTexture(nil, "OVERLAY", nil, 2); st.n1:SetTexture(ns.MEDIA .. "circle"); st.n1:SetSize(6, 6); st.n1:SetPoint("CENTER", st, "TOPRIGHT", 0, 0)
+    st.n2 = st:CreateTexture(nil, "OVERLAY", nil, 2); st.n2:SetTexture(ns.MEDIA .. "circle"); st.n2:SetSize(6, 6); st.n2:SetPoint("CENTER", st, "BOTTOMRIGHT", 0, 0)
+    st.n1:SetVertexColor(0.11, 0.075, 0.08, 1); st.n2:SetVertexColor(0.11, 0.075, 0.08, 1)
+    function st:Set(lo, hi, col, plv)
+        self.bg:SetColor(col, 0.95); self.sq:SetVertexColor(col[1], col[2], col[3], 0.95)
+        self.lo:SetText(lo); self.hi:SetText(hi)
+        local ph = self:GetParent():GetHeight() or 50; if ph < 10 then ph = 50 end
+        local n = math.floor((ph - 6 - 12) / 6)
+        for k, d in ipairs(self.dash) do d:SetShown(k <= n) end
+        self:Show()
+    end
+    function st:Off() self:Hide(); for _, d in ipairs(self.dash) do d:Hide() end end
+    b.stub = st
+    b.art:SetPoint("TOPRIGHT", -1, -1); b.art:SetPoint("BOTTOMRIGHT", -1, 1)
     b.altL = ns.Font(b, 9.5, DIM); b.altL:SetText(L("대체")); b.altL:Hide()
     b.altI = {}
     for k = 1, 3 do
@@ -974,13 +1026,40 @@ local function BuildModel()
     M:Hide()
     F.M = M
     -- 목록 아래 요약 띠: 고른 템 · 오름 · 지도 · 고정 (시안 CB)
+    -- 시안 S2: 왼쪽 변화 배지 · 가운데 능력치 오르내림 + 얻는 곳 알약 · 오른쪽 동그라미 단추 두 개
     local sum = CreateFrame("Frame", nil, F); sum:SetHeight(54)
     sum.bg = ns.RoundRect(sum, 12, { 1, 1, 1 }, "BACKGROUND", 0, 0); sum.bg:SetColor({ 1, 1, 1 }, 0.04)
-    sum.gain = ns.Font(sum, 19, GREEN); sum.gain:SetPoint("LEFT", 14, 0)
-    sum.st = ns.Font(sum, 10.5, DIM); sum.st:SetJustifyH("LEFT"); sum.st:SetWordWrap(false)
-    sum.st:SetPoint("LEFT", sum.gain, "RIGHT", 10, 0)
-    sum.pin = OBtn(sum, 28); sum.pin:SetPoint("RIGHT", -10, 0)
-    sum.map = OBtn(sum, 28); sum.map:SetPoint("RIGHT", sum.pin, "LEFT", -6, 0)
+    sum.badge = CreateFrame("Frame", nil, sum); sum.badge:SetSize(74, 42); sum.badge:SetPoint("LEFT", 8, 0)
+    sum.badge.bg = ns.RoundRect(sum.badge, 10, GREEN, "BACKGROUND", 1, 0)
+    sum.gain = ns.Font(sum.badge, 16, GREEN); sum.gain:SetPoint("CENTER", 0, 5)
+    sum.gsub = ns.Font(sum.badge, 9, DIM); sum.gsub:SetPoint("CENTER", 0, -11)
+    sum.st = ns.Font(sum, 11.5, C.tx); sum.st:SetJustifyH("LEFT"); sum.st:SetWordWrap(false)
+    sum.st:SetPoint("TOPLEFT", sum.badge, "TOPRIGHT", 12, -3)
+    sum.c1 = Chip(sum); sum.c1:SetPoint("BOTTOMLEFT", sum.badge, "BOTTOMRIGHT", 12, 2)
+    sum.c2 = Chip(sum); sum.c2:SetPoint("LEFT", sum.c1, "RIGHT", 5, 0)
+    -- 동그라미 단추 (글자는 툴팁)
+    local function CBtn(col)
+        local b = CreateFrame("Button", nil, sum); b:SetSize(30, 30)
+        b.fill = b:CreateTexture(nil, "BACKGROUND"); b.fill:SetTexture(ns.MEDIA .. "circle"); b.fill:SetAllPoints()
+        b.ring = b:CreateTexture(nil, "BORDER"); b.ring:SetTexture(ns.MEDIA .. "ring_thin"); b.ring:SetAllPoints()
+        b.ic = b:CreateTexture(nil, "ARTWORK"); b.ic:SetSize(14, 14); b.ic:SetPoint("CENTER")
+        function b:Set(text, on, icon)
+            self.tip = text
+            self.ic:SetTexture(ns.MEDIA .. (icon or "pin"))
+            if on then
+                self.fill:SetVertexColor(col[1], col[2], col[3], 1); self.ring:SetVertexColor(col[1], col[2], col[3], 1)
+                self.ic:SetVertexColor(0.11, 0.08, 0.09, 1)
+            else
+                self.fill:SetVertexColor(col[1], col[2], col[3], 0.1); self.ring:SetVertexColor(col[1], col[2], col[3], 0.9)
+                self.ic:SetVertexColor(col[1], col[2], col[3], 1)
+            end
+        end
+        b:SetScript("OnEnter", function(self) if self.tip then GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(self.tip); GameTooltip:Show() end end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        return b
+    end
+    sum.pin = CBtn(GOLD); sum.pin:SetPoint("RIGHT", -12, 0)
+    sum.map = CBtn(C.acc); sum.map:SetPoint("RIGHT", sum.pin, "LEFT", -8, 0)
     sum:Hide()
     F.sum = sum
     -- 접었을 때: 창 왼쪽 가장자리 분홍 손잡이 (칸별 보기에서)
@@ -1099,20 +1178,28 @@ local function Build()
         local cls = Me(); local role = MyRole()
         local sets = SetsFor(cls, role)
         local mine, mi = ActiveMine()
-        local o = {}
+        local o = { { head = L("WoWSims 추천") } }
         for i, si in ipairs(sets) do
             local st = B.sets[si]
-            o[#o + 1] = { i, "WoWSims · " .. L(st[3]), not mine and (d.set[cls .. role] or 1) == i, function() SetMine(nil); d.set[cls .. role] = i end }
+            o[#o + 1] = { i, "WoWSims · " .. L(st[3]), not mine and PickedSet(d, cls, role) == i, function() SetMine(nil); SetPickedSet(d, cls, role, i) end }
         end
         if #sets == 0 then o[#o + 1] = { 0, L("능력치 추천 (르엘 무게)"), not mine, function() SetMine(nil) end } end
+        o[#o + 1] = { sep = true }
+        o[#o + 1] = { head = "|cfff4c66a★|r " .. L("내 세트") }
         for i, ms in ipairs(MySets(cls)) do
-            if #o < 12 then
+            if i <= 8 then
                 o[#o + 1] = { "m" .. i, "|cfff4c66a★|r " .. ms.name .. "  |cffa8928f" .. MineCount(ms) .. "/17|r", mi == i, function() SetMine(i) end }
             end
         end
+        o[#o + 1] = { sep = true }
         o[#o + 1] = { "new", "|cfff2b3c2+ " .. L("새 세트 (지금 것 복사)") .. "|r", false, function() F.askName("new", F.rowsData) end }
         o[#o + 1] = { "empty", "|cfff2b3c2+ " .. L("새 빈 세트") .. "|r", false, function() F.askName("new") end }
+        o[#o + 1] = { sep = true }
+        o[#o + 1] = { "imp", L("가져오기 (글자 붙여넣기)"), false, function() XDialog("import") end }
         if mine then
+            o[#o + 1] = { "exp", L("내보내기 · 글자로 복사"), false, function() XDialog("export") end }
+            o[#o + 1] = { "chat", L("채팅에 보내기"), false, function() ChatShare() end }
+            o[#o + 1] = { sep = true }
             o[#o + 1] = { "ren", L("이름 바꾸기 · ") .. mine.name, false, function() F.askName("ren") end }
             o[#o + 1] = { "del", "|cffff8a8a" .. L("이 세트 지우기") .. "|r", false, function() F.askName("del") end }
         end
@@ -1146,7 +1233,7 @@ local function Build()
                 table.remove(MySets(), mi)
                 -- 다른 역할이 가리키던 번호도 당겨요
                 local d = DB()
-                for k, v in pairs(d.mine or {}) do if k:find("^" .. Me()) then if v == mi then d.mine[k] = nil elseif v > mi then d.mine[k] = v - 1 end end end
+                for k, v in pairs(d.mine or {}) do if type(v) == "number" and k:find(Me(), 1, true) then if v == mi then d.mine[k] = nil elseif v > mi then d.mine[k] = v - 1 end end end
                 Refresh() end })
         end
     end
@@ -1211,7 +1298,7 @@ local function Build()
     ns.RoundRect(m, 10, { 0.12, 0.08, 0.09 }, "BACKGROUND", 0, 0)
     local mo = Outline(m, 10); mo:SetColor(C.acc, 0.45)
     m.b = {}
-    for i = 1, 16 do
+    for i = 1, 28 do
         local b = CreateFrame("Button", nil, m); b:SetHeight(24)
         local hl = ns.RoundRect(b, 7, { 1, 1, 1 }, "BACKGROUND", 0, 0); hl:SetColor({ 1, 1, 1 }, 0)
         b:SetScript("OnEnter", function() hl:SetColor({ 1, 1, 1 }, 0.07) end)
@@ -1304,12 +1391,30 @@ local function Build()
     D:EnableMouseWheel(true)
     D:SetScript("OnMouseWheel", function(_, d)
         if (DB().view or "slot") ~= "dungeon" then return end
-        F.dSkip = math.max(0, (F.dSkip or 0) - d * 2); Paint()
+        -- 휠 = 다음 · 이전 네임드 (그 네임드 템이 한 화면을 넘으면 먼저 그 안에서 내려요)
+        local hs, cur = F.dHeads or {}, nil
+        for k, st in ipairs(hs) do if st == F.dFocus then cur = k end end
+        if d < 0 then
+            if (F.dMore or 0) > 0 then F.dSkip = (F.dSkip or 0) + 2
+            elseif cur and hs[cur + 1] ~= nil then F.dFocus = hs[cur + 1]; F.dSkip = 0
+            else return end
+        else
+            if (F.dSkip or 0) > 0 then F.dSkip = math.max(0, F.dSkip - 2)
+            elseif cur and cur > 1 then F.dFocus = hs[cur - 1]; F.dSkip = 0
+            else return end
+        end
+        Paint()
     end)
     D.icon = Icon(D, 46); D.icon:SetPoint("TOPLEFT", 16, -16)
     D.name = ns.Font(D, 17); D.name:SetPoint("TOPLEFT", 72, -18); D.name:SetJustifyH("LEFT"); D.name:SetWidth(330)
     D.sub = ns.Font(D, 11.5, DIM); D.sub:SetPoint("TOPLEFT", 72, -42)
     D.tag = Chip(D); D.tag:SetPoint("TOPRIGHT", -16, -20)
+    -- 던전 상세 머리: 그 던전 로딩 그림 띠 (A안) · 아래로 갈수록 · 왼쪽 글씨 쪽은 판 색으로 녹아요
+    D.band = D:CreateTexture(nil, "BACKGROUND", nil, 2)
+    D.band:SetPoint("TOPLEFT", 1, -1); D.band:SetPoint("TOPRIGHT", -1, -1); D.band:SetHeight(92)
+    D.band:Hide()
+    D.shade = D:CreateTexture(nil, "BACKGROUND", nil, 3)
+    D.shade:SetTexture(ns.WHITE); D.shade:SetAllPoints(D.band); D.shade:Hide()
     D.lines = {}
     for i = 1, 14 do
         local fs = ns.Font(D, 12.5); fs:SetJustifyH("LEFT"); fs:SetWordWrap(true); fs:SetWidth(W - LW - 90)
@@ -1351,7 +1456,37 @@ local function Build()
         local c = CreateFrame("Button", nil, D); c:SetHeight(20)
         c.bg = ns.RoundRect(c, 10, { 1, 1, 1 }, "BACKGROUND", 0, 0)
         c.fs = ns.Font(c, 11); c.fs:SetShadowColor(0, 0, 0, 0); c.fs:SetPoint("CENTER")
+        -- 작은 얼굴 (B안): 우두머리 칩은 숫자 대신 3D 얼굴 + 번호 · 별 뱃지
+        local fc = CreateFrame("Frame", nil, c); fc:SetSize(26, 26); fc:SetPoint("CENTER")
+        fc.rim = fc:CreateTexture(nil, "BACKGROUND", nil, 1); fc.rim:SetTexture(ns.MEDIA .. "circle"); fc.rim:SetPoint("TOPLEFT", -2, 2); fc.rim:SetPoint("BOTTOMRIGHT", 2, -2)
+        fc.disc = fc:CreateTexture(nil, "BACKGROUND", nil, 2); fc.disc:SetTexture(ns.MEDIA .. "circle"); fc.disc:SetAllPoints(); fc.disc:SetVertexColor(0.16, 0.11, 0.12, 1)
+        fc.model = CreateFrame("PlayerModel", nil, fc); fc.model:SetPoint("TOPLEFT", 2, -2); fc.model:SetPoint("BOTTOMRIGHT", -2, 2); fc.model:EnableMouse(false)
+        fc.ic = fc:CreateTexture(nil, "ARTWORK"); fc.ic:SetPoint("CENTER"); fc.ic:SetSize(16, 16)
+        fc.badge = CreateFrame("Frame", nil, fc); fc.badge:SetSize(13, 13); fc.badge:SetPoint("BOTTOMRIGHT", 4, -4); fc.badge:SetFrameLevel(fc:GetFrameLevel() + 6)
+        fc.bt = fc.badge:CreateTexture(nil, "ARTWORK"); fc.bt:SetTexture(ns.MEDIA .. "circle"); fc.bt:SetAllPoints()
+        fc.bn = ns.Font(fc.badge, 8.5, { 0.16, 0.08, 0.10 }); fc.bn:SetShadowColor(0, 0, 0, 0); fc.bn:SetPoint("CENTER", 0, 0)
+        fc:Hide()
+        c.face = fc
         D.chips[i] = c
+    end
+    -- 던전 상세: 우두머리 카드 (C안) · 왼쪽 동그란 얼굴(3D 모델) + 이름 + 드랍 · 템은 카드 안
+    D.cards = {}
+    for i = 1, 8 do
+        local cd = CreateFrame("Frame", nil, D); cd:SetFrameLevel(D:GetFrameLevel())
+        cd.bg = ns.RoundRect(cd, 11, { 1, 1, 1 }, "BACKGROUND", 0, 0)
+        local fc = CreateFrame("Frame", nil, cd); fc:SetSize(40, 40); fc:SetPoint("TOPLEFT", 10, -8)
+        fc.rim = fc:CreateTexture(nil, "BACKGROUND", nil, 1); fc.rim:SetTexture(ns.MEDIA .. "circle"); fc.rim:SetPoint("TOPLEFT", -2, 2); fc.rim:SetPoint("BOTTOMRIGHT", 2, -2)
+        fc.disc = fc:CreateTexture(nil, "BACKGROUND", nil, 2); fc.disc:SetTexture(ns.MEDIA .. "circle"); fc.disc:SetAllPoints(); fc.disc:SetVertexColor(0.16, 0.11, 0.12, 1)
+        fc.model = CreateFrame("PlayerModel", nil, fc); fc.model:SetPoint("TOPLEFT", 3, -3); fc.model:SetPoint("BOTTOMRIGHT", -3, 3)
+        fc.ic = fc:CreateTexture(nil, "ARTWORK"); fc.ic:SetPoint("CENTER"); fc.ic:SetSize(24, 24)
+        fc.badge = CreateFrame("Frame", nil, fc); fc.badge:SetSize(16, 16); fc.badge:SetPoint("BOTTOMRIGHT", 4, -4); fc.badge:SetFrameLevel(fc:GetFrameLevel() + 6)
+        fc.bt = fc.badge:CreateTexture(nil, "ARTWORK"); fc.bt:SetTexture(ns.MEDIA .. "circle"); fc.bt:SetAllPoints()
+        fc.bn = ns.Font(fc.badge, 9.5, { 0.16, 0.08, 0.10 }); fc.bn:SetShadowColor(0, 0, 0, 0); fc.bn:SetPoint("CENTER", 0, 0)
+        cd.face = fc
+        cd.name = ns.Font(cd, 13); cd.name:SetPoint("TOPLEFT", fc, "TOPRIGHT", 11, -4); cd.name:SetJustifyH("LEFT"); cd.name:SetWordWrap(false)
+        cd.sub = ns.Font(cd, 10.5, DIM); cd.sub:SetPoint("TOPLEFT", fc, "TOPRIGHT", 11, -22); cd.sub:SetJustifyH("LEFT")
+        cd:Hide()
+        D.cards[i] = cd
     end
     D.empty = ns.Font(D, 13, DIM); D.empty:SetPoint("CENTER"); D.empty:SetText(L("왼쪽에서 하나 골라 주세요"))
     F.foot = ns.Font(F, 10.5, { 0.48, 0.42, 0.40 }); F.foot:SetPoint("BOTTOMRIGHT", -20, 14)
@@ -1370,7 +1505,17 @@ local function DetailReset(D)
     for _, a in ipairs(D.dl or {}) do a:Hide() end
     for _, c in ipairs(D.chips or {}) do c:Hide() end
     D.icon:Hide(); D.tag:Hide(); D.name:SetText(""); D.sub:SetText(""); D.empty:Hide()
+    if D.band then D.band:Hide(); D.shade:Hide() end
+    for _, cd in ipairs(D.cards or {}) do cd:Hide() end
+    D.name:ClearAllPoints(); D.name:SetPoint("TOPLEFT", 72, -18)
+    D.sub:ClearAllPoints(); D.sub:SetPoint("TOPLEFT", 72, -42)
 end
+-- 그림 색을 위(진함) → 아래(투명)로, 그늘은 왼쪽(판 색) → 오른쪽(투명)으로
+local function Grad(t, dir, r1, g1, b1, a1, r2, g2, b2, a2)
+    local ok = CreateColor and pcall(t.SetGradient, t, dir, CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2))
+    if not ok and t.SetGradientAlpha then pcall(t.SetGradientAlpha, t, dir, r1, g1, b1, a1, r2, g2, b2, a2) end
+end
+
 local function Line(D, y, text, color, size, x, n)
     local fs = D.lines[n]
     if not fs then return y end
@@ -1445,26 +1590,232 @@ local function MineDrop(id)
     Say("|cfff4c66a★ " .. set.name .. "|r · " .. L("뺐어요"), MineUndo)
 end
 
+----------------------------------------------------------------------
+-- 내 세트 나누기 (시안 X1 · X2 · X3)
+--   글자: "LB1:직업:이름:칸=템.템;칸=템" (템 번호는 36진수)
+--   채팅: "[르엘 BiS: 이름]" 을 르엘UI 쓰는 사람 채팅창에서 금빛 링크로 · 누르면 보낸 사람에게 애드온 귓말로 받아요
+----------------------------------------------------------------------
+local B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+local function To36(n)
+    n = math.floor(n); if n == 0 then return "0" end
+    local s = ""
+    while n > 0 do local r = n % 36; s = B36:sub(r + 1, r + 1) .. s; n = math.floor(n / 36) end
+    return s
+end
+local function SafeName(n) return ((n or ""):gsub("[:;|%[%]]", " "):gsub("^%s+", ""):gsub("%s+$", "")) end
+local function Encode(set, cls)
+    local parts = {}
+    for ri = 1, #ROWS do
+        local l = set.s[ri]
+        if l and #l > 0 then
+            local ids = {}
+            for _, id in ipairs(l) do ids[#ids + 1] = To36(id) end
+            parts[#parts + 1] = ri .. "=" .. table.concat(ids, ".")
+        end
+    end
+    return "LB1:" .. cls .. ":" .. SafeName(set.name) .. ":" .. table.concat(parts, ";")
+end
+local function Decode(str)
+    str = (str or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local cls, name, body = str:match("^LB1:(%u+):([^:]*):(.*)$")
+    if not cls then return end
+    local set = { name = SafeName(name) ~= "" and SafeName(name) or L("가져온 세트"), s = {} }
+    local n1, nA = 0, 0
+    for ris, ids in body:gmatch("(%d+)=([%w%.]+)") do
+        local ri = tonumber(ris)
+        if ri and ROWS[ri] then
+            local l = {}
+            for x in ids:gmatch("[%w]+") do
+                local id = tonumber(x, 36)
+                if id and id > 0 then l[#l + 1] = id end
+            end
+            if #l > 0 then set.s[ri] = l; n1 = n1 + 1; nA = nA + #l - 1 end
+        end
+    end
+    if n1 == 0 then return end
+    return cls, set, n1, nA
+end
+local X
+function XDialog(mode, code)
+    if not X then
+        X = CreateFrame("Frame", "LeelUI_BiSShare", UIParent); X:SetSize(540, 270); X:SetPoint("CENTER", 0, 60)
+        X:SetFrameStrata("DIALOG"); X:EnableMouse(true); X:SetMovable(true); X:RegisterForDrag("LeftButton")
+        X:SetScript("OnDragStart", X.StartMoving); X:SetScript("OnDragStop", X.StopMovingOrSizing)
+        ns.RoundRect(X, 16, { 0.141, 0.094, 0.098 }, "BACKGROUND", 0, 0)
+        local o = Outline(X, 16); o:SetColor(GOLD, 0.5)
+        tinsert(UISpecialFrames, "LeelUI_BiSShare")
+        X.title = ns.Font(X, 15, GOLD); X.title:SetPoint("TOPLEFT", 20, -18)
+        X.sub = ns.Font(X, 11, DIM); X.sub:SetPoint("LEFT", X.title, "RIGHT", 10, 0)
+        local cx = CreateFrame("Button", nil, X); cx:SetSize(24, 24); cx:SetPoint("TOPRIGHT", -12, -12)
+        cx.fs = ns.Font(cx, 15, DIM); cx.fs:SetPoint("CENTER"); cx.fs:SetText("×"); cx:SetScript("OnClick", function() X:Hide() end)
+        -- 글자 칸
+        local eb = CreateFrame("EditBox", nil, X); eb:SetHeight(34); eb:SetPoint("TOPLEFT", 20, -52); eb:SetPoint("TOPRIGHT", -20, -52)
+        eb:SetAutoFocus(false); eb:SetFontObject(ChatFontNormal); eb:SetTextInsets(12, 12, 0, 0); eb:SetMaxLetters(4000)
+        if ns.FONT then pcall(eb.SetFont, eb, ns.FONT, 12, "") end
+        X.ebBg = ns.RoundRect(eb, 10, { 0.07, 0.047, 0.05 }, "BACKGROUND", 0, 0)
+        X.ebOl = Outline(eb, 10)
+        eb:SetScript("OnEscapePressed", function() X:Hide() end)
+        X.eb = eb
+        -- 미리 보기 카드
+        local cd = CreateFrame("Frame", nil, X); cd:SetPoint("TOPLEFT", 20, -98); cd:SetPoint("TOPRIGHT", -20, -98); cd:SetHeight(96)
+        ns.RoundRect(cd, 12, GOLD, "BACKGROUND", 0, 0):SetColor(GOLD, 0.08)
+        local co = Outline(cd, 12); co:SetColor(GOLD, 0.35)
+        cd.n = ns.Font(cd, 13.5); cd.n:SetPoint("TOPLEFT", 14, -12)
+        cd.s = ns.Font(cd, 11, DIM); cd.s:SetPoint("LEFT", cd.n, "RIGHT", 8, 0)
+        cd.ic = {}
+        for i = 1, 17 do
+            local t = cd:CreateTexture(nil, "ARTWORK"); t:SetSize(26, 26); t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            t:SetPoint("TOPLEFT", 14 + (i - 1) * 28.5, -40); cd.ic[i] = t
+        end
+        cd.w = ns.Font(cd, 11, GOLD); cd.w:SetPoint("BOTTOMLEFT", 14, 10)
+        X.card = cd
+        -- 아래 줄
+        X.hint = ns.Font(X, 11, DIM); X.hint:SetPoint("BOTTOMLEFT", 20, 26); X.hint:SetWidth(300); X.hint:SetJustifyH("LEFT")
+        X.nameL = ns.Font(X, 11, DIM); X.nameL:SetPoint("BOTTOMLEFT", 20, 27); X.nameL:SetText(L("저장 이름"))
+        local nb = CreateFrame("EditBox", nil, X); nb:SetSize(190, 28); nb:SetPoint("LEFT", X.nameL, "RIGHT", 10, 0)
+        nb:SetAutoFocus(false); nb:SetFontObject(ChatFontNormal); nb:SetTextInsets(10, 10, 0, 0); nb:SetMaxLetters(24)
+        if ns.FONT then pcall(nb.SetFont, nb, ns.FONT, 12, "") end
+        ns.RoundRect(nb, 9, { 0.165, 0.114, 0.125 }, "BACKGROUND", 0, 0)
+        local no = Outline(nb, 9); no:SetColor(C.acc, 0.7)
+        nb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+        X.nb = nb
+        X.ok = OBtn(X, 30); X.ok:SetPoint("BOTTOMRIGHT", -20, 18)
+        X.no = OBtn(X, 30); X.no:SetPoint("RIGHT", X.ok, "LEFT", -8, 0)
+        X.no:SetScript("OnClick", function() X:Hide() end)
+    end
+    X.mode = mode
+    local function Card(cls, set, n1, nA)
+        local cd = X.card
+        if not set then
+            cd:Hide(); X:SetHeight(150); return
+        end
+        cd:Show(); X:SetHeight(270)
+        cd.n:SetText("|cfff4c66a★|r " .. set.name)
+        cd.s:SetText(ClassName(cls) .. " · " .. (L("1순위 %d칸 · 대체 %d")):format(n1 or 0, nA or 0))
+        local k = 0
+        for ri = 1, #ROWS do
+            local l = set.s[ri]
+            if l and l[1] then k = k + 1; local t = cd.ic[k]; if t then t:SetTexture(ItemIcon(l[1])); t:Show() end end
+        end
+        for i = k + 1, 17 do cd.ic[i]:Hide() end
+        local me = select(2, UnitClass("player"))
+        cd.w:SetText(cls ~= me and (L("%s 세트예요 · 저장하면 %s 로 볼 때 보여요")):format(ClassName(cls), ClassName(cls)) or "")
+    end
+    if mode == "export" then
+        local set = ActiveMine()
+        if not set then return end
+        local cls = Me()
+        local s = Encode(set, cls)
+        X.title:SetText(L("내보내기")); X.sub:SetText(L("Ctrl+C 로 복사 · 다른 PC · 친구에게 붙여넣기"))
+        X.ebOl:SetColor(C.acc, 0.9)
+        X.eb:SetScript("OnTextChanged", function(self, user) if user then self:SetText(s); self:HighlightText() end end)
+        X.eb:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+        X.eb:SetScript("OnEnterPressed", function() X:Hide() end)
+        X.eb:SetText(s)
+        local _, _, n1, nA = Decode(s)
+        Card(cls, set, n1, nA)
+        X.nameL:Hide(); X.nb:Hide(); X.hint:Show()
+        X.hint:SetText(L("르엘UI 가 있으면 세트 메뉴 > 가져오기"))
+        X.ok:Set(L("닫기"), false); X.ok:SetScript("OnClick", function() X:Hide() end); X.no:Hide()
+        X:Show(); X.eb:SetFocus(); X.eb:HighlightText()
+    else
+        X.title:SetText(L("내 세트 가져오기")); X.sub:SetText(code and L("채팅 링크로 받았어요") or L("글자를 붙여넣어 주세요 (Ctrl+V)"))
+        X.ebOl:SetColor({ 1, 1, 1 }, 0.15)
+        X.hint:Hide(); X.nameL:Show(); X.nb:Show(); X.no:Show()
+        X.no:Set(L("취소"), false)
+        local cur
+        local function Check(text)
+            local cls, set, n1, nA = Decode(text)
+            cur = cls and { cls = cls, set = set } or nil
+            Card(cls, set, n1, nA)
+            X.nameL:SetShown(cur ~= nil); X.nb:SetShown(cur ~= nil)
+            if cur then X.nb:SetText(set.name) end
+            X.ok:SetAlpha(cur and 1 or 0.4)
+            if not cur and text ~= "" then X.sub:SetText("|cffff8a8a" .. L("르엘 BiS 세트 글자가 아니에요") .. "|r") end
+        end
+        X.eb:SetScript("OnTextChanged", function(self) Check(self:GetText()) end)
+        X.eb:SetScript("OnEditFocusGained", nil)
+        X.eb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+        X.ok:Set(L("내 세트로 저장"), true, "ic_star")
+        X.ok:SetScript("OnClick", function()
+            if not cur then return end
+            local nm = SafeName(X.nb:GetText()); if nm == "" then nm = cur.set.name end
+            cur.set.name = nm
+            local l = MySets(cur.cls)
+            l[#l + 1] = cur.set
+            local me = Me()
+            if cur.cls == me then SetMine(#l) end
+            X:Hide()
+            if F and F:IsShown() then Refresh(); Say("|cfff4c66a★ " .. nm .. "|r · " .. (cur.cls == me and L("가져왔어요") or (L("%s 세트로 저장했어요")):format(ClassName(cur.cls)))) end
+        end)
+        X:Show()
+        X.eb:SetText(code or "")
+        Check(code or "")
+        if not code then X.eb:SetFocus() end
+    end
+end
+-- 채팅에 보내기: 채팅 입력칸에 "[르엘 BiS: 이름]" 을 넣어 줘요 (보내는 건 사람이)
+function ChatShare()
+    local set = ActiveMine()
+    if not set then return end
+    local txt = "[" .. L("르엘 BiS") .. ": " .. SafeName(set.name) .. "]"
+    if ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow() then ChatEdit_GetActiveWindow():Insert(txt)
+    elseif ChatFrame_OpenChat then ChatFrame_OpenChat(txt) end
+end
+
 local function SumItem(row)
     local sum = F.sum
     if not sum or not F.modelOn then return end
     local id = row and row.target
-    if not id then sum.gain:SetText(""); sum.st:SetText(""); sum.map:Hide(); sum.pin:Hide(); return end
+    if not id then sum.gain:SetText(""); sum.gsub:SetText(""); sum.st:SetText(""); sum.c1:Hide(); sum.c2:Hide(); sum.badge:Hide(); sum.map:Hide(); sum.pin:Hide(); return end
+    sum.badge:Show()
     local g = Gain(id, row.inv, row.sfx)
-    if row.status == "on" and EqID(row.inv) == id then sum.gain:SetText(L("낌")); sum.gain:SetTextColor(C.acc[1], C.acc[2], C.acc[3])
-    elseif g then sum.gain:SetText(Pct(g, true)); sum.gain:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
-    elseif EqID(row.inv) then sum.gain:SetText(L("더 좋아요")); sum.gain:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
-    else sum.gain:SetText(L("빈 칸")); sum.gain:SetTextColor(GOLD[1], GOLD[2], GOLD[3]) end
+    local eqId = EqID(row.inv)
+    local function Badge(text, sub, col)
+        sum.gain:SetText(text); sum.gain:SetTextColor(col[1], col[2], col[3]); sum.gsub:SetText(sub or "")
+        sum.badge.bg:SetColor(col, 0.13)
+    end
+    if row.status == "on" and eqId == id then Badge(L("낌"), L("지금 낀 템"), C.acc)
+    elseif g and g < 0 then Badge(Pct(g, true), L("지금보다"), RED)
+    elseif g then Badge(Pct(g, true), L("지금보다"), GREEN)
+    elseif eqId then Badge(L("더 좋아요"), L("지금보다"), GREEN)
+    else Badge(L("빈 칸"), L("끼면 바로 이득"), GOLD) end
+    if AS then Badge(L("구경"), ClassName(AS.cls), GOLD) end
     local cls, _, fac = Me()
     local main = MainSource(It(id), fac)
-    local stx = (StatText(id, row.sfx) or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-    sum.st:SetText(stx .. (main and ("  ·  " .. SourceLine(main)) or ""))
+    -- 능력치: 지금 낀 것과 비교해 오르면 초록 · 내리면 빨강
+    local new = Stats(id, row.sfx).stats
+    local old = (not AS and eqId ~= id and ns.GearSlotStats and ns.GearSlotStats(row.inv)) or {}
+    local names = ns.GearStatName or {}
+    local keys, seen = {}, {}
+    for k in pairs(new) do if not seen[k] then seen[k] = true; keys[#keys + 1] = k end end
+    for k in pairs(old) do if not seen[k] and names[k] then seen[k] = true; keys[#keys + 1] = k end end
+    local diffs = {}
+    for _, k in ipairs(keys) do
+        local d = (new[k] or 0) - (old[k] or 0)
+        if math.abs(d) >= 0.5 and k ~= "ARMOR" then diffs[#diffs + 1] = { k, d } end
+    end
+    table.sort(diffs, function(a, b) if (a[2] > 0) ~= (b[2] > 0) then return a[2] > 0 end return math.abs(a[2]) > math.abs(b[2]) end)
+    local parts = {}
+    for i, x in ipairs(diffs) do
+        if i > 7 then break end
+        local v = math.floor(math.abs(x[2]) + 0.5)
+        parts[#parts + 1] = "|cffa8928f" .. L(names[x[1]] or x[1]) .. "|r " .. (x[2] > 0 and ("|cff86dc9c+" .. v) or ("|cffff8a8a-" .. v)) .. "|r"
+    end
+    sum.st:SetText(table.concat(parts, "   "))
+    -- 얻는 곳: 알약 두 개 (어디서 · 나머지)
+    local line = main and SourceLine(main) or ""
+    local a1, rest = line:match("^(.-) · (.*)$")
+    a1 = a1 or line
+    local sk = main and main[1] or "x"
+    sum.c1:Set(L(SRC_NAME[sk] or "") .. (a1 ~= "" and (" · " .. a1) or ""), C.acc)
+    if rest and rest ~= "" then sum.c2:Set(rest, DIM); sum.c2:Show() else sum.c2:Hide() end
     local pins = DB().pins
     local pinned = not ActiveMine() and pins[row.idx] == id
     local _, mk = MineRank(id)
-    if pinned then sum.pin:Set(L("고정 풀기"), false, "ic_star")
-    elseif mk == 1 then sum.pin:Set(L("1순위 빼기"), false, "ic_star")
-    else sum.pin:Set(L("1순위로"), false, "li_star") end
+    if pinned then sum.pin:Set(L("고정 풀기"), true, "ic_star")
+    elseif mk == 1 then sum.pin:Set(L("내 세트 1순위 · 누르면 빼기"), true, "ic_star")
+    else sum.pin:Set(L("내 세트 1순위로 넣기"), false, "li_star") end
     sum.pin:Show()
     sum.pin:SetScript("OnClick", function()
         if not pinned then
@@ -1481,6 +1832,10 @@ local function SumItem(row)
         sum.map:SetScript("OnClick", function() if not MarkSource(main) then print("|cfff2b3c2[" .. L("르엘 BiS") .. "]|r " .. L("위치를 몰라요 (Questie 가 있으면 알 수 있어요)")) end end)
     else sum.map:Hide() end
     sum.st:SetPoint("RIGHT", sum.map:IsShown() and sum.map or sum.pin, "LEFT", -10, 0)
+    -- 알약이 길면 오른쪽 단추 앞에서 잘라요
+    local maxW = (sum:GetWidth() or 500) - 74 - 30 - 90
+    if (sum.c1:GetWidth() or 0) > maxW then sum.c1:SetWidth(maxW); sum.c2:Hide()
+    elseif sum.c2:IsShown() and (sum.c1:GetWidth() + sum.c2:GetWidth() + 5) > maxW then sum.c2:Hide() end
 end
 local function DetailItem(row)
     F.lookRow = row
@@ -1641,7 +1996,7 @@ local function GoalSet()
     local db = DB()
     local cls = Me(); local role = MyRole()
     local sets = SetsFor(cls, role)
-    local set = B.sets[sets[db.set[cls .. role] or 1] or sets[1] or 0]
+    local set = B.sets[sets[PickedSet(db, cls, role)] or sets[1] or 0]
     local g = {}
     local mine = ActiveMine()
     if mine then
@@ -1835,6 +2190,116 @@ local function Shown(it, q, boss)
     elseif not it.good then return false end
     return Hit(q, it.id, boss)
 end
+----------------------------------------------------------------------
+-- 던전 로딩 그림 (시안 D2): 줄 뒤에 넓게 깔아요 · 파일 이름은 후보를 차례로 대 봐요
+----------------------------------------------------------------------
+local LS = "Interface\\Glues\\LoadingScreens\\"
+local ART = {
+    ragefire = { "LoadScreenRagefireChasm", "LoadScreenRagefire" },
+    deadmines = { "LoadScreenDeadmines", "LoadScreenDeadMines" },
+    wailingcaverns = { "LoadScreenWailingCaverns" },
+    shadowfang = { "LoadScreenShadowfangKeep", "LoadScreenShadowFang", "LoadScreenShadowfang" },
+    blackfathom = { "LoadScreenBlackfathomDeeps", "LoadScreenBlackFathomDeeps", "LoadScreenBlackfathom" },
+    stockade = { "LoadScreenStormwindStockade", "LoadScreenStockades", "LoadScreenStockade", "LoadScreenStormwindJail" },
+    razorfenkraul = { "LoadScreenRazorfenKraul" },
+    gnomeregan = { "LoadScreenGnomeregan" },
+    sm_graveyard = { "LoadScreenScarletMonastery", "LoadScreenMonastery", "LoadScreenScarletMonastary", "LoadScreenScarlet", "LoadScreenScarletMonestary", "LoadScreenScarletMonasteryGraveyard" },
+    sm_library = { "LoadScreenScarletMonastery", "LoadScreenMonastery", "LoadScreenScarletMonastary", "LoadScreenScarlet", "LoadScreenScarletMonestary", "LoadScreenScarletMonasteryLibrary" },
+    sm_armory = { "LoadScreenScarletMonastery", "LoadScreenMonastery", "LoadScreenScarletMonastary", "LoadScreenScarlet", "LoadScreenScarletMonestary", "LoadScreenScarletMonasteryArmory" },
+    sm_cathedral = { "LoadScreenScarletMonastery", "LoadScreenMonastery", "LoadScreenScarletMonastary", "LoadScreenScarlet", "LoadScreenScarletMonestary", "LoadScreenScarletMonasteryCathedral" },
+    razorfendowns = { "LoadScreenRazorfenDowns" },
+    uldaman = { "LoadScreenUldaman" },
+    zulfarrak = { "LoadScreenZulFarrak", "LoadScreenZulfarrak" },
+    maraudon = { "LoadScreenMaraudon" },
+    sunkentemple = { "LoadScreenSunkenTemple", "LoadScreenTempleOfAtalHakkar" },
+    blackrockdepths = { "LoadScreenBlackrockDepths", "LoadScreenBlackRockDepths" },
+    diremaul_east = { "LoadScreenDireMaul", "LoadScreenDiremaul" },
+    diremaul_west = { "LoadScreenDireMaul", "LoadScreenDiremaul" },
+    diremaul_north = { "LoadScreenDireMaul", "LoadScreenDiremaul" },
+    lowerblackrock = { "LoadScreenBlackrockSpire", "LoadScreenBlackRockSpire", "LoadScreenLowerBlackrockSpire" },
+    upperblackrock = { "LoadScreenBlackrockSpire", "LoadScreenBlackRockSpire", "LoadScreenUpperBlackrockSpire" },
+    scholomance = { "LoadScreenScholomance" },
+    stratholme = { "LoadScreenStratholme", "LoadScreenStrathome", "LoadScreenStratholmeOld", "LoadScreenStrat", "LoadScreenStratholmeDungeon", "LoadScreenCullingOfStratholme" },
+    stratholme_ud = { "LoadScreenStratholme", "LoadScreenStrathome", "LoadScreenStratholmeOld", "LoadScreenStrat", "LoadScreenStratholmeDungeon", "LoadScreenCullingOfStratholme" },
+    moltencore = { "LoadScreenMoltenCore" },
+    onyxia = { "LoadScreenOnyxiasLair", "LoadScreenOnyxia", "LoadScreenOnyxiaLair", "LoadScreenOnyxiaslair", "LoadScreenOnyxiasLairRaid" },
+    blackwinglair = { "LoadScreenBlackwingLair", "LoadScreenBlackWingLair" },
+    zulgurub = { "LoadScreenZulGurub", "LoadScreenZulgurub" },
+    ruinsofahnqiraj = { "LoadScreenAhnQirajRuins", "LoadScreenAQRuins", "LoadScreenRuinsofAhnQiraj", "LoadScreenRuinsOfAhnQiraj", "LoadScreenAQ20", "LoadScreenAhnQiraj20", "LoadScreenAhnQiraj", "LoadScreenAQ" },
+    templeofahnqiraj = { "LoadScreenAhnQirajTemple", "LoadScreenAQTemple", "LoadScreenTempleofAhnQiraj", "LoadScreenTempleOfAhnQiraj", "LoadScreenAQ40", "LoadScreenAhnQiraj40", "LoadScreenAhnQiraj", "LoadScreenAQ" },
+    naxxramas = { "LoadScreenNaxxramas" },
+}
+-- 게임 안에 로딩 그림이 없는 곳: 위키 그림을 줄 크기로 잘라 넣었어요 (media/lsa_*.tga · 512x128)
+local OWN_ART = { onyxia = 1, ruinsofahnqiraj = 1, templeofahnqiraj = 1, hallofthanes = 1, ruinsoflordaeron = 1,
+    excavationsite = 1, dalaran = 1, blackmawhold = 1, alcazprison = 1,
+    drownedcity = 1, kroldok = 1, shapersterrace = 1 }   -- 포에버 새 던전 3곳: WoW Forever 위키 로딩 그림
+local artCache, artProbe = {}, nil
+-- 이 경로의 그림이 게임에 있나: 붙여 보고 파일 번호가 잡히면 있어요
+local function HasTex(path)
+    if not artProbe then artProbe = UIParent:CreateTexture(nil, "BACKGROUND"); artProbe:Hide() end
+    artProbe:SetTexture(nil)
+    local ok, r = pcall(artProbe.SetTexture, artProbe, path)
+    if not ok or r == false then return false end
+    local t = artProbe:GetTexture()
+    return type(t) == "number" and t > 0
+end
+local function DungeonArt(key)
+    if artCache[key] ~= nil then return artCache[key] or nil end
+    local found = false
+    local db = DB()
+    -- 시험 명령으로 직접 고른 그림이 있으면 그것
+    local pick = db.art and db.art[key]
+    if pick then found = pick
+    elseif OWN_ART[key] then found = ns.MEDIA .. "lsa_" .. key
+    else
+        for _, n in ipairs(ART[key] or {}) do
+            for _, suf in ipairs({ "Wide", "_Wide", "" }) do   -- 넓은 그림이 있으면 그걸 먼저
+                if HasTex(LS .. n .. suf) then found = LS .. n .. suf break end
+            end
+            if found then break end
+        end
+    end
+    artCache[key] = found
+    return found or nil
+end
+ns.BiSArtTest = function()
+    -- /르엘던전그림 : 던전마다 찾은 로딩 그림을 한 화면에
+    local f = _G.LeelUI_BiSArtTest
+    if not f then
+        f = CreateFrame("Frame", "LeelUI_BiSArtTest", UIParent); f:SetSize(1090, 640); f:SetPoint("CENTER"); f:SetFrameStrata("DIALOG")
+        ns.RoundRect(f, 16, { 0.11, 0.075, 0.08 }, "BACKGROUND", 0, 0)
+        tinsert(UISpecialFrames, "LeelUI_BiSArtTest"); f:EnableMouse(true)
+        local t = ns.Font(f, 14, C.acc); t:SetPoint("TOPLEFT", 16, -12); t:SetText(L("르엘 BiS · 던전 로딩 그림 시험 (ESC 닫기)"))
+        f.cells = {}
+    end
+    wipe(artCache)
+    local LD = _G.LeelMapDungeonData
+    local list = LD and LD.dungeons or {}
+    local n = 0
+    for i, d in ipairs(list) do
+        if i <= 42 then
+            n = i
+            local c = f.cells[i]
+            if not c then
+                c = CreateFrame("Frame", nil, f); c:SetSize(148, 96)
+                c.t = c:CreateTexture(nil, "ARTWORK"); c.t:SetPoint("TOPLEFT"); c.t:SetSize(148, 74)
+                c.bg = c:CreateTexture(nil, "BACKGROUND"); c.bg:SetAllPoints(c.t); c.bg:SetColorTexture(1, 1, 1, 0.05)
+                c.n = ns.Font(c, 10.5); c.n:SetPoint("TOPLEFT", c.t, "BOTTOMLEFT", 0, -3); c.n:SetWidth(148); c.n:SetJustifyH("LEFT"); c.n:SetWordWrap(false)
+                f.cells[i] = c
+            end
+            c:ClearAllPoints(); c:SetPoint("TOPLEFT", 14 + ((i - 1) % 7) * 154, -40 - math.floor((i - 1) / 7) * 100)
+            local art = DungeonArt(d.key)
+            c.t:SetTexture(art or nil)
+            c.n:SetText((art and "|cff86dc9c" or "|cffff8a8a") .. d.ko .. "|r |cffa8928f" .. (art and art:match("([^\\]+)$") or L("없음")) .. "|r")
+            c:Show()
+        end
+    end
+    for i = n + 1, #f.cells do f.cells[i]:Hide() end
+    f:Show()
+end
+SLASH_LEELBISART1 = "/르엘던전그림"
+SlashCmdList.LEELBISART = function() ns.BiSArtTest() end
+
 local function DungeonList()
     local LD = _G.LeelMapDungeonData
     local _, _, _, lv = Me()
@@ -1859,12 +2324,73 @@ local function DungeonList()
             list[#list + 1] = { key = key, name = info and ((ns.EnOn and ns.EnOn()) and info.en or info.ko) or key, lo = lo, hi = hi, nb = nb, nu = nu, nall = nall, away = away }
         end
     end
+    -- 레벨 순 (시작 레벨 → 끝 레벨 → 이름)
     table.sort(list, function(a, b)
-        if a.away ~= b.away then return a.away < b.away end
-        if a.nb ~= b.nb then return a.nb > b.nb end
-        return a.nu > b.nu
+        if a.lo ~= b.lo then return a.lo < b.lo end
+        if a.hi ~= b.hi then return a.hi < b.hi end
+        return tostring(a.name) < tostring(b.name)
     end)
     return list
+end
+-- 우두머리 얼굴: 이름(영어)으로 몹 번호를 찾아 3D 모델 얼굴을 띄워요 (포에버엔 던전 도감 얼굴 그림이 없어요)
+local BF = {}   -- 우두머리 카드 도우미 (파일 맨 위 지역 변수 한도 때문에 한 묶음으로)
+function BF.NpcOfName(en)
+    if not en then return nil end
+    if not BF.npc then
+        BF.npc = {}
+        for id, nm in pairs((B or ns.BiSData).npc or {}) do BF.npc[(nm:gsub("%s+$", ""))] = id end
+    end
+    return BF.npc[en]
+end
+function BF.StopOf(key, st)
+    local LD = _G.LeelMapDungeonData
+    local rt = LD and LD.routes and LD.routes[key]
+    return rt and rt.stops and rt.stops[st]
+end
+BF.SILVER = { 0.79, 0.83, 0.88 }
+function BF.CardFace(fc, key, st, num)
+    local stop = st > 0 and BF.StopOf(key, st)
+    local kind = stop and stop[1] or "trash"
+    local ring, bcol, btxt = C.acc, C.acc, num
+    if kind == "rare" then ring, bcol, btxt = BF.SILVER, BF.SILVER, "★"
+    elseif kind == "optional" then ring, bcol, btxt = GOLD, GOLD, "◆"
+    elseif kind == "trash" then ring, bcol, btxt = { 0.36, 0.29, 0.30 }, nil, nil end
+    fc.rim:SetVertexColor(ring[1], ring[2], ring[3], 1)
+    local id = stop and BF.NpcOfName(stop[6])
+    if id then
+        fc.ic:Hide(); fc.model:Show()
+        if fc.model.leelId ~= id then
+            fc.model.leelId = id
+            pcall(fc.model.ClearModel, fc.model)
+            pcall(fc.model.SetCreature, fc.model, id)
+            pcall(fc.model.SetPortraitZoom, fc.model, 1)
+        end
+    else
+        fc.model:Hide(); fc.model.leelId = nil
+        fc.ic:Show(); fc.ic:SetTexture(ns.MEDIA .. "bunny"); fc.ic:SetVertexColor(0.8, 0.72, 0.7, 0.8)
+    end
+    if btxt then fc.bt:SetVertexColor(bcol[1], bcol[2], bcol[3], 1); fc.bn:SetText(btxt); fc.badge:Show() else fc.badge:Hide() end
+    return kind
+end
+local function DungeonBand(D, key)
+    local art = key and DungeonArt(key)
+    if not art then return false end
+    D.band:SetTexture(art)
+    local w = math.max(200, (D:GetWidth() or 470) - 2)
+    local want = w / 92                                   -- 띠의 가로 : 세로
+    local own = OWN_ART[key] or (DB().art and DB().art[key])
+    local aspect = own and 4 or (art:find("Wide", 1, true) and 16 / 9 or 4 / 3)
+    local frac = math.min(1, aspect / want)               -- 그림 세로 중 띠에 들어갈 몫
+    local top = own and (1 - frac) / 2 or math.max(0, 0.46 - frac / 2)   -- 로딩 그림은 가운데보다 살짝 위
+    D.band:SetTexCoord(0, 1, top, top + frac)
+    Grad(D.band, "VERTICAL", 1, 1, 1, 0, 1, 1, 1, 0.75)   -- 아래 = 투명 · 위 = 진하게
+    local bg = { 0.1, 0.07, 0.075 }   -- 창 바탕 + 상세 칸 옅은 판
+    Grad(D.shade, "HORIZONTAL", bg[1], bg[2], bg[3], 0.88, bg[1], bg[2], bg[3], 0)
+    D.band:Show(); D.shade:Show()
+    D.icon:Hide()
+    D.name:ClearAllPoints(); D.name:SetPoint("TOPLEFT", 18, -20)
+    D.sub:ClearAllPoints(); D.sub:SetPoint("TOPLEFT", 18, -44)
+    return true
 end
 local function DetailDungeon(dg)
     F.lookRow = nil
@@ -1893,59 +2419,130 @@ local function DetailDungeon(dg)
             end
         end
     end
+    -- 늘 네임드 하나씩: 고른 얼굴(없으면 첫 네임드)의 드랍만 · 휠 = 다음 · 이전 네임드
+    local vf = {}
+    F.dHeads = {}
+    for k, h in ipairs(heads) do F.dHeads[k] = h.st end
+    local hd
+    for _, h in ipairs(heads) do if h.st == F.dFocus then hd = h end end
+    if not hd and heads[1] then hd = heads[1]; F.dFocus = hd.st; F.dSkip = 0 end
+    if hd then
+        for j = hd.at, #flat do if j > hd.at and flat[j].head then break end; vf[#vf + 1] = flat[j] end
+    end
     local first = flat[2] and flat[2].it
-    if first then D.icon:Set(first.id) end
+    if not DungeonBand(D, dg.key) and first then D.icon:Set(first.id) end
     -- 우두머리 칩 줄: 누르면 그 우두머리로 바로
     local cx, cy = 16, -70
     local dW = (D:GetWidth() or 470)
     for i, h in ipairs(heads) do
         local c = D.chips[i]
         if not c then break end
-        local label = h.st > 0 and (h.name:match("^(%d+) ·") or "•") or L("기타")
-        c.fs:SetText(label)
-        local w = math.max(22, (c.fs:GetStringWidth() or 8) + 14)
-        c:SetWidth(w)
-        if cx + w > dW - 16 then cx = 16; cy = cy - 26 end
-        c:ClearAllPoints(); c:SetPoint("TOPLEFT", cx, cy)
-        local on = F.dSkip and F.dSkip + 1 == h.at
-        if h.bis then c.bg:SetColor(GOLD, on and 1 or 0.85); c.fs:SetTextColor(0.11, 0.08, 0.09)
-        elseif on then c.bg:SetColor(C.acc, 1); c.fs:SetTextColor(0.11, 0.08, 0.09)
-        else c.bg:SetColor({ 1, 1, 1 }, 0.08); c.fs:SetTextColor(C.tx[1], C.tx[2], C.tx[3]) end
+        local on = F.dFocus == h.st
+        local w, hh
+        if h.st > 0 then
+            -- 작은 얼굴 칩: 보는 중 = 분홍 테 크게 · BiS = 금빛 테 · 희귀 = 은빛 별 · 선택 = 금빛 다이아
+            local num = h.name:match("^(%d+) ·")
+            local kind = BF.CardFace(c.face, dg.key, h.st, num)
+            local sz = on and 32 or 26
+            c.face:SetSize(sz, sz); c.face:Show()
+            local ring = (on and C.acc) or (h.bis and GOLD) or (kind == "rare" and BF.SILVER) or (kind == "optional" and GOLD) or { 0.33, 0.27, 0.28 }
+            local bcol = (on and C.acc) or (h.bis and GOLD) or (kind == "rare" and BF.SILVER) or (kind == "optional" and GOLD) or { 0.55, 0.47, 0.48 }
+            c.face.rim:SetVertexColor(ring[1], ring[2], ring[3], 1)
+            c.face.bt:SetVertexColor(bcol[1], bcol[2], bcol[3], 1)
+            c.face:SetAlpha((on or h.bis) and 1 or 0.85)
+            c.bg:SetColor({ 1, 1, 1 }, 0); c.fs:SetText("")
+            w, hh = sz + 6, 36
+        else
+            c.face:Hide()
+            c.fs:SetText(L("기타"))
+            w, hh = math.max(22, (c.fs:GetStringWidth() or 8) + 16), 22
+            if on then c.bg:SetColor(C.acc, 1); c.fs:SetTextColor(0.11, 0.08, 0.09)
+            else c.bg:SetColor({ 1, 1, 1 }, 0.08); c.fs:SetTextColor(C.tx[1], C.tx[2], C.tx[3]) end
+        end
+        c:SetSize(w, hh)
+        if cx + w > dW - 16 then cx = 16; cy = cy - 40 end
+        c:ClearAllPoints(); c:SetPoint("LEFT", D, "TOPLEFT", cx, cy - 18)
         c.head = h
-        c:SetScript("OnClick", function() F.dSkip = h.at - 1; Paint() end)
+        c:SetScript("OnClick", function()
+            if F.dFocus ~= h.st then F.dFocus = h.st; F.dSkip = 0; Paint() end
+        end)
         c:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText(self.head.name, C.acc[1], C.acc[2], C.acc[3])
             GameTooltip:AddLine((L("템 %d개")):format(flat[self.head.at].n), 1, 1, 1)
             if self.head.bis then GameTooltip:AddLine(L("BiS 가 나와요"), GOLD[1], GOLD[2], GOLD[3]) end
+            GameTooltip:AddLine(L("누르면 이 몹 템 · 휠 = 다음 · 이전 몹"), 0.66, 0.57, 0.56)
             GameTooltip:Show()
         end)
         c:SetScript("OnLeave", function() GameTooltip:Hide() end)
         c:Show()
-        cx = cx + w + 4
+        cx = cx + w + 6
     end
     if #heads == 0 then
         D.empty:SetText(q and L("검색한 템이 이 던전엔 없어요") or L("보여 줄 템이 없어요")); D.empty:Show()
     end
     -- 두 칸으로 촘촘하게
     local bottom = -((D:GetHeight() or 470) - 56)
-    F.dSkip = math.max(0, math.min(F.dSkip or 0, math.max(0, #flat - 2)))
-    local y, idx, n, more = cy - 32, 1, 0, 0
-    local cellW = math.floor((dW - 28 - 6) / 2)
+    F.dSkip = math.max(0, math.min(F.dSkip or 0, math.max(0, #vf - 2)))
+    local y, idx, n, more = cy - 42, 1, 0, 0
+    local cellW = math.floor((dW - 24 - 20 - 6) / 2)
     local col = 0
     local i = F.dSkip + 1
-    while flat[i] do
-        local e = flat[i]
+    -- 우두머리 카드: 여는 곳(top) → 템을 다 놓은 뒤 높이를 맞춰 닫아요
+    local cards, card, cardTop = 0, nil, 0
+    local function CloseCard()
+        if not card then return end
+        if col == 1 then col = 0; y = y - 34 end
+        card:SetHeight(math.max(56, cardTop - y + 6))
+        y = y - 12
+        card = nil
+    end
+    local function OpenCard(e, cont)
+        if cards >= #D.cards then return false end
+        cards = cards + 1
+        card = D.cards[cards]
+        cardTop = y
+        card:ClearAllPoints(); card:SetPoint("TOPLEFT", 12, y); card:SetWidth(dW - 24)
+        local st = e.st or e.head
+        local num = e.name and e.name:match("^(%d+) ·")
+        local kind = BF.CardFace(card.face, dg.key, st, num)
+        local nm = (e.name or ""):gsub("^%d+ · ", "")
+        if kind == "rare" then nm = nm .. "  |cffc9d3e0" .. L("희귀 · 가끔 나와요") .. "|r"
+        elseif kind == "optional" then nm = nm .. "  |cffe7c46a" .. L("선택") .. "|r" end
+        card.name:SetText(nm)
+        local nc = kind == "rare" and BF.SILVER or C.tx; card.name:SetTextColor(nc[1], nc[2], nc[3])
+        card.name:SetWidth(dW - 24 - 80)
+        local hb, hu = 0, 0
+        for j = (e.at or i) + 1, #vf do local x = vf[j]; if x.head then break end; if x.it.bis and x.it.use then hb = hb + 1 elseif x.it.good then hu = hu + 1 end end
+        local sub = (L("드랍 %d")):format(e.n or 0)
+        if hb > 0 then sub = sub .. " · |cffe7c46aBiS " .. hb .. "|r" end
+        if hu > 0 then sub = sub .. " · |cff86dc9c" .. (L("업그레이드 %d")):format(hu) .. "|r" end
+        card.sub:SetText(sub)
+        local t = kind == "rare" and { 0.12, 0.13, 0.16 } or { 1, 1, 1 }
+        card.bg:SetColor(t, kind == "rare" and 0.9 or 0.045)
+        card:Show()
+        y = y - 56
+        return true
+    end
+    while vf[i] do
+        local e = vf[i]
         if e.head then
-            if col == 1 then col = 0; y = y - 34 end
-            if y - 18 < bottom or idx > #D.lines - 2 then break end
-            y = Line(D, y, e.name .. "  |cff8a7a78" .. e.n .. "|r", C.acc, 12, nil, idx) + 1; idx = idx + 1
+            CloseCard()
+            if y - 90 < bottom then break end
+            e.at = i
+            if not OpenCard(e) then break end
         else
+            if not card then
+                -- 휠로 내려서 우두머리 줄 중간부터 보일 때: 그 우두머리 카드를 (이어서)로
+                local h
+                for j = i - 1, 1, -1 do if vf[j].head then h = vf[j]; h.at = j; break end end
+                if not (h and OpenCard(h, true)) then break end
+            end
             if (col == 0 and y - 32 < bottom) or n >= #D.dl then break end
             local it, st = e.it, e.st
             n = n + 1
             local a = D.dl[n]
             local nm, qq = ItemName(it.id)
-            a:ClearAllPoints(); a:SetPoint("TOPLEFT", 14 + col * (cellW + 6), y); a:SetWidth(cellW)
+            a:ClearAllPoints(); a:SetPoint("TOPLEFT", 22 + col * (cellW + 6), y); a:SetWidth(cellW)
             a.icon:Set(it.id)
             local qc = QColor(qq)
             local pinned = false
@@ -1985,10 +2582,11 @@ local function DetailDungeon(dg)
         end
         i = i + 1
     end
-    if col == 1 then y = y - 34 end
-    for j = i, #flat do if flat[j].it then more = more + 1 end end
+    CloseCard()
+    for j = i, #vf do if vf[j].it then more = more + 1 end end
+    F.dMore = more
     if more > 0 then
-        y = Line(D, y, (L("아래에 %d개 더 · 휠 또는 위 번호")):format(more), DIM, 11, nil, idx); idx = idx + 1
+        y = Line(D, y, (L("이 몹 템 %d개 더 · 휠을 내리면 보여요")):format(more), DIM, 11, nil, idx); idx = idx + 1
     end
     local b = D.btns[1]
     b:Set(L("던전 경로 보기 ★"), true); b:ClearAllPoints(); b:SetPoint("BOTTOMLEFT", 18, 12)
@@ -1996,7 +2594,7 @@ local function DetailDungeon(dg)
     b:SetShown(_G.LeelMap_DungeonPreview ~= nil)
     local tip = D.lines[#D.lines]
     tip:ClearAllPoints(); tip:SetPoint("LEFT", b, "RIGHT", 12, 0); tip:SetFont(ns.FONT, 11, ""); tip:SetWidth(dW - b:GetWidth() - 60)
-    tip:SetText(L("금빛 번호 = BiS 나오는 우두머리 · 오른쪽 클릭 = 목표로 고정")); tip:SetTextColor(DIM[1], DIM[2], DIM[3]); tip:Show()
+    tip:SetText(L("휠 = 다음 · 이전 몹 · 금빛 테 = BiS")); tip:SetTextColor(DIM[1], DIM[2], DIM[3]); tip:Show()
 end
 
 ----------------------------------------------------------------------
@@ -2126,18 +2724,40 @@ function FindMenu(box, opts, multi)
     if m:IsShown() and m.owner == box then m:Hide(); return end
     m.owner = box
     local w = 140
+    -- { sep = true } = 가는 줄 · { head = "글자" } = 작은 제목 (못 눌러요)
+    m.lines = m.lines or {}
+    local y, nl = 6, 0
     for i, o in ipairs(opts) do
         local b = m.b[i]
         if b then
-            b.fs:SetText(o[2]); w = math.max(w, (b.fs:GetStringWidth() or 60) + 40)
-            b.ck:SetShown(o[3] and true or false)
-            b.fs:SetTextColor(o[3] and C.acc[1] or C.tx[1], o[3] and C.acc[2] or C.tx[2], o[3] and C.acc[3] or C.tx[3])
-            b:SetScript("OnClick", function() o[4](); if not multi then m:Hide() end; F.scroll = 0; Refresh(); if multi and m:IsShown() then m.owner = nil; FindMenu(box, box.opts(), true) end end)
-            b:ClearAllPoints(); b:SetPoint("TOPLEFT", 6, -6 - (i - 1) * 24); b:SetPoint("RIGHT", m, "RIGHT", -6, 0); b:Show()
+            b:ClearAllPoints()
+            if o.sep then
+                b:Hide()
+                nl = nl + 1
+                local t = m.lines[nl]
+                if not t then t = m:CreateTexture(nil, "ARTWORK"); t:SetTexture(ns.WHITE); t:SetHeight(1); m.lines[nl] = t end
+                t:SetVertexColor(1, 1, 1, 0.08); t:ClearAllPoints(); t:SetPoint("TOPLEFT", 10, -(y + 4)); t:SetPoint("RIGHT", m, "RIGHT", -10, 0); t:Show()
+                y = y + 9
+            else
+                local head = o.head ~= nil
+                b.fs:SetText(head and o.head or o[2]); w = math.max(w, (b.fs:GetStringWidth() or 60) + 40)
+                b.ck:SetShown((not head and o[3]) and true or false)
+                if head then
+                    b.fs:SetTextColor(DIM[1], DIM[2], DIM[3]); b:SetHeight(18); b:EnableMouse(false)
+                    b:SetScript("OnClick", nil)
+                else
+                    b.fs:SetTextColor(o[3] and C.acc[1] or C.tx[1], o[3] and C.acc[2] or C.tx[2], o[3] and C.acc[3] or C.tx[3])
+                    b:SetHeight(24); b:EnableMouse(true)
+                    b:SetScript("OnClick", function() o[4](); if not multi then m:Hide() end; F.scroll = 0; Refresh(); if multi and m:IsShown() then m.owner = nil; FindMenu(box, box.opts(), true) end end)
+                end
+                b:SetPoint("TOPLEFT", 6, -y); b:SetPoint("RIGHT", m, "RIGHT", -6, 0); b:Show()
+                y = y + (head and 18 or 24)
+            end
         end
     end
     for i = #opts + 1, #m.b do m.b[i]:Hide() end
-    m:SetSize(math.max(w, box:GetWidth()), #opts * 24 + 12)
+    for i = nl + 1, #m.lines do m.lines[i]:Hide() end
+    m:SetSize(math.max(w, box:GetWidth()), y + 6)
     m:ClearAllPoints(); m:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -4)
     m:Show()
 end
@@ -2280,7 +2900,11 @@ function Paint()
         b:SetHeight(it.head and 26 or (slim and 40 or (ROWH - 6)))
         b.badge:Hide(); b.gain:SetText(""); b.chip:Hide(); b.sub:SetText(""); b.bar:Hide()
         b.slot:SetWidth(slim and 36 or 40); b.name:SetText(""); b:SetAlpha(1)
-        b.rk1:Hide(); b.rk2:Hide(); b.tag:Hide(); b.altL:Hide(); for _, t in ipairs(b.altI) do t:Hide() end
+        if not slim then
+            b.name:ClearAllPoints(); b.name:SetPoint("TOPLEFT", 114, -6)
+            b.chip:ClearAllPoints(); b.chip:SetPoint("TOPLEFT", 114, -24)
+        end
+        b.art:Hide(); b.stub:Off(); b.rk1:Hide(); b.rk2:Hide(); b.tag:Hide(); b.altL:Hide(); for _, t in ipairs(b.altI) do t:Hide() end
         b.badge:ClearAllPoints(); b.badge:SetPoint("RIGHT", slim and -42 or -24, 0)
         b.gain:ClearAllPoints(); b.gain:SetPoint("RIGHT", slim and -42 or -24, 0)
         if view == "dungeon" then
@@ -2288,19 +2912,43 @@ function Paint()
             local sel = F.selDung == dg.key
             b.bg:SetColor(sel and C.acc or { 1, 1, 1 }, sel and 0.16 or 0.04)
             b.st:Hide()
-            b.slot:SetText(dg.lo .. "~" .. dg.hi); b.slot:SetTextColor(dg.away == 0 and GREEN[1] or DIM[1], dg.away == 0 and GREEN[2] or DIM[2], dg.away == 0 and GREEN[3] or DIM[3])
+            -- 입장권 조각: 색 = 내 레벨에 맞나 (초록 딱 · 주황 1~2 모자람 · 빨강 멀어요 · 회색 지남)
+            b.slot:SetText("")
+            local plv = select(4, Me())
+            -- 퀘스트 난이도 색 (한 톤 부드럽게 · 시안 B): 시작 레벨 - 내 레벨
+            --   5↑ 빨강 · 3~4 주황 · ±2 노랑 · 그 아래 초록 · 너무 낮으면 회색 (와우 퀘스트와 같은 경계)
+            local d = dg.lo - plv
+            local gr = (GetQuestGreenRange and GetQuestGreenRange()) or (UnitQuestTrivialLevelRange and UnitQuestTrivialLevelRange("player")) or 8
+            local sc = (d >= 5 and { 1, 0.36, 0.36 }) or (d >= 3 and { 1, 0.60, 0.40 }) or (d >= -2 and { 1, 0.90, 0.36 })
+                or (-d <= gr and { 0.37, 0.81, 0.37 }) or { 0.60, 0.60, 0.60 }
+            b.stub:Set(dg.lo, dg.hi, sc, plv)
             local out = DungeonDrops(dg.key)
             local first
             for _, l in pairs(out) do for _, x in ipairs(l) do if not first or (x.bis and not first.bis) or (x.good and not first.good) then first = x end end end
             if first then b.icon:Set(first.id) else b.icon:Hide() end
-            b.name:SetText(dg.name); b.name:SetTextColor(C.tx[1], C.tx[2], C.tx[3]); b.name:SetWidth(LW - 190)
+            -- 로딩 그림이 있으면 줄 뒤에 (아이콘 대신)
+            local art = DungeonArt(dg.key)
+            if art then
+                b.art:SetTexture(art)
+                b.art:SetWidth(math.floor((LW or 300) * 0.66))
+                if OWN_ART[dg.key] then b.art:SetTexCoord(0, 1, 0, 1) else b.art:SetTexCoord(0.12, 1, 0.36, 0.64) end
+                local okG = CreateColor and pcall(b.art.SetGradient, b.art, "HORIZONTAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 1))
+                if not okG and b.art.SetGradientAlpha then pcall(b.art.SetGradientAlpha, b.art, "HORIZONTAL", 1, 1, 1, 0, 1, 1, 1, 1) end
+                b.art:SetAlpha(sel and 0.9 or 0.5)
+                b.art:Show()
+                b.icon:Hide()
+            end
+            b.icon:Hide()
+            b.name:ClearAllPoints(); b.name:SetPoint("TOPLEFT", 58, -7)
+            b.chip:ClearAllPoints(); b.chip:SetPoint("TOPLEFT", 58, -25)
+            b.name:SetText(dg.name); b.name:SetTextColor(C.tx[1], C.tx[2], C.tx[3]); b.name:SetWidth(LW - 120)
             b.chip:Set(L("드랍"), SRC_COL.d); b.sub:ClearAllPoints(); b.sub:SetPoint("LEFT", b.chip, "RIGHT", 6, 0)
             local parts = {}
             if DB().dmode == "all" then parts[#parts + 1] = (L("드랍 %d")):format(dg.nall) end
             if dg.nb > 0 then parts[#parts + 1] = "|cfff4c66aBiS " .. dg.nb .. "|r" end
             if dg.nu > 0 then parts[#parts + 1] = "|cff7fdc9a" .. (L("업 %d")):format(dg.nu) .. "|r" end
             b.sub:SetText(table.concat(parts, " · ")); b.sub:SetWidth(LW - 220)
-            b.onClick = function() F.selDung = dg.key; F.dSkip = 0; Paint() end
+            b.onClick = function() F.selDung = dg.key; F.dSkip = 0; F.dFocus = nil; Paint() end
             if sel then DetailDungeon(dg) end
         elseif view == "place" then
             local g = it
@@ -2432,7 +3080,14 @@ function Paint()
         local ok2 = false
         for _, dg in ipairs(items) do if dg.key == F.selDung then ok2 = true end end
         if not ok2 then
-            if items[1] then F.selDung = items[1].key; return Paint() else DetailReset(F.D); F.D.empty:SetText(L("던전 드랍 정보가 없어요")); F.D.empty:Show() end
+            -- 처음 열 때: 지금 내 레벨에 맞는 첫 던전을 골라서 그 줄이 보이게 내려가요
+            local pick, pi = items[1], 1
+            for i, dg in ipairs(items) do if dg.away == 0 then pick, pi = dg, i break end end
+            if pick then
+                F.selDung = pick.key
+                F.scroll = math.max(0, pi - 2)
+                return Paint()
+            else DetailReset(F.D); F.D.empty:SetText(L("던전 드랍 정보가 없어요")); F.D.empty:Show() end
         end
     elseif view == "place" then
         if not F.selGroup or not (function() for _, g in ipairs(items) do if g.key == F.selGroup then return true end end end)() then
@@ -2632,7 +3287,7 @@ local function CheckOwned()
     local db = DB()
     local cls = select(2, UnitClass("player")); local role = (ns.GearRole and ns.GearRole()) or "melee"
     local sets = SetsFor(cls, role)
-    local set = B.sets[sets[db.set[cls .. role] or 1] or sets[1] or 0]
+    local set = B.sets[sets[PickedSet(db, cls, role)] or sets[1] or 0]
     local want = {}
     if set then for _, id in pairs(set[6]) do want[id] = true end end
     for _, id in pairs(db.pins or {}) do want[id] = true end
@@ -2802,4 +3457,112 @@ ev2:SetScript("OnEvent", function(_, e)
     if mmBtn then ScanLater() end
 end)
 
-ns._BiSTest = { BuildRows = BuildRows, Groups = Groups, Score = Score, SourceLine = SourceLine, MainSource = MainSource, Blocked = Blocked }
+----------------------------------------------------------------------
+-- 채팅 [르엘 BiS: 이름] → 금빛 링크 · 누르면 보낸 사람에게 애드온 귓말로 세트를 받아요
+----------------------------------------------------------------------
+do
+    local PREFIX = "LeelBiS"
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(PREFIX) end
+    local TAGS = { "%[르엘 BiS: ([^%]|]+)%]", "%[Leel BiS: ([^%]|]+)%]" }
+    local function Me0() return UnitName("player") end
+    local function Filter(_, event, msg, author, ...)
+        if type(msg) ~= "string" or not msg:find("BiS: ", 1, true) then return false end
+        local who = event == "CHAT_MSG_WHISPER_INFORM" and Me0() or (Ambiguate and Ambiguate(author or "", "none") or author or "")
+        local hit = false
+        for _, tag in ipairs(TAGS) do
+            msg = msg:gsub(tag, function(name)
+                hit = true
+                return "|Hgarrmission:leelbis|h|cfff4c66a[★ " .. L("르엘 BiS") .. ": " .. name .. " - " .. who .. "]|r|h"
+            end)
+        end
+        if not hit then return false end
+        return false, msg, author, ...
+    end
+    if ChatFrame_AddMessageEventFilter then
+        for _, e in ipairs({ "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
+            "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_CHANNEL", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER" }) do
+            ChatFrame_AddMessageEventFilter(e, Filter)
+        end
+    end
+    -- 이름으로 내 세트 찾기 (모든 직업)
+    local function FindNamed(name)
+        local d = DB()
+        for cls, l in pairs(d.mysets or {}) do
+            for _, set in ipairs(l) do if SafeName(set.name) == name then return set, cls end end
+        end
+    end
+    local function Tell(msg) print("|cfff2b3c2[" .. L("르엘 BiS") .. "]|r " .. msg) end
+    if hooksecurefunc and SetItemRef then
+        hooksecurefunc("SetItemRef", function(link, text)
+            if link ~= "garrmission:leelbis" or type(text) ~= "string" then return end
+            local name, who = text:match("%[★ [^:]+: (.+) %- ([^%]]+)%]")
+            if not name then return end
+            if who == Me0() then
+                local set, cls = FindNamed(name)
+                if set then XDialog("import", Encode(set, cls)) end
+                return
+            end
+            if C_ChatInfo and C_ChatInfo.SendAddonMessage then
+                C_ChatInfo.SendAddonMessage(PREFIX, "REQ\t" .. name, "WHISPER", who)
+                Tell((L("%s 님에게 \"%s\" 세트를 받는 중…")):format(who, name))
+            end
+        end)
+    end
+    local inbox = {}
+    local cf = CreateFrame("Frame")
+    cf:RegisterEvent("CHAT_MSG_ADDON")
+    cf:SetScript("OnEvent", function(_, _, prefix, msg, _, sender)
+        if prefix ~= PREFIX or type(msg) ~= "string" then return end
+        local kind, a, b, c = strsplit("\t", msg, 4)
+        if kind == "REQ" then
+            -- 누가 내 세트를 달래요: 글자로 나눠 보내기
+            local set, cls = FindNamed(a or "")
+            if not set then C_ChatInfo.SendAddonMessage(PREFIX, "NO\t" .. (a or ""), "WHISPER", sender); return end
+            local code = Encode(set, cls)
+            local n = math.ceil(#code / 200)
+            for i = 1, n do C_ChatInfo.SendAddonMessage(PREFIX, "D\t" .. i .. "\t" .. n .. "\t" .. code:sub((i - 1) * 200 + 1, i * 200), "WHISPER", sender) end
+        elseif kind == "D" then
+            local i, n = tonumber(a), tonumber(b)
+            if not (i and n and c) then return end
+            local box = inbox[sender] or {}
+            inbox[sender] = box
+            box[i] = c
+            local done = true
+            for k = 1, n do if not box[k] then done = false break end end
+            if done then
+                local code = table.concat(box, "", 1, n)
+                inbox[sender] = nil
+                XDialog("import", code)
+            end
+        elseif kind == "NO" then
+            Tell((L("%s 님에게 \"%s\" 세트가 없어요 (이름이 바뀌었거나 지웠어요)")):format(Ambiguate and Ambiguate(sender, "none") or sender, a or ""))
+        end
+    end)
+end
+
+ns._BiSTest = { Encode = Encode, Decode = Decode, XDialog = function(...) return XDialog(...) end, BuildRows = BuildRows, Groups = Groups, Score = Score, SourceLine = SourceLine, MainSource = MainSource, Blocked = Blocked }
+
+-- /르엘던전목록 : 게임 파티 찾기의 던전 목록(이름 · 레벨)을 저장해요 (르엘 BiS 목록과 맞춰 보기용)
+--   치고 나서 /reload 하면 SavedVariables 에 남아요
+SLASH_LEELLFGDUMP1 = "/르엘던전목록"
+SlashCmdList.LEELLFGDUMP = function()
+    local L2 = C_LFGList
+    if not (L2 and L2.GetAvailableCategories and L2.GetAvailableActivities) then print("|cfff2b3c2[르엘 BiS]|r 파티 찾기 정보를 못 읽어요.") return end
+    local out, n = {}, 0
+    local okC, cats = pcall(L2.GetAvailableCategories)
+    for _, cat in ipairs(okC and cats or {}) do
+        local ci = L2.GetLfgCategoryInfo and select(2, pcall(L2.GetLfgCategoryInfo, cat))
+        local okA, acts = pcall(L2.GetAvailableActivities, cat)
+        for _, id in ipairs(okA and acts or {}) do
+            local okI, a = pcall(L2.GetActivityInfoTable, id)
+            if okI and type(a) == "table" then
+                local row = { id = id, cat = cat, catName = type(ci) == "table" and ci.name or nil }
+                for k, v in pairs(a) do if type(v) ~= "table" and type(v) ~= "function" then row[k] = v end end
+                out[#out + 1] = row; n = n + 1
+            end
+        end
+    end
+    ns.db.lfgDump = out
+    print(("|cfff2b3c2[르엘 BiS]|r 파티 찾기 목록 %d개를 저장했어요. /reload 하면 파일에 남아요."):format(n))
+end
+

@@ -600,6 +600,28 @@ end
 ----------------------------------------------------------------------
 function ns:CreateHUDCasts(player, target, barX)
     local style = ns.db.castStyle or "bunny"
+    -- 블리자드 기본: 게임 시전바를 그대로 둬요 (빌리지도, 모양을 입히지도 않음)
+    if style == "blizz" then
+        ns.casts = nil
+        -- Leel HUD가 게임 대상 창을 화면 밖에 치워 두면 대상 시전바도 같이 사라져요
+        --   → 시전바만 꺼내서 HUD 대상 칸 아래에 둬요
+        local sb = (TargetFrame and TargetFrame.spellbar) or _G.TargetFrameSpellBar
+        if ns.db.hideBlizzard and sb and target then
+            local anchor = target.hp or target
+            local function Pin(self)
+                if self.leelPin then return end
+                self.leelPin = true
+                pcall(function() self:ClearAllPoints(); self:SetPoint("TOP", anchor, "BOTTOM", 0, -16) end)
+                self.leelPin = false
+            end
+            pcall(sb.SetParent, sb, UIParent)
+            pcall(sb.SetIgnoreParentAlpha, sb, true)
+            pcall(sb.SetFrameStrata, sb, "MEDIUM")
+            Pin(sb)
+            pcall(hooksecurefunc, sb, "SetPoint", Pin)
+        end
+        return
+    end
     if style == "bunny" or style == "paw" then
         local holder = ns:CreateCastHolder()
         local pc = CreateCast(holder, "player", false, 300, style)

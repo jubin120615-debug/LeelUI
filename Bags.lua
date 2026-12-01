@@ -888,7 +888,7 @@ end
 ----------------------------------------------------------------------
 -- 게임 가방 대신 열기
 ----------------------------------------------------------------------
-local function UseLeelBag() return ns.db and true or false end -- 통합 가방은 항상
+local function UseLeelBag() return ns.db and DB().on ~= false or false end -- 끄면 게임 가방
 
 local function OpenBag(frame) if not win then return end; if frame and not win:IsShown() then openedBy = frame end; win:Show() end
 local function CloseBag(frame) if win and (not frame or frame == openedBy or not openedBy) then win:Hide() end end
@@ -941,6 +941,9 @@ local function Update()
     local d = DB()
     local free, total = Count()
     local low = free <= (d.low or 3)
+
+    -- 르엘 가방을 끄면 열린 창은 닫아요 (다음부터는 게임 가방)
+    if d.on == false and win and win:IsShown() then win:Hide() end
 
     if chip then
         local show = d.on and d.chip and total > 0
