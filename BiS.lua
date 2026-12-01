@@ -232,7 +232,14 @@ local function Questie()
     if ok1 and q and q.QueryNPCSingle then QDB = q; ZDB = ok2 and z or nil end
     return QDB, ZDB
 end
-local function ZoneName(id)
+local function ZoneName(id, dkey)
+    -- 던전 드랍이면 게임 파티 찾기와 같은 던전 이름으로 (Leel Map 던전 자료 · "스트라솔름 (정문)" · "검은바위 첨탑 상층" …)
+    if type(dkey) == "string" and dkey ~= "" then
+        local LD = _G.LeelMapDungeonData
+        for _, d in ipairs(LD and LD.dungeons or {}) do
+            if d.key == dkey then return ((ns.EnOn and ns.EnOn()) and d.en or d.ko) or "" end
+        end
+    end
     if not id or id == 0 then return "" end
     local n = C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(id)
     if type(n) == "string" and n ~= "" then return n end
@@ -313,7 +320,7 @@ local function SourceLine(s)
     if not s then return L("얻는 곳 모름") end
     local k = s[1]
     if k == "d" then
-        local z = ZoneName(s[3])
+        local z = ZoneName(s[3], s[4])
         if s[2] and s[2] > 0 then return Join(z, NpcName(s[2])) end
         return z ~= "" and Join(z, L("아무 몹")) or L("월드 드랍 · 경매장")
     elseif k == "q" then return Join(ZoneName(s[3]), QuestName(s[2]))
@@ -2082,7 +2089,7 @@ local function GroupKey(s)
     if not s then return "x", L("얻는 곳 모름") end
     local k = s[1]
     if k == "d" then
-        if s[4] ~= "" then return "d:" .. s[4], ZoneName(s[3]) end
+        if s[4] ~= "" then return "d:" .. s[4], ZoneName(s[3], s[4]) end
         return "z:" .. s[3], ZoneName(s[3]) ~= "" and ZoneName(s[3]) or L("월드 드랍")
     elseif k == "v" then return "v:" .. s[2], Join(ZoneName(s[3]), NpcName(s[2]))
     elseif k == "q" then return "q:" .. s[3], Join(ZoneName(s[3]), L("퀘스트"))

@@ -575,23 +575,6 @@ local function Build()
     V = CreateFrame("Frame", "LeelMap_DungeonView", wm)
     V:SetAllPoints(sc)
     V:SetFrameLevel(sc:GetFrameLevel() + 40)
-    -- 다른 애드온의 던전 지도(보스 얼굴 지도 등)가 위에 덮으면: 보일 때마다 그보다 위로
-    V:HookScript("OnShow", function(self)
-        C_Timer.After(0.05, function()
-            if not self:IsShown() then return end
-            local top = self:GetFrameLevel()
-            for _, ch in ipairs({ wm:GetChildren() }) do
-                if ch ~= self and ch:IsShown() and ch.GetFrameLevel and ch ~= wm.BorderFrame and ch ~= wm.NavBar then
-                    local l, r, t, b = ch:GetLeft(), ch:GetRight(), ch:GetTop(), ch:GetBottom()
-                    local sl, sr = sc:GetLeft(), sc:GetRight()
-                    if l and sl and r and sr and (r - l) > (sr - sl) * 0.6 and ch:GetFrameStrata() == self:GetFrameStrata() then
-                        top = math.max(top, ch:GetFrameLevel() + 30)
-                    end
-                end
-            end
-            if top > self:GetFrameLevel() then self:SetFrameLevel(math.min(top, 9000)) end
-        end)
-    end)
     V:EnableMouse(true)
     V.bg = V:CreateTexture(nil, "BACKGROUND", nil, -8); V.bg:SetAllPoints(); V.bg:SetColorTexture(0.06, 0.045, 0.04, 1)
     cv = CreateFrame("Frame", nil, V); cv:SetSize(MAP_W, MAP_H)
@@ -683,7 +666,37 @@ local function Build()
     V.legend = lg
     V.floorBtns = {}
     V:SetScript("OnSizeChanged", Fit)
-    V:SetScript("OnShow", function() Fit(); Paint() end)
+    -- 경로 지도가 떠 있는 동안: 아래 세계 지도 핀(던전 입구 · 퀘스트 …)이 비쳐 보이지 않게 지도 그림판을 감추고,
+    --   겹치는 좌표 알약 · "고른 퀘만" 스위치도 잠깐 숨겨요 (닫으면 그대로)
+    local function Cover(on)
+        local wm = WorldMapFrame
+        local sc = wm.ScrollContainer
+        if sc and sc.Child then sc.Child:SetAlpha(on and 0 or 1) end
+        for _, f in ipairs({ wm.leelCoordsPill, wm.leelQuestOnly }) do
+            if f then f:SetAlpha(on and 0 or 1); pcall(f.EnableMouse, f, not on) end
+        end
+    end
+    V:SetScript("OnShow", function(self)
+        Fit(); Paint(); Cover(true)
+        -- 다른 애드온의 큰 지도 판이 위에 덮으면 그보다 위로
+        C_Timer.After(0.05, function()
+            if not self:IsShown() then return end
+            local wm, sc = WorldMapFrame, WorldMapFrame.ScrollContainer
+            local top = self:GetFrameLevel()
+            for _, ch in ipairs({ wm:GetChildren() }) do
+                if ch ~= self and ch:IsShown() and ch.GetFrameLevel and ch ~= wm.BorderFrame and ch ~= wm.NavBar and ch ~= sc
+                    and ch ~= wm.leelQuestOnly then
+                    local l, r = ch:GetLeft(), ch:GetRight()
+                    local sl, sr = sc:GetLeft(), sc:GetRight()
+                    if l and sl and r and sr and (r - l) > (sr - sl) * 0.6 and ch:GetFrameStrata() == self:GetFrameStrata() then
+                        top = math.max(top, ch:GetFrameLevel() + 30)
+                    end
+                end
+            end
+            if top > self:GetFrameLevel() then self:SetFrameLevel(math.min(top, 9000)) end
+        end)
+    end)
+    V:SetScript("OnHide", function() Cover(false) end)
     V:Hide()
 end
 

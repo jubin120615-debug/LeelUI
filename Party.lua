@@ -11,8 +11,8 @@ local Try = ns.Try
 -- 모양: tile = 힐러 타일 (처음) · modern = 로아식 세로 줄 (왼쪽 각진 직업 문장 + 이름 위 + 번호 칸 체력 줄) · 다시 불러오기 후 적용
 local function Modern() return ns.db and ns.db.partyStyle == "modern" end
 ns.PartyModern = Modern
-local function CW() if Modern() then return 300 end return tonumber(ns.db and ns.db.partyW) or 152 end
-local function CH() if Modern() then return 64 end return tonumber(ns.db and ns.db.partyH) or 76 end
+local function CW() if Modern() then return 300 end return tonumber(ns.db and ns.db.partyW) or 170 end
+local function CH() if Modern() then return 64 end return tonumber(ns.db and ns.db.partyH) or 80 end
 local function CG() if Modern() then return 12 end return tonumber(ns.db and ns.db.partyGap) or 8 end
 local PAD = 8
 local LOW_HP, CRIT_HP, LOW_MANA = 0.35, 0.20, 0.20
@@ -40,10 +40,10 @@ local MINT  = { 0.50, 0.84, 0.76 }
 local RIM   = { 0.23, 0.165, 0.157 }
 
 -- 직업색 파스텔 (블리자드 직업색을 흰색 쪽으로 섞음)
-local PASTEL = {
-    WARRIOR = { 0.902, 0.804, 0.690 }, PALADIN = { 0.980, 0.776, 0.863 }, HUNTER  = { 0.824, 0.910, 0.702 },
-    ROGUE   = { 1.000, 0.953, 0.651 }, PRIEST  = { 0.949, 0.933, 0.914 }, SHAMAN  = { 0.651, 0.784, 0.957 },
-    MAGE    = { 0.678, 0.886, 0.965 }, WARLOCK = { 0.788, 0.741, 0.918 }, DRUID   = { 1.000, 0.776, 0.604 },
+local PASTEL = {   -- D안 (2026-12): 파스텔이지만 직업마다 색상을 확실히 벌림
+    WARRIOR = { 0.86, 0.66, 0.46 }, PALADIN = { 0.98, 0.62, 0.80 }, HUNTER  = { 0.62, 0.86, 0.46 },
+    ROGUE   = { 1.00, 0.90, 0.38 }, PRIEST  = { 0.93, 0.93, 0.96 }, SHAMAN  = { 0.38, 0.60, 0.98 },
+    MAGE    = { 0.45, 0.86, 0.98 }, WARLOCK = { 0.66, 0.56, 0.98 }, DRUID   = { 1.00, 0.62, 0.30 },
     DEATHKNIGHT = { 0.933, 0.627, 0.667 }, MONK = { 0.600, 1.000, 0.820 }, DEMONHUNTER = { 0.855, 0.659, 0.929 },
     EVOKER  = { 0.580, 0.835, 0.780 },
 }
@@ -102,6 +102,7 @@ local function SetIcon(f, unit)
         local c = ClassColor(file)
         f.pring:SetVertexColor(c[1], c[2], c[3], 1)
     end
+    if f.clsBg then ns.PartyPaintClsBg(f) end
 end
 
 -- 역할 배지 (직업 동그라미 오른쪽 아래): 파티 찾기 역할
@@ -167,7 +168,7 @@ end
 ----------------------------------------------------------------------
 -- 오라 (블리자드 애드온용 오라 컨테이너)
 ----------------------------------------------------------------------
-local DSIZE, BSIZE = 22, 16   -- 해제할 디버프는 조금 크게
+local DSIZE, BSIZE = 22, 17   -- 해제할 디버프는 조금 크게
 local function InitAura(size, shape)
     return function(btn)
         btn:SetSize(size, size)
@@ -368,6 +369,107 @@ do
     fe:SetScript("OnEvent", function() C_Timer.After(0, function() for _, f in ipairs(followBadges) do PaintFollow(f) end end) end)
 end
 
+-- 타일 B안 (2026-12): 반투명 칸 · 직업 동그라미 대신 이름만 · 블리자드 직업 아이콘을 칸 오른쪽 배경에 (직업 색으로 물들여 반투명)
+--   생존기 = 칸 테두리 금빛 · 내 지속 치유 3칸 자리 (빈 자리는 빨간 칸)
+function ns.PartyPaintClsBg(f)
+    local t, file = f.clsBg, f.classFile
+    if not t then return end
+    local nm = file and (file:sub(1, 1) .. file:sub(2):lower())
+    if not nm then t:Hide() return end
+    local ok, r = pcall(t.SetTexture, t, "Interface\\Icons\\ClassIcon_" .. nm)
+    if ok and r ~= false then
+        t:SetTexCoord(0.1, 0.9, 0.1, 0.9)
+        f.clsSrc = "icon"
+    else
+        local okA, rA = pcall(t.SetAtlas, t, "classicon-" .. file:lower())
+        if okA and rA ~= false then
+            f.clsSrc = "atlas"
+        elseif CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[file] then
+            local q = CLASS_ICON_TCOORDS[file]
+            t:SetTexture("Interface\\TargetingFrame\\UI-Classes-Circles")
+            t:SetTexCoord(q[1] + 0.02, q[2] - 0.02, q[3] + 0.02, q[4] - 0.02)
+            f.clsSrc = "circles"
+        else
+            f.clsSrc = "none"; t:Hide() return
+        end
+    end
+    t:SetDesaturated(true)
+    -- 칸 색(파스텔) 위에서 보이게: 같은 직업 색을 진하게 물들여요
+    local p = Pastel(file)
+    local c = { p[1] * 0.5, p[2] * 0.5, p[3] * 0.5 }
+    local a = (tonumber(ns.db and ns.db.partyIconA) or 60) / 100 * 1.2
+    if f.gone then a = a * 0.35 end
+    if CreateColor and t.SetGradient then
+        pcall(t.SetGradient, t, "HORIZONTAL", CreateColor(c[1], c[2], c[3], 0), CreateColor(c[1], c[2], c[3], a))
+    else
+        t:SetVertexColor(c[1], c[2], c[3], a)
+    end
+    t:Show()
+end
+
+function ns.PartyTileB(f)
+    f.tileB = true
+    f.bg:SetVertexColor(0.102, 0.075, 0.07, 0.62)
+    -- 직업 아이콘 배경: 칸 오른쪽 · 칸 높이만큼 · 왼쪽으로 스르륵 (체력 색 위 · 글씨 아래)
+    local cb = f.hp:CreateTexture(nil, "OVERLAY", nil, -2)
+    cb:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0); cb:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+    cb:SetWidth(CH())
+    cb:AddMaskTexture(f.mask)
+    cb:Hide()
+    f.clsBg = cb
+    f:HookScript("OnSizeChanged", function(_, _, h) if h and not ns.IsSecret(h) then cb:SetWidth(h) end end)
+    -- 깎인 체력 잘 보이게 (A안): 빈 칸은 거의 검정 · 체력 끝에 빛나는 흰 선
+    local miss = f:CreateTexture(nil, "BACKGROUND", nil, -3)
+    miss:SetTexture(ns.WHITE); miss:SetVertexColor(0.03, 0.02, 0.02, 0.86)
+    miss:SetPoint("TOPLEFT", f.hp:GetStatusBarTexture(), "TOPRIGHT", 0, 0)
+    miss:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+    miss:AddMaskTexture(f.mask)
+    f.miss = miss
+    local edgeF = CreateFrame("Frame", nil, f); edgeF:SetAllPoints(); edgeF:SetFrameLevel(f.hp:GetFrameLevel() + 1)
+    local eg = edgeF:CreateTexture(nil, "ARTWORK", nil, 0)
+    eg:SetTexture(ns.MEDIA .. "soft_glow"); eg:SetBlendMode("ADD"); eg:SetVertexColor(1, 1, 1, 0.75)
+    eg:SetPoint("TOP", f.hp:GetStatusBarTexture(), "TOPRIGHT", 0, 6); eg:SetPoint("BOTTOM", f.hp:GetStatusBarTexture(), "BOTTOMRIGHT", 0, -6)
+    eg:SetWidth(18); eg:AddMaskTexture(f.mask)
+    local el = edgeF:CreateTexture(nil, "ARTWORK", nil, 1)
+    el:SetTexture(ns.WHITE); el:SetVertexColor(1, 1, 1, 0.95)
+    el:SetPoint("TOP", f.hp:GetStatusBarTexture(), "TOPRIGHT", 0, 0); el:SetPoint("BOTTOM", f.hp:GetStatusBarTexture(), "BOTTOMRIGHT", 0, 0)
+    el:SetWidth(2); el:AddMaskTexture(f.mask)
+    local ag = eg:CreateAnimationGroup(); ag:SetLooping("BOUNCE")
+    local an = ag:CreateAnimation("Alpha"); an:SetFromAlpha(0.45); an:SetToAlpha(1); an:SetDuration(0.9); an:SetSmoothing("IN_OUT")
+    ag:Play()
+    f.edgeF = edgeF
+    -- 동그라미 · 역할 배지 빼고 이름만
+    f.pf:Hide()
+    f.name:ClearAllPoints(); f.name:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -PAD + 1)
+    f.name:SetFont(ns.FONT, 15, "OUTLINE")
+    -- 생존기 금빛 테 (바깥 빛)
+    local dg = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+    dg:SetTexture(ns.MEDIA .. "tile_glow")
+    dg:SetPoint("TOPLEFT", -14, 12); dg:SetPoint("BOTTOMRIGHT", 14, -12)
+    dg:SetVertexColor(0.95, 0.76, 0.32, 0.85); dg:Hide()
+    f.defGlow = dg
+    -- 내 지속 치유 3칸 자리 (버프 칸 밑에 깔림 · 안 걸린 자리는 빨간 빈칸)
+    f.hotPh = {}
+    for k = 1, 3 do
+        local ph = CreateFrame("Frame", nil, f.top); ph:SetSize(BSIZE, BSIZE)
+        ph:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD + (k - 1) * (BSIZE + 3), PAD + 4)
+        local r = ph:CreateTexture(nil, "BACKGROUND", nil, 0); r:SetTexture(ns.MEDIA .. "mm_squircle")
+        r:SetPoint("TOPLEFT", -1.5, 1.5); r:SetPoint("BOTTOMRIGHT", 1.5, -1.5); r:SetVertexColor(1, 0.42, 0.42, 0.55)
+        local b = ph:CreateTexture(nil, "BACKGROUND", nil, 1); b:SetTexture(ns.MEDIA .. "mm_squircle")
+        b:SetAllPoints(); b:SetVertexColor(0.12, 0.07, 0.07, 0.7)
+        ph:Hide()
+        f.hotPh[k] = ph
+    end
+    -- 못 푸는 디버프: 누가 풀 수 있나 (이름 아래 작은 띠)
+    local who = CreateFrame("Frame", nil, f.top); who:SetHeight(13)
+    who:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, -PAD - 18)
+    who.bg = who:CreateTexture(nil, "BACKGROUND"); who.bg:SetAllPoints(); who.bg:SetTexture(ns.WHITE)
+    who.t = who:CreateFontString(nil, "OVERLAY"); who.t:SetFont(ns.FONT, 9.5, ""); who.t:SetPoint("CENTER", 0, 0)
+    who.t:SetTextColor(1, 1, 1)
+    who:Hide()
+    f.who = who
+end
+
 local function CreateMember(parent, i, unit, preview)
     unit = unit or ("party" .. i)
     -- preview = 허브 미리 보기용 모형 (이름 없는 보통 프레임 · 클릭 · 이벤트 없음, 생김새는 진짜와 같아요)
@@ -553,7 +655,7 @@ local function CreateMember(parent, i, unit, preview)
     local fag = df:CreateAnimationGroup(); fag:SetLooping("BOUNCE")
     local fa = fag:CreateAnimation("Alpha"); fa:SetFromAlpha(0.45); fa:SetToAlpha(1); fa:SetDuration(0.6); fa:SetSmoothing("IN_OUT")
     f.dspFillF, f.dspFillAg = df, fag
-    if Modern() then ns.PartyModernSkin(f) end
+    if Modern() then ns.PartyModernSkin(f) else ns.PartyTileB(f) end
     if ns.PartyMakeSlots then ns.PartyMakeSlots(f) end
     return f
 end
@@ -577,6 +679,8 @@ local function UpdateHealth(f)
     local off = not Try(UnitIsConnected, u)
     local gone = dead or off
     f.gone = gone
+    if f.clsBg and f.goneWas ~= gone then f.goneWas = gone; ns.PartyPaintClsBg(f) end
+    if f.edgeF then f.edgeF:SetShown(not gone) end
 
     f.por:SetDesaturated(gone)
     f.por:SetVertexColor(gone and 0.55 or 1, gone and 0.55 or 1, gone and 0.55 or 1)
@@ -604,7 +708,7 @@ local function UpdateHealth(f)
     local col = f.modern and ClassColor(f.classFile) or Pastel(f.classFile)
     if f.modern and not f.classFile then col = C.acc end
     if f.modern then f.name:SetTextColor(col[1], col[2], col[3]) else f.name:SetTextColor(1, 0.97, 0.955) end
-    f.hp:SetStatusBarColor(col[1], col[2], col[3], f.modern and 1 or 0.9)
+    f.hp:SetStatusBarColor(col[1], col[2], col[3], f.modern and 1 or (f.tileB and 0.82 or 0.9))
 
     local cur, max = UnitHealth(u), UnitHealthMax(u)
     ns.SetBar(f.hp, cur, max)
@@ -705,6 +809,8 @@ local function PaintRim(f)
         f.rim:SetVertexColor(1, 1, 1, 0.14)
     elseif f.aggroOn then
         f.rim:SetVertexColor(1, 0.35, 0.35, 1)
+    elseif f.defOn then
+        f.rim:SetVertexColor(0.95, 0.76, 0.32, 1)   -- 생존기: 금빛 테
     elseif f.dspCol then
         f.rim:SetVertexColor(f.dspCol[1], f.dspCol[2], f.dspCol[3], 1)   -- 해제할 디버프: 테도 그 색 (풀피면 물들일 칸이 없어서)
     elseif f.selOn then
@@ -752,8 +858,11 @@ local function UpdateRange(f)
     f:SetAlpha((inRange or not checked) and 1 or 0.42)
 end
 
--- 해제할 디버프 (C안): 체력 빈 칸이 디버프 색으로 맥박 + 오른쪽 위 해제 칸(클릭 = 그 사람한테 해제)
---   옛 D안(왼쪽 세로 줄 + 아이콘 링)은 안 써요
+-- 해제 (B안 · 2026-12): 오른쪽 위 = 해제 칸 (내 해제 주문마다 1칸 · 표시만 · 눌러도 클릭 힐)
+--   걸린 디버프 종류 = 해제 칸 왼쪽 색 칩 (내가 못 푸는 건 흐리게 + 자물쇠)
+--   해제 칸 둘레 · 아래 점 = 그 주문으로 풀릴 종류 색 · 쿨다운 바늘
+--   전투 중 숨김 값: 오라 번호(안 숨김) + 종류 색 곡선(GetAuraDispelTypeColor)으로 칠해요 (참거짓 비교 없이)
+--   해제 = 칸에 마우스 올리고 내가 정한 키 (아래 '단축키')
 local SLOT_DEF = {   -- 칸마다 후보(위가 먼저): { 주문 ID, 풀 수 있는 종류 }
     PRIEST  = { { { 988, { Magic = true } }, { 527, { Magic = true } } },
                 { { 552, { Disease = true } }, { 528, { Disease = true } } } },
@@ -764,8 +873,15 @@ local SLOT_DEF = {   -- 칸마다 후보(위가 먼저): { 주문 ID, 풀 수 �
     PALADIN = { { { 4987, { Magic = true, Poison = true, Disease = true } }, { 1152, { Poison = true, Disease = true } } } },
     MAGE    = { { { 475, { Curse = true } } } },
 }
+-- 직업마다 풀 수 있는 종류 ("누가 풀 수 있나")
+local CLASS_CAN = {
+    PRIEST = { Magic = true, Disease = true }, DRUID = { Curse = true, Poison = true },
+    SHAMAN = { Poison = true, Disease = true }, PALADIN = { Magic = true, Poison = true, Disease = true },
+    MAGE = { Curse = true },
+}
+local TNAME = { Magic = "마법", Curse = "저주", Poison = "독", Disease = "질병" }
 local TORDER = { "Magic", "Curse", "Poison", "Disease" }
-local SS = 24
+local SS = 26
 local mySlots = {}          -- [i] = { name, icon, types }
 local slotMembers = {}
 
@@ -796,189 +912,1151 @@ local function ReadSlots()
 end
 ns.PartyDispelSlots = function() return mySlots end
 
-local function ClickOn() return not (ns.db and ns.db.partyDispelClick == false) end
+-- 게임 디버프 종류 번호 (곡선 칸)
+local DTYPE
+local function DT()
+    if DTYPE then return DTYPE end
+    local E = Enum and (Enum.AuraDispelType or Enum.DispelType) or {}
+    DTYPE = { Magic = E.Magic or 1, Curse = E.Curse or 2, Disease = E.Disease or 3, Poison = E.Poison or 4 }
+    return DTYPE
+end
+-- 종류 → 색 곡선 · types 에 든 종류만 보이고 나머지는 투명 · white = 흰빛 (켜짐 빛)
+local curves = {}
+local function TypeCurve(key, types, a, white)
+    if curves[key] ~= nil then return curves[key] or nil end
+    curves[key] = false
+    if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return nil end
+    local ok, c = pcall(function()
+        local c = C_CurveUtil.CreateColorCurve()
+        if c.SetType and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step then c:SetType(Enum.LuaCurveType.Step) end
+        local d = DT()
+        for v = 0, 16 do
+            local col = CreateColor(0, 0, 0, 0)
+            for t, n in pairs(d) do
+                if n == v and types[t] then
+                    local q = DISPEL[t]
+                    col = (white == "dark") and CreateColor(0.07, 0.05, 0.05, a) or white and CreateColor(1, 1, 1, a) or CreateColor(q[1], q[2], q[3], a)
+                end
+            end
+            c:AddPoint(v, col)
+        end
+        return c
+    end)
+    if ok and c then curves[key] = c end
+    return curves[key] or nil
+end
+local ALLT = { Magic = true, Curse = true, Poison = true, Disease = true }
 
--- 칸 자리: 타일 = 오른쪽 위 안 · 모던 = 줄 오른쪽 밖 (따라가기 배지 옆)
---   클릭 단추도 칸에 직접 붙여요 (그림 칸에 붙이면 전투 중에 그림을 못 옮겨서) · 전투 밖에서만
-local function PlaceSlots(f)
-    if not f.slots or InCombatLockdown() then return end
-    local n = math.max(1, #mySlots)
-    for i, v in ipairs(f.slots) do
-        for _, r in ipairs({ v, v.btn }) do
-            r:ClearAllPoints()
-            if f.modern then
-                local FW = (f.unit ~= "player") and 36 or 0
-                r:SetPoint("LEFT", f, "TOPRIGHT", 8 + FW + (i - 1) * (SS + 4), -29)
-            else
-                r:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD + 2 - (n - i) * (SS + 4), -PAD + 2)
+-- 그림 한 장을 오라 하나의 종류 색으로 (아는 종류면 바로 · 숨김 값이면 곡선)
+local function Tint(tex, unit, e, types, ckey, a, white)
+    if tex.SetTextColor and not tex.SetVertexColor then tex.SetVertexColor = tex.SetTextColor end
+    if e.typ then
+        if types[e.typ] then
+            local q = DISPEL[e.typ]
+            if white == "dark" then tex:SetVertexColor(0.07, 0.05, 0.05, a) elseif white then tex:SetVertexColor(1, 1, 1, a) else tex:SetVertexColor(q[1], q[2], q[3], a) end
+        else tex:SetVertexColor(0, 0, 0, 0) end
+        return
+    end
+    local cv = e.id and C_UnitAuras and C_UnitAuras.GetAuraDispelTypeColor and TypeCurve(ckey, types, a, white)
+    local ok = cv and pcall(function()
+        local col = C_UnitAuras.GetAuraDispelTypeColor(unit, e.id, cv)
+        tex:SetVertexColor(col:GetRGBA())
+    end)
+    if not ok then
+        -- 종류를 못 읽으면: 내가 풀 수 있는 것만 분홍으로
+        if not e.mine then tex:SetVertexColor(0, 0, 0, 0)
+        elseif white == "dark" then tex:SetVertexColor(0.07, 0.05, 0.05, a)
+        elseif white then tex:SetVertexColor(1, 1, 1, a)
+        else tex:SetVertexColor(DISPEL_ANY[1], DISPEL_ANY[2], DISPEL_ANY[3], a) end
+    end
+end
+
+-- 오라 번호 목록 (번호는 전투 중에도 안 숨겨져요)
+local function IDs(unit, filter)
+    if not (C_UnitAuras and C_UnitAuras.GetUnitAuraInstanceIDs) then return nil end
+    local ok, t = pcall(C_UnitAuras.GetUnitAuraInstanceIDs, unit, filter)
+    if ok and type(t) == "table" and not ns.IsSecret(t) then return t end
+end
+local function KnownType(unit, id, a)
+    if not a and id and C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID then
+        local ok, r = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, id)
+        if ok then a = r end
+    end
+    if type(a) ~= "table" or ns.IsSecret(a) then return nil end
+    local ok, dn = pcall(function() return a.dispelName end)
+    if ok and type(dn) == "string" and not ns.IsSecret(dn) and DISPEL[dn] then return dn end
+    if ok and dn ~= nil and not ns.IsSecret(dn) then return false end   -- 종류 없음 (출혈 · 일반)
+    return nil
+end
+-- 걸린 디버프: { id, mine (내가 풀 수 있음), typ (아는 종류 · false = 종류 없음 · nil = 숨김) } · 내 것 먼저
+local function Gather(unit)
+    local list = {}
+    local mineIDs = IDs(unit, "HARMFUL|RAID_PLAYER_DISPELLABLE") or IDs(unit, "HARMFUL|RAID")
+    local all = IDs(unit, "HARMFUL")
+    if all then
+        local mine = {}
+        for _, id in ipairs(mineIDs or {}) do mine[id] = true; list[#list + 1] = { id = id, mine = true } end
+        for _, id in ipairs(all) do if not mine[id] then list[#list + 1] = { id = id } end end
+        for _, e in ipairs(list) do e.typ = KnownType(unit, e.id) end
+    elseif C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        -- 옛 방식 (번호 목록이 없는 판): 읽히는 만큼만
+        local mine = {}
+        for i = 1, 8 do
+            local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HARMFUL|RAID")
+            if not ok or type(a) ~= "table" or ns.IsSecret(a) then break end
+            local okI, id = pcall(function() return a.auraInstanceID end)
+            local e = { id = okI and not ns.IsSecret(id) and id or nil, mine = true, typ = KnownType(unit, nil, a) }
+            if e.id then mine[e.id] = true end
+            list[#list + 1] = e
+        end
+        for i = 1, 16 do
+            local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HARMFUL")
+            if not ok or type(a) ~= "table" or ns.IsSecret(a) then break end
+            local okI, id = pcall(function() return a.auraInstanceID end)
+            if not (okI and id and not ns.IsSecret(id) and mine[id]) then
+                list[#list + 1] = { id = okI and not ns.IsSecret(id) and id or nil, typ = KnownType(unit, nil, a) }
+            end
+        end
+    end
+    -- 종류 없는 디버프(아는 경우)는 빼요 · 숨김 값은 곡선이 알아서 투명
+    local out = {}
+    for _, e in ipairs(list) do if e.typ ~= false then out[#out + 1] = e end end
+    return out
+end
+
+-- 그 종류를 풀 수 있는 파티원 (나 빼고 · 살아 있는)
+local function WhoCan(typ)
+    for _, u in ipairs({ "party1", "party2", "party3", "party4" }) do
+        if UnitExists(u) and not Try(UnitIsDeadOrGhost, u) then
+            local c = ClassOf(u)
+            if c and CLASS_CAN[c] and CLASS_CAN[c][typ] then
+                local n = UnitName(u)
+                if n and not ns.IsSecret(n) then return (n:gsub("%-.*$", "")) end
             end
         end
     end
 end
 
--- 클릭 단추: 주문 넣기 · 보이기 (전투 밖에서만 · 전투 중엔 그대로)
-local function ArmSlots(f, all)
-    if not f.slots or InCombatLockdown() then return end
+-- 칸 자리: 타일 = 오른쪽 위 안 (오른쪽부터) · 모던 = 줄 오른쪽 밖 · 색 칩은 해제 칸 왼쪽(타일) / 오른쪽(모던)
+local function PlaceSlots(f)
+    if not f.slots then return end
+    local n = 0
+    for i = 1, #f.slots do if (mySlots[i] or (f.preview and i == 1)) then n = i end end
+    if f.slotN == n then return end
+    f.slotN = n
+    local FW = (f.modern and f.unit ~= "player") and 36 or 0
     for i, v in ipairs(f.slots) do
-        local b = v.btn
-        if b then
-            local d = mySlots[i]
-            b:SetAttribute("spell", d and d.name or nil)
-            b:SetShown(ClickOn() and d ~= nil and (all or v:IsShown()))
+        v:ClearAllPoints()
+        if f.modern then
+            v:SetPoint("LEFT", f, "TOPRIGHT", 8 + FW + (i - 1) * (SS + 4), -29)
+        else
+            v:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6 - (n - i) * (SS + 4), -5)
         end
     end
-end
-ns.PartyArmSlots = function(all)
-    if InCombatLockdown() then return end
-    for _, f in ipairs(slotMembers) do PlaceSlots(f); ArmSlots(f, all) end
+    for k, ch in ipairs(f.chips or {}) do
+        ch:ClearAllPoints()
+        if f.modern then
+            ch:SetPoint("LEFT", f, "TOPRIGHT", 8 + FW + n * (SS + 4) + (k - 1) * 19, -29)
+        else
+            ch:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6 - n * (SS + 4) - (k - 1) * 19 - (n > 0 and 0 or 0), -9)
+        end
+    end
 end
 
 function ns.PartyMakeSlots(f)
-    f.slots = {}
-    local down = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")
+    f.slots, f.chips = {}, {}
     for i = 1, 2 do
         local v = CreateFrame("Frame", nil, f.top); v:SetSize(SS, SS); v:SetFrameLevel(f.top:GetFrameLevel() + 3)
-        v.glow = v:CreateTexture(nil, "BACKGROUND", nil, -2); v.glow:SetTexture(ns.MEDIA .. "circle"); v.glow:SetBlendMode("ADD")
-        v.glow:SetPoint("TOPLEFT", -9, 9); v.glow:SetPoint("BOTTOMRIGHT", 9, -9)
-        v.rim = v:CreateTexture(nil, "BACKGROUND", nil, 0); v.rim:SetTexture(ns.MEDIA .. "mm_squircle")
-        v.rim:SetPoint("TOPLEFT", -2.5, 2.5); v.rim:SetPoint("BOTTOMRIGHT", 2.5, -2.5)
-        local blk = v:CreateTexture(nil, "BACKGROUND", nil, 1); blk:SetTexture(ns.MEDIA .. "mm_squircle"); blk:SetVertexColor(0.07, 0.05, 0.05, 1)
-        blk:SetPoint("TOPLEFT", -1, 1); blk:SetPoint("BOTTOMRIGHT", 1, -1)
-        v.icon = v:CreateTexture(nil, "ARTWORK"); v.icon:SetAllPoints(); v.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        -- 둘레 빛 (풀릴 종류 색) · 오라 하나당 한 장씩 겹쳐요 (숨김 값이라 합칠 수 없어서)
+        v.lamps, v.lits, v.dots = {}, {}, {}
+        for k = 1, 4 do
+            local l = v:CreateTexture(nil, "BACKGROUND", nil, -3); l:SetTexture(ns.MEDIA .. "mm_squircle")
+            l:SetPoint("TOPLEFT", -2.5, 2.5); l:SetPoint("BOTTOMRIGHT", 2.5, -2.5); l:SetVertexColor(0, 0, 0, 0)
+            v.lamps[k] = l
+        end
+        -- 평소엔 안 보여요 · 풀 게 생기면 그 칸만 (둘레 빛 + 아이콘 + 점) 나타나요
+        v.rim = v:CreateTexture(nil, "BACKGROUND", nil, -4); v.rim:SetTexture(ns.MEDIA .. "mm_squircle")
+        v.rim:SetPoint("TOPLEFT", -1.5, 1.5); v.rim:SetPoint("BOTTOMRIGHT", 1.5, -1.5); v.rim:SetVertexColor(1, 1, 1, 0)
+        v.icon = v:CreateTexture(nil, "ARTWORK"); v.icon:SetPoint("TOPLEFT", 3, -3); v.icon:SetPoint("BOTTOMRIGHT", -3, 5)
+        v.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92); v.icon:SetAlpha(0)
         local m = v:CreateMaskTexture(); m:SetTexture(ns.MEDIA .. "mm_squircle", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE"); m:SetAllPoints(v.icon)
         v.icon:AddMaskTexture(m)
-        v.q = v:CreateFontString(nil, "OVERLAY"); v.q:SetFont(ns.FONT, 14, "OUTLINE"); v.q:SetPoint("CENTER", 0, 0); v.q:SetText("?"); v.q:Hide()
-        local ag = v.glow:CreateAnimationGroup(); ag:SetLooping("BOUNCE")
-        local a = ag:CreateAnimation("Alpha"); a:SetFromAlpha(0.25); a:SetToAlpha(0.9); a:SetDuration(0.55); a:SetSmoothing("IN_OUT")
-        v:SetScript("OnShow", function() ag:Play() end); v:SetScript("OnHide", function() ag:Stop() end)
+        for k = 1, 4 do
+            -- 켜짐: 같은 아이콘을 밝게 한 장 더 (곡선 투명도)
+            local bk = v:CreateTexture(nil, "BACKGROUND", nil, 1); bk:SetTexture(ns.MEDIA .. "mm_squircle"); bk:SetAllPoints(); bk:SetVertexColor(0, 0, 0, 0)
+            v.bks = v.bks or {}; v.bks[k] = bk
+            local li = v:CreateTexture(nil, "ARTWORK", nil, 1); li:SetAllPoints(v.icon); li:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            li:AddMaskTexture(m); li:SetVertexColor(0, 0, 0, 0)
+            v.lits[k] = li
+            local d = v:CreateTexture(nil, "OVERLAY"); d:SetTexture(ns.WHITE); d:SetSize(4, 3)
+            d:SetPoint("BOTTOM", v, "BOTTOM", (k - 2.5) * 5, 1.5); d:SetVertexColor(0, 0, 0, 0)
+            v.dots[k] = d
+        end
+        -- 키 글자 (켜졌을 때만 · 곡선 색)
+        v.keys = {}
+        for k = 1, 4 do
+            local kt = v:CreateFontString(nil, "OVERLAY"); kt:SetFont(ns.FONT, 9, "OUTLINE"); kt:SetPoint("TOPLEFT", v, "TOPLEFT", -4, 5)
+            kt:SetTextColor(0, 0, 0, 0)
+            v.keys[k] = kt
+        end
+        -- 쿨다운 바늘
+        local okC, cd = pcall(CreateFrame, "Cooldown", nil, v, "CooldownFrameTemplate")
+        if okC and cd then
+            cd:SetAllPoints(v); cd:SetDrawEdge(false)
+            if cd.SetSwipeTexture then pcall(cd.SetSwipeTexture, cd, ns.MEDIA .. "mm_squircle") end
+            if cd.SetSwipeColor then cd:SetSwipeColor(0, 0, 0, 0.7) end
+            v.cd = cd
+        end
         v:Hide()
         f.slots[i] = v
-        if not f.preview then
-            local b = CreateFrame("Button", nil, f, "SecureActionButtonTemplate")
-            b:SetSize(SS, SS); b:SetFrameLevel(f.top:GetFrameLevel() + 8)
-            b:SetAttribute("unit", f.unit)
-            b:SetAttribute("*type1", "spell")
-            b:SetAttribute("*type2", "togglemenu")
-            b:RegisterForClicks(down and "AnyDown" or "AnyUp")
-            b:SetScript("OnEnter", function(self)
-                local d = mySlots[i]
-                if not d then return end
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                ns.TAdd(GameTooltip, ns.L("클릭: ") .. d.name, 1, 0.84, 0.88)
-                if not v:IsShown() then ns.TAdd(GameTooltip, "지금은 풀 게 없어요 (눌러도 시전돼요)", 0.95, 0.6, 0.6) end
-                GameTooltip:Show()
-            end)
-            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            b:Hide()
-            v.btn = b
+    end
+    -- 걸린 디버프 종류 칩 (최대 3)
+    for k = 1, 3 do
+        local ch = CreateFrame("Frame", nil, f.top); ch:SetSize(16, 16); ch:SetFrameLevel(f.top:GetFrameLevel() + 3)
+        local r = ch:CreateTexture(nil, "BACKGROUND"); r:SetTexture(ns.MEDIA .. "mm_squircle")
+        r:SetPoint("TOPLEFT", -1, 1); r:SetPoint("BOTTOMRIGHT", 1, -1); r:SetVertexColor(1, 1, 1, 0.85)
+        ch.rim = r
+        ch.c = ch:CreateTexture(nil, "ARTWORK"); ch.c:SetTexture(ns.MEDIA .. "mm_squircle"); ch.c:SetAllPoints()
+        ch.lock = ch:CreateTexture(nil, "OVERLAY"); ch.lock:SetTexture(ns.MEDIA .. "ic_lock"); ch.lock:SetSize(10, 10)
+        ch.lock:SetPoint("CENTER", ch, "TOPRIGHT", -1, -1); ch.lock:SetVertexColor(1, 0.85, 0.5)
+        ch:Hide()
+        f.chips[k] = ch
+    end
+    -- 단축키 해제용 숨은 단추 (마우스 안 받음 · 키를 누르면 이 단추가 눌려요)
+    if not f.preview then
+        f.dbtn = {}
+        local idx = f.unit == "player" and 5 or tonumber(f.unit:match("%d+")) or 9
+        for i = 1, 2 do
+            local b = CreateFrame("Button", "LeelUI_PDsp" .. idx .. "_" .. i, f, "SecureActionButtonTemplate")
+            b:SetSize(1, 1); b:SetPoint("TOPLEFT"); b:SetAlpha(0); b:EnableMouse(false)
+            b:SetAttribute("unit", f.unit); b:SetAttribute("type", "spell")
+            b:RegisterForClicks((GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")) and "AnyDown" or "AnyUp")
+            f.dbtn[i] = b
         end
     end
     slotMembers[#slotMembers + 1] = f
-    PlaceSlots(f); ArmSlots(f)
+    PlaceSlots(f)
 end
 
--- 해제 칸 칠하기 · set = { 종류 = true } · anyCol = 종류 모름(분홍 ?) · secret = 숨긴 참거짓
-local function PaintSlots(f, set, anyOn, secret, isSecret)
+-- 해제 칸 · 칩 칠하기 · list = Gather 결과 (미리 보기는 typ 아는 가짜 목록)
+local function PaintDsp(f, list, unit)
     if not f.slots then return end
     local defs = mySlots
-    if #defs == 0 and f.preview then   -- 미리 보기: 해제 못 하는 직업이면 종류 아이콘 하나로
-        local t = set and next(set)
-        defs = { { icon = t and DISPEL_ICON[t], types = set or {} } }
+    if #defs == 0 and f.preview then
+        defs = { { icon = DISPEL_ICON.Magic, types = { Magic = true, Poison = true, Disease = true } } }
     end
+    local mine = {}
+    for _, e in ipairs(list) do if e.mine then mine[#mine + 1] = e end end
     for i, v in ipairs(f.slots) do
         local d = defs[i]
-        local col, show = nil, false
         if d then
-            if anyOn then col, show = DISPEL_ANY, true
-            elseif set then
-                for _, t in ipairs(TORDER) do if set[t] and d.types[t] then col, show = DISPEL[t], true; break end end
+            v.icon:SetTexture(d.icon)
+            for k = 1, 4 do
+                local e = mine[k]
+                if e then
+                    Tint(v.lamps[k], unit, e, d.types, "lamp" .. i .. tostring(d.name), 1)
+                    Tint(v.dots[k], unit, e, d.types, "lamp" .. i .. tostring(d.name), 1)
+                    v.lits[k]:SetTexture(d.icon)
+                    Tint(v.lits[k], unit, e, d.types, "lit" .. i .. tostring(d.name), 1, true)
+                    Tint(v.bks[k], unit, e, d.types, "bk" .. i .. tostring(d.name), 0.92, "dark")
+                    local kk = ns.PartyDKey and ns.PartyDKey(i)
+                    v.keys[k]:SetText(kk and ns.PartyKeyText(kk):gsub("Shift%+", "S+") or "")
+                    Tint(v.keys[k], unit, e, d.types, "lit" .. i .. tostring(d.name), 1, true)
+                else
+                    v.lamps[k]:SetVertexColor(0, 0, 0, 0); v.dots[k]:SetVertexColor(0, 0, 0, 0); v.lits[k]:SetVertexColor(0, 0, 0, 0)
+                    v.bks[k]:SetVertexColor(0, 0, 0, 0); v.keys[k]:SetTextColor(0, 0, 0, 0)
+                end
             end
-        end
-        if show then
-            v.icon:SetTexture(d.icon); v.icon:SetDesaturated(anyOn and true or false)
-            v.rim:SetVertexColor(col[1], col[2], col[3], 1); v.glow:SetVertexColor(col[1], col[2], col[3], 0.7)
-            v.q:SetShown(anyOn and true or false)
             v:Show()
-            if isSecret and v.SetAlphaFromBoolean then pcall(v.SetAlphaFromBoolean, v, secret, 1, 0) else v:SetAlpha(1) end
         else
             v:Hide()
         end
     end
-    ArmSlots(f)
-end
-
--- 해제할 디버프 표시 켜기/끄기 (col = 색, nil = 끄기) · 빈 칸 물들이기 + 테 색
-local function ShowDispel(f, col)
-    if f.dspFrame then f.dspFrame:Hide() end
-    if col then
-        f.dspFill:SetVertexColor(col[1], col[2], col[3], 0.6)
-        if not f.dspFillF:IsShown() then f.dspFillF:Show(); f.dspFillAg:Play() end
-    else
-        f.dspFillAg:Stop(); f.dspFillF:Hide()
-    end
-    f.dspCol = col
-end
-
--- 내가 풀 수 있는 디버프가 있나 · 있으면 그 종류들
---   1) 게임이 디버프 종류를 알려 주면 그 색
---   2) 숨겨진 값이면 "있다"만 (분홍)
---   3) 그것도 못 읽으면 디버프 칸에 뭔가 떠 있나로
-local function DispelOf(unit, box)
-    local found, typ, set = false, nil, nil
-    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-        for i = 1, 8 do
-            local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HARMFUL|RAID")
-            if not ok or type(a) ~= "table" or ns.IsSecret(a) then break end
-            found = true
-            local okD, dn = pcall(function() return a.dispelName end)
-            if not okD then dn = nil end
-            if dn and not ns.IsSecret(dn) and DISPEL[dn] then
-                typ = typ or dn
-                set = set or {}; set[dn] = true
+    -- 칩: 내 것 먼저 · 그다음 못 푸는 것 (흐리게 + 자물쇠)
+    local whoT
+    for k, ch in ipairs(f.chips) do
+        local e = list[k]
+        if e then
+            Tint(ch.c, unit, e, ALLT, "chip", 1)
+            ch:SetAlpha(e.mine and 1 or 0.5)
+            ch.lock:SetShown(not e.mine)
+            ch:Show()
+            if not e.mine and e.typ and not whoT then
+                local w = not f.preview and WhoCan(e.typ)
+                whoT = w and (TNAME[e.typ] .. " → " .. w .. " 가능") or (f.preview and (TNAME[e.typ] .. " → 드루 가능")) or nil
             end
+        else
+            ch:Hide()
         end
     end
-    local secretShown, hasSecret = nil, false
-    if not found and box then
-        local ok, kids = pcall(function() return { box:GetChildren() } end)
-        if ok then
-            for _, c in ipairs(kids) do
-                local okS, sh = pcall(c.IsShown, c)
-                if okS then
-                    if ns.IsSecret(sh) then
-                        -- 숨겨진 값: 비교는 못 하고, 첫 칸이 보이는지를 그대로 빛 투명도에 넘겨요
-                        if not hasSecret then secretShown, hasSecret = sh, true end
-                    elseif sh then found = true; break end
-                end
-            end
+    if f.who then
+        if whoT then
+            f.who.t:SetText(ns.L(whoT)); f.who:SetWidth((f.who.t:GetStringWidth() or 60) + 10)
+            local c = DISPEL.Curse
+            f.who.bg:SetVertexColor(c[1] * 0.8, c[2] * 0.8, c[3] * 0.8, 0.85)
+            f.who:Show()
+        else f.who:Hide() end
+    end
+    PlaceSlots(f)
+end
+
+-- 해제 칸 쿨다운
+local function PaintCD(f)
+    if not f.slots then return end
+    for i, v in ipairs(f.slots) do
+        local d = mySlots[i]
+        if v.cd and d then
+            pcall(function()
+                local c = C_Spell.GetSpellCooldown(d.name)
+                if c and c.duration and c.duration > 1.6 then v.cd:SetCooldown(c.startTime, c.duration) else v.cd:Clear() end
+            end)
         end
     end
-    if found then return true, typ, false, nil, set end
-    return false, typ, hasSecret, secretShown, set   -- 숨긴 값은 비교 · 참거짓 검사 없이 그대로 넘겨요
+end
+
+-- 생존기 (큰 생존기 · 외부 생존기) → 칸 테 금빛
+local function DefOn(unit)
+    for _, flt in ipairs({ "HELPFUL|BIG_DEFENSIVE", "HELPFUL|EXTERNAL_DEFENSIVE" }) do
+        local t = IDs(unit, flt)
+        if t and #t > 0 then return true end
+    end
+    return false
+end
+
+-- 옛 이름 맞추기 (아래 다른 곳에서 불러요)
+local function PaintSlots(f, set, anyOn)
+    local list = {}
+    if anyOn then list[1] = { mine = true, typ = "Magic" } end
+    for _, t in ipairs(TORDER) do if set and set[t] then list[#list + 1] = { mine = true, typ = t } end end
+    PaintDsp(f, list)
+end
+local function ShowDispel(f) if f.dspFillF then f.dspFillAg:Stop(); f.dspFillF:Hide() end; f.dspCol = nil end
+local function DispelOf(unit)
+    local list = Gather(unit)
+    local found, typ = false, nil
+    for _, e in ipairs(list) do if e.mine then found = true; typ = typ or e.typ end end
+    return found, typ, false, nil, nil, #list
 end
 
 local function UpdateDispel(f)
     if ns.party and ns.party.preview then return end
-    if not UnitExists(f.unit) or f.gone or (ns.db and ns.db.partyDispelFx == false) then ShowDispel(f, nil); PaintSlots(f, nil); PaintRim(f) return end
-    local found, typ, hasSecret, secret, set = DispelOf(f.unit, f.debuffs)
-    if InCombatLockdown() and f.debuffs then
-        -- 전투 중: 게임 디버프 칸이 대신 보여요 (르엘 해제 칸 그림은 겹치지 않게 숨김 · 클릭 단추는 그대로)
-        f.debuffs:SetAlpha(1)
-        if f.slots then for _, v in ipairs(f.slots) do v:Hide() end end
-        ShowDispel(f, (found and (DISPEL[typ] or DISPEL_ANY)) or nil)
-        PaintRim(f)
-        return
-    end
-    if hasSecret then
-        ShowDispel(f, DISPEL_ANY)
-        if not (f.dspFillF.SetAlphaFromBoolean and pcall(f.dspFillF.SetAlphaFromBoolean, f.dspFillF, secret, 1, 0)) then ShowDispel(f, nil) end
-        PaintSlots(f, nil, true, secret, true)
+    local u = f.unit
+    if f.debuffs then f.debuffs:SetAlpha(0) end
+    if not UnitExists(u) or f.gone or (ns.db and ns.db.partyDispelFx == false) then
+        PaintDsp(f, {}, u); f.defOn = false
     else
-        f.dspFillF:SetAlpha(1)
-        ShowDispel(f, found and (DISPEL[typ] or DISPEL_ANY) or nil)
-        if found and not set then PaintSlots(f, nil, true) else PaintSlots(f, set) end
+        local list = Gather(u)
+        PaintDsp(f, list, u)
+        f.defOn = DefOn(u)
+        -- 전투 밖: 해제 1번 키 = 지금 걸린 종류에 맞는 주문으로 바꿔 둬요 (전투 중엔 못 바꿔서 그대로)
+        local b = f.dbtn and f.dbtn[1]
+        if b and #mySlots >= 2 and not InCombatLockdown() and ns.db.partyDKey1 then
+            local want = mySlots[1].name
+            for _, e in ipairs(list) do
+                if e.mine and e.typ then
+                    for _, d in ipairs(mySlots) do if d.types[e.typ] then want = d.name; break end end
+                    break
+                end
+            end
+            if b:GetAttribute("spell") ~= want and b:GetAttribute("type") == "spell" then b:SetAttribute("spell", want) end
+        end
+    end
+    if f.defGlow then f.defGlow:SetShown(f.defOn and true or false) end
+    if f.hotPh then
+        local show = HEALERS[select(2, UnitClass("player")) or ""] and not f.gone and UnitExists(u) and ns.db.partyAuras ~= false
+        for _, ph in ipairs(f.hotPh) do ph:SetShown(show and true or false) end
     end
     PaintRim(f)
+end
+
+
+----------------------------------------------------------------------
+-- 단축키 (2026-12): 파티 칸에 마우스를 올렸을 때만 그 키가 해제 / 힐로 바뀌어요 · 칸 밖에선 원래 기능
+--   해제 키 1 · 2 = 내 해제 주문 칸 순서 (직업마다 자동) · 기본값 없음 (처음 한 번 물어봐요)
+--   힐 = 주문 + 키 (마우스 단추면 칸 클릭 · 키보드 / 휠이면 칸 위에서 누르기) · 전문화마다 따로
+--   전투 중엔 바꿀 수 없어요 (끝나면 적용)
+----------------------------------------------------------------------
+do
+    local MOUSE = { LeftButton = "BUTTON1", RightButton = "BUTTON2", MiddleButton = "BUTTON3", Button4 = "BUTTON4", Button5 = "BUTTON5" }
+    local MODK = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true, LMETA = true, RMETA = true }
+    local KNAME = { BUTTON1 = "왼쪽 클릭", BUTTON2 = "오른쪽 클릭", BUTTON3 = "휠 클릭", BUTTON4 = "마우스 옆 4", BUTTON5 = "마우스 옆 5",
+                    MOUSEWHEELUP = "휠 위", MOUSEWHEELDOWN = "휠 아래" }
+    local NHEAL = 6
+    local ActKeys, HelpSlot
+    local wrapped = {}
+    local pending = false
+
+    local function Spec()
+        if GetSpecialization then local ok, s = pcall(GetSpecialization); if ok and type(s) == "number" then return s end end
+        if GetActiveTalentGroup then local ok, s = pcall(GetActiveTalentGroup); if ok and type(s) == "number" then return s end end
+        return 1
+    end
+    local function Heals()
+        ns.db.partyHeals = ns.db.partyHeals or {}
+        local k = tostring(Spec())
+        ns.db.partyHeals[k] = ns.db.partyHeals[k] or {}
+        return ns.db.partyHeals[k]
+    end
+    local function KeyText(k)
+        if not k then return "없음" end
+        local mods, base = k:match("^(.-)([^%-]+)$")
+        local out = (mods or ""):gsub("ALT%-", "Alt+"):gsub("CTRL%-", "Ctrl+"):gsub("SHIFT%-", "Shift+")
+        return out .. (KNAME[base] or (GetBindingText and GetBindingText(base)) or base)
+    end
+    ns.PartyKeyText = KeyText
+    function ns.PartyDKey(i)
+        local k = ns.db and ns.db["partyDKey" .. i]
+        if i == 2 and k and k == ns.db.partyDKey1 then k = nil end   -- 1번과 같은 키면 무시 (Shift 기본으로)
+        if i == 2 and not k and ns.db and ns.db.partyDKey1 and not ns.db.partyDKey1:find("SHIFT%-") then
+            k = ns.db.partyDKey1:gsub("^(.-)([^%-]+)$", function(m, b) return (m:find("ALT%-") and "ALT-" or "") .. (m:find("CTRL%-") and "CTRL-" or "") .. "SHIFT-" .. b end)
+        end
+        return k
+    end
+    local function Mods()
+        return (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "")
+    end
+    -- 마우스 단추 키 → (앞붙이, 번호) · 키보드면 nil
+    local function ClickOf(k)
+        local mods, n = k:match("^(.-)BUTTON(%d)$")
+        if not n then return nil end
+        return (mods or ""):lower():gsub("%-$", "-"), n
+    end
+
+    -- 단축바 키 목록: 기본 바는 쪽(형태 · 은신 · 바 넘김)을 칸에 올릴 때 계산 · 나머지 바는 칸 번호 고정
+    local PAGE = "[overridebar][vehicleui][possessbar]12;[bonusbar:5]11;[bonusbar:4]10;[bonusbar:3]9;[bonusbar:2]8;[bonusbar:1]7;"
+        .. "[actionbar:2]2;[actionbar:3]3;[actionbar:4]4;[actionbar:5]5;[actionbar:6]6;1"
+    local BARS = { { "ACTIONBUTTON", nil }, { "MULTIACTIONBAR1BUTTON", 60 }, { "MULTIACTIONBAR2BUTTON", 48 },
+                   { "MULTIACTIONBAR3BUTTON", 24 }, { "MULTIACTIONBAR4BUTTON", 36 }, { "MULTIACTIONBAR5BUTTON", 144 },
+                   { "MULTIACTIONBAR6BUTTON", 156 }, { "MULTIACTIONBAR7BUTTON", 168 } }
+    function ActKeys()
+        local out = {}
+        if not GetBindingKey then return out end
+        for _, bar in ipairs(BARS) do
+            for i = 1, 12 do
+                local keys = { GetBindingKey(bar[1] .. i) }
+                for _, k in ipairs(keys) do
+                    out[#out + 1] = { key = k, main = (not bar[2]) and i or nil, slot = bar[2] and (bar[2] + i) or nil }
+                end
+            end
+        end
+        return out
+    end
+    function HelpSlot(slot)
+        if not GetActionInfo then return false end
+        local ok, t, id = pcall(GetActionInfo, slot)
+        if not ok or t ~= "spell" or not id then return false end
+        if C_Spell and C_Spell.IsSpellHelpful then local ok2, h = pcall(C_Spell.IsSpellHelpful, id); if ok2 and h ~= nil then return h and true or false end end
+        if IsHelpfulSpell then
+            local nm = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+            local ok3, h = pcall(IsHelpfulSpell, nm or id); if ok3 then return h and true or false end
+        end
+        return false
+    end
+
+    -- 칸에 마우스 올림/내림: 키 걸기/풀기 (보안 처리기 안에서 · 전투 중에도 돼요)
+    function ns.PartyWrapBinds(box, members)
+        if not SecureHandlerWrapScript then return end
+        for _, f in ipairs(members) do
+            if not wrapped[f] and not f.preview then
+                wrapped[f] = true
+                SecureHandlerWrapScript(f, "OnEnter", box, [[
+                    local n = self:GetAttribute("leel-nk") or 0
+                    for i = 1, n do
+                        local k, b = self:GetAttribute("leel-k" .. i), self:GetAttribute("leel-b" .. i)
+                        if k and b then self:SetBindingClick(true, k, b, "LeftButton") end
+                    end
+                    -- 단축바 도움 주문도 이 파티원에게 (해로운 주문 · 매크로 · 아이템은 원래대로)
+                    local an = self:GetAttribute("leel-an") or 0
+                    if an > 0 then
+                        local page = tonumber(SecureCmdOptionParse(self:GetAttribute("leel-page") or "1")) or 1
+                        for j = 1, an do
+                            local k, b = self:GetAttribute("leel-ak" .. j), self:GetAttribute("leel-ab" .. j)
+                            local m, slot = self:GetAttribute("leel-am" .. j), self:GetAttribute("leel-as" .. j)
+                            if m and m > 0 then slot = (page <= 11) and ((page - 1) * 12 + m) or nil end
+                            local hb = self:GetFrameRef("leel-af" .. j)
+                            if k and b and slot and hb and self:GetAttribute("leel-h" .. slot) then
+                                hb:SetAttribute("action", slot)
+                                self:SetBindingClick(true, k, b, "LeftButton")
+                            end
+                        end
+                    end
+                ]])
+                SecureHandlerWrapScript(f, "OnLeave", box, [[ self:ClearBindings() ]])
+                SecureHandlerWrapScript(f, "OnHide", box, [[ self:ClearBindings() ]])
+            end
+        end
+    end
+
+    -- 키 · 주문을 칸에 걸어요 (전투 밖에서만)
+    function ns.PartyApplyBinds()
+        local members = ns.partyMembers
+        if not members or not ns.db then return end
+        if InCombatLockdown() then pending = true return end
+        pending = false
+        local heals = Heals()
+        for _, f in ipairs(members) do
+            if not f.preview and f.SetAttribute then
+                -- 전에 건 클릭 주문 지우기
+                for _, a in ipairs(f.leelClick or {}) do f:SetAttribute(a, nil) end
+                f.leelClick = {}
+                local function SetA(a, v) f:SetAttribute(a, v); f.leelClick[#f.leelClick + 1] = a end
+                local list = {}
+                local function Add(key, spell, btn, macro)
+                    if not (key and (spell or macro)) then return end
+                    local pre, n = ClickOf(key)
+                    if n then
+                        if macro then SetA(pre .. "type" .. n, "macro"); SetA(pre .. "macrotext" .. n, macro)
+                        else SetA(pre .. "type" .. n, "spell"); SetA(pre .. "spell" .. n, spell) end
+                        if pre == "" and n == "1" then SetA("ctrl-type1", "target") end   -- 왼쪽 클릭을 힐로 → 대상 잡기는 Ctrl+왼쪽
+                        if pre == "" and n == "2" then SetA("ctrl-type2", "togglemenu") end
+                    elseif btn then
+                        if macro then btn:SetAttribute("type", "macro"); btn:SetAttribute("macrotext", macro); btn:SetAttribute("spell", nil)
+                        else btn:SetAttribute("type", "spell"); btn:SetAttribute("spell", spell); btn:SetAttribute("macrotext", nil) end
+                        list[#list + 1] = { key, btn:GetName() }
+                    end
+                end
+                -- 해제 키: 주문마다 1개 (포에버는 풀 게 없어도 주문이 나가서 한 키로 고를 수 없어요)
+                --   2번 키를 안 정했으면 1번 키 + Shift
+                for i = 1, 2 do
+                    local d, b = mySlots[i], f.dbtn and f.dbtn[i]
+                    local key = ns.PartyDKey(i)
+                    if d then Add(key, d.name, b) end
+                end
+                f.hbtn = f.hbtn or {}
+                local idx = f.unit == "player" and 5 or tonumber(f.unit:match("%d+")) or 9
+                for k = 1, NHEAL do
+                    local h = heals[k]
+                    if h and h.spell and h.key then
+                        local b = f.hbtn[k]
+                        if not b then
+                            b = CreateFrame("Button", "LeelUI_PHeal" .. idx .. "_" .. k, f, "SecureActionButtonTemplate")
+                            b:SetSize(1, 1); b:SetPoint("TOPLEFT"); b:SetAlpha(0); b:EnableMouse(false)
+                            b:SetAttribute("unit", f.unit); b:SetAttribute("type", "spell")
+                            b:RegisterForClicks((GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")) and "AnyDown" or "AnyUp")
+                            f.hbtn[k] = b
+                        end
+                        Add(h.key, h.spell, b)
+                    end
+                end
+                f:SetAttribute("leel-nk", #list)
+                for i, e in ipairs(list) do f:SetAttribute("leel-k" .. i, e[1]); f:SetAttribute("leel-b" .. i, e[2]) end
+                -- 단축바 키 → 이 파티원에게 (도움 주문만)
+                for slot in pairs(f.leelHelp or {}) do f:SetAttribute("leel-h" .. slot, nil) end
+                f.leelHelp = {}
+                local used = {}
+                for _, e in ipairs(list) do used[e[1]] = true end
+                for _, a in ipairs(f.leelClick) do used[a] = true end
+                local acts = (ns.db.partyMouseAct ~= false) and ActKeys() or {}
+                f.abtn = f.abtn or {}
+                local an = 0
+                for _, a in ipairs(acts) do
+                    local pre, cn = ClickOf(a.key)
+                    if not used[a.key] and not (cn and used[pre .. "type" .. cn]) then
+                        an = an + 1
+                        local b = f.abtn[an]
+                        if not b then
+                            b = CreateFrame("Button", "LeelUI_PAct" .. idx .. "_" .. an, f, "SecureActionButtonTemplate")
+                            b:SetSize(1, 1); b:SetPoint("TOPLEFT"); b:SetAlpha(0); b:EnableMouse(false)
+                            b:SetAttribute("type", "action")
+                            b:RegisterForClicks((GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")) and "AnyDown" or "AnyUp")
+                            f.abtn[an] = b
+                        end
+                        b:SetAttribute("unit", f.unit); b:SetAttribute("checkselfcast", nil); b:SetAttribute("checkfocuscast", nil)
+                        f:SetFrameRef("leel-af" .. an, b)
+                        f:SetAttribute("leel-ak" .. an, a.key); f:SetAttribute("leel-ab" .. an, b:GetName())
+                        f:SetAttribute("leel-am" .. an, a.main or 0); f:SetAttribute("leel-as" .. an, a.slot)
+                    end
+                end
+                f:SetAttribute("leel-an", an)
+                f:SetAttribute("leel-page", PAGE)
+                if an > 0 then
+                    for slot = 1, 180 do
+                        if HelpSlot(slot) then f:SetAttribute("leel-h" .. slot, true); f.leelHelp[slot] = true end
+                    end
+                end
+            end
+        end
+    end
+    ns.PartyArmSlots = function() ns.PartyApplyBinds() end
+    do
+        local ev = CreateFrame("Frame")
+        ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+        ev:SetScript("OnEvent", function() if pending then ns.PartyApplyBinds() end end)
+    end
+
+    ------------------------------------------------------------------
+    -- 설정 창
+    ------------------------------------------------------------------
+    local win
+    local function Plate(p, r, fill, edge) if ns.RoundPlate then return ns.RoundPlate(p, r, fill, edge) end end
+    local function Conflict(k)
+        if not k or ClickOf(k) or not GetBindingAction then return nil end
+        local ok, a = pcall(GetBindingAction, k)
+        if ok and type(a) == "string" and a ~= "" then
+            return _G["BINDING_NAME_" .. a] or a
+        end
+    end
+    local function MakeCap(parent, w, get, set)
+        local b = CreateFrame("Button", nil, parent)
+        b:SetSize(w, 26)
+        -- 키보드 자판 모양: 아래 그림자 3px · 위 밝은 줄
+        b.sf = CreateFrame("Frame", nil, b); b.sf:SetPoint("TOPLEFT", 0, -3); b.sf:SetPoint("BOTTOMRIGHT", 0, -3)
+        b.sf:SetFrameLevel(math.max(0, b:GetFrameLevel() - 1))
+        b.sh = ns.RoundRect and ns.RoundRect(b.sf, 7, { 0.47, 0.4, 0.35, 1 }, "BACKGROUND", 0, 0)
+        b.fill, b.edge = Plate(b, 7, { 0.9, 0.85, 0.79, 1 }, { 1, 1, 1, 1 })
+        b.hi = b:CreateTexture(nil, "BACKGROUND", nil, 2); b.hi:SetTexture(ns.WHITE)
+        b.hi:SetPoint("TOPLEFT", 6, -1); b.hi:SetPoint("TOPRIGHT", -6, -1); b.hi:SetHeight(9)
+        b.hi:SetVertexColor(1, 1, 1, 0.45)
+        if b.hi.SetGradient and CreateColor then pcall(b.hi.SetGradient, b.hi, "VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.55)) end
+        b.t = ns.Font(b, 12.5, { 0.16, 0.1, 0.09 }); b.t:SetPoint("CENTER", 0, 1)
+        local function Paint()
+            if b.cap then
+                b.t:SetText(ns.L("키를 누르세요…")); b.t:SetTextColor(0.95, 0.7, 0.76)
+                if b.fill then b.fill:SetColor({ 0.17, 0.1, 0.12, 1 }); b.edge:SetColor({ 0.95, 0.7, 0.76, 1 }) end
+                b.sf:Hide(); b.hi:Hide()
+            else
+                local k = get()
+                b.t:SetText(k and KeyText(k) or (w < 150 and ns.L("눌러서 정하기") or ns.L("없음 · 눌러서 정하기"))); b.t:SetTextColor(k and 0.16 or 0.5, k and 0.1 or 0.42, k and 0.09 or 0.4)
+                if b.fill then b.fill:SetColor(k and { 0.9, 0.85, 0.79, 1 } or { 1, 1, 1, 0.06 }); b.edge:SetColor(k and { 1, 1, 1, 1 } or { 1, 1, 1, 0.18 }) end
+                if b.sh then b.sf:SetShown(k ~= nil) end; b.hi:SetShown(k ~= nil)
+            end
+        end
+        b.Paint = Paint
+        local function Stop() b.cap = false; b:EnableKeyboard(false); b:EnableMouseWheel(false); Paint() end
+        function b:Start()
+            if InCombatLockdown() then ns.Print("전투가 끝나고 바꿔 주세요.") return end
+            if win and win.capBtn and win.capBtn ~= b then win.capBtn:Stop() end
+            if win then win.capBtn = b end
+            b.cap = true; b:EnableKeyboard(true); b:EnableMouseWheel(true); Paint()
+        end
+        b.Stop = Stop
+        b:SetScript("OnMouseDown", function(_, btn)
+            if b.cap then
+                local m = MOUSE[btn]
+                if btn == "LeftButton" and not (IsShiftKeyDown() or IsControlKeyDown() or IsAltKeyDown()) and b.justStarted then return end
+                if m then set(Mods() .. m); Stop() end
+                return
+            end
+            if btn == "LeftButton" then b.justStarted = true; b:Start(); C_Timer.After(0.25, function() b.justStarted = false end)
+            elseif btn == "RightButton" then set(nil); Paint() end
+        end)
+        b:SetScript("OnKeyDown", function(_, key)
+            if not b.cap then return end
+            if key == "ESCAPE" then Stop() return end
+            if MODK[key] then return end
+            set(Mods() .. key); Stop()
+        end)
+        b:SetScript("OnMouseWheel", function(_, d)
+            if not b.cap then return end
+            set(Mods() .. (d > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN")); Stop()
+        end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            ns.TAdd(GameTooltip, "누르고 → 원하는 키 (Shift · Ctrl · Alt 조합 · 휠 · 마우스 단추)", 1, 0.84, 0.88)
+            ns.TAdd(GameTooltip, "오른쪽 클릭 = 지우기 · Esc = 그만", 0.75, 0.68, 0.66)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:EnableKeyboard(false)
+        Paint()
+        return b
+    end
+    -- 주문 칸: 주문책에서 끌어 놓기 · 이름 써넣기
+    local function SpellFromCursor()
+        local kind, a, b, c = GetCursorInfo()
+        if kind ~= "spell" then return end
+        local id = c or b or a
+        if type(c) == "number" then id = c end
+        local n
+        if C_Spell and C_Spell.GetSpellName then local ok, r = pcall(C_Spell.GetSpellName, id); if ok then n = r end end
+        if not n and GetSpellBookItemName then local ok, r = pcall(GetSpellBookItemName, a, b); if ok then n = r end end
+        if not n and GetSpellInfo then local ok, r = pcall(GetSpellInfo, id); if ok then n = r end end
+        return n
+    end
+    local function MakeSpell(parent, w, get, set)
+        local e = CreateFrame("EditBox", nil, parent)
+        e:SetSize(w, 26); e:SetAutoFocus(false)
+        Plate(e, 7, { 1, 1, 1, 0.07 }, { 1, 1, 1, 0.16 })
+        e:SetFont(ns.FONT, 12.5, ""); e:SetTextColor(1, 0.95, 0.94); e:SetTextInsets(28, 8, 0, 0)
+        e.ic = e:CreateTexture(nil, "ARTWORK"); e.ic:SetSize(18, 18); e.ic:SetPoint("LEFT", 5, 0); e.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        e.ph = ns.Font(e, 11.5, { 0.5, 0.42, 0.42 }); e.ph:SetPoint("LEFT", 28, 0); e.ph:SetText(ns.L("주문 끌어 놓기 · 이름"))
+        local function Paint()
+            local n = get()
+            e:SetText(n or ""); e.ph:SetShown(not n)
+            local ic
+            if n and C_Spell and C_Spell.GetSpellTexture then local ok, r = pcall(C_Spell.GetSpellTexture, n); if ok then ic = r end end
+            if not ic and n and GetSpellTexture then local ok, r = pcall(GetSpellTexture, n); if ok then ic = r end end
+            e.ic:SetTexture(ic); e.ic:SetShown(ic ~= nil)
+        end
+        e.Paint = Paint
+        local function Take()
+            local n = SpellFromCursor()
+            if n then set(n); ClearCursor(); Paint(); return true end
+        end
+        e:SetScript("OnReceiveDrag", Take)
+        e:SetScript("OnMouseDown", function() Take() end)
+        e:SetScript("OnEditFocusGained", function() e.ph:Hide() end)
+        e:SetScript("OnEnterPressed", function() local t = e:GetText(); set(t ~= "" and t or nil); e:ClearFocus(); Paint() end)
+        e:SetScript("OnEscapePressed", function() e:ClearFocus(); Paint() end)
+        e:SetScript("OnEditFocusLost", function() local t = e:GetText(); set(t ~= "" and t or nil); Paint() end)
+        Paint()
+        return e
+    end
+
+    -- 창 겉모양 (6안 직업 색 빛): 어두운 바탕 · 왼쪽 위 직업 색 빛 · 제목 직업 색
+    local function Shell(name, W, H, titleText)
+        local f = CreateFrame("Frame", name, UIParent)
+        f:SetSize(W, H); f:SetPoint("CENTER", 0, 40)
+        f:SetFrameStrata("DIALOG"); f:SetToplevel(true)
+        f:EnableMouse(true); f:SetMovable(true); f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        f:SetClampedToScreen(true)
+        f.fill, f.edge = Plate(f, 14, { 0.08, 0.06, 0.055, 1 }, { 0.4, 0.3, 0.26, 1 })
+        local g = f:CreateTexture(nil, "BACKGROUND", nil, 3); g:SetTexture(ns.MEDIA .. "win_glow")
+        g:SetPoint("TOPLEFT", 1, -1); g:SetSize(400, 300)
+        f.cglow = g
+        tinsert(UISpecialFrames, name)
+        f.title = ns.Font(f, 16, C.accHi or C.acc); f.title:SetPoint("TOPLEFT", 18, -16); f.title:SetText(ns.L(titleText))
+        f.tints = { f.title }
+        function f:Tint()
+            local _, file = UnitClass("player")
+            local c = Pastel(file)
+            self.cglow:SetVertexColor(c[1], c[2], c[3], 0.36)
+            if self.fill and self.fill.SetColor then self.fill:SetColor({ 0.07 + c[1] * 0.03, 0.055 + c[2] * 0.025, 0.05 + c[3] * 0.025, 1 }) end
+            if self.edge and self.edge.SetColor then self.edge:SetColor({ c[1] * 0.5, c[2] * 0.5, c[3] * 0.5, 1 }) end
+            for _, t in ipairs(self.tints) do t:SetTextColor(c[1], c[2], c[3]) end
+            return c, file
+        end
+        return f
+    end
+
+    -- 키 · 클릭 → 정해 둔 것 찾기 (이름, 색, 주문 칸?, 종류, 번호)
+    local TCOL = { Magic = { 0.3, 0.6, 1 }, Curse = { 0.7, 0.35, 1 }, Disease = { 0.85, 0.6, 0.2 }, Poison = { 0.25, 0.85, 0.3 } }
+    local function FindBind(key)
+        for i = 1, 2 do
+            local d = mySlots[i]
+            if d and ns.PartyDKey(i) == key then
+                local col
+                for _, t in ipairs(TORDER) do if d.types[t] then col = TCOL[t]; break end end
+                return d.name, col, false, "d", i
+            end
+        end
+        for k = 1, NHEAL do
+            local h = Heals()[k]
+            if h and h.key == key and h.spell then return h.spell, { 0.45, 1, 0.55 }, true, "h", k end
+        end
+    end
+
+    -- 시험 칸: 내 파티 칸 그대로 · 올리고 키 · 클릭 → 번쩍 · 이름 (진짜 주문은 안 나가요)
+    --   rowOf(종류, 번호) → 같이 밝힐 줄 · tip = 올리면 분홍이 되는 안내 글자
+    local function MakeTester(parent, maxW, rowOf)
+        local pv = CreateFrame("Frame", nil, parent); pv:SetSize(maxW, 80)
+        pv.m = CreateMember(pv, 5, "player", true); pv.m:SetPoint("TOPLEFT", 0, 0)
+        local ov = CreateFrame("Frame", nil, pv); ov:SetAllPoints(pv.m); ov:SetFrameLevel(pv.m:GetFrameLevel() + 30)
+        pv.glow = ov:CreateTexture(nil, "OVERLAY", nil, 2); pv.glow:SetTexture(ns.MEDIA .. "tile_glow"); pv.glow:SetBlendMode("ADD")
+        pv.glow:SetPoint("TOPLEFT", -10, 10); pv.glow:SetPoint("BOTTOMRIGHT", 10, -10); pv.glow:SetAlpha(0)
+        pv.pop = ns.Font(ov, 15, { 1, 1, 1 }); pv.pop:SetPoint("CENTER", 0, 4); pv.pop:SetAlpha(0)
+        pv.popK = ns.Font(ov, 11, { 1, 0.9, 0.7 }); pv.popK:SetPoint("TOP", pv.pop, "BOTTOM", 0, -2); pv.popK:SetAlpha(0)
+        local fx = { t = 9 }
+        local function Hit(key)
+            local label, col, heal, kind, idx = FindBind(key)
+            if not label then return false end
+            if fx.row and fx.row.hl then fx.row.hl:SetAlpha(0) end
+            fx.t, fx.heal, fx.row = 0, heal, rowOf and rowOf(kind, idx)
+            col = col or { 1, 1, 1 }
+            pv.glow:SetVertexColor(col[1], col[2], col[3])
+            pv.pop:SetText(label); pv.pop:SetTextColor(col[1] * 0.4 + 0.6, col[2] * 0.4 + 0.6, col[3] * 0.4 + 0.6)
+            pv.popK:SetText(KeyText(key))
+            return true
+        end
+        pv:SetScript("OnUpdate", function(_, el)
+            if fx.t > 1.4 then return end
+            fx.t = fx.t + el
+            local p = math.min(fx.t / 1.4, 1)
+            local a = (p < 0.12) and (p / 0.12) or (1 - (p - 0.12) / 0.88)
+            pv.glow:SetAlpha(a * 0.45)
+            pv.pop:SetAlpha(math.min(1, a * 1.6)); pv.popK:SetAlpha(math.min(1, a * 1.6))
+            pv.pop:SetPoint("CENTER", 0, 4 + p * 10)
+            if fx.row and fx.row.hl then fx.row.hl:SetAlpha(a * 0.22) end
+            local hp = 0.62
+            if fx.heal then hp = 0.62 + 0.38 * math.min(1, fx.t / 0.35); if p >= 1 then hp = 0.62 end end
+            pv.m.hp:SetValue(hp); pv.m.val:SetFormattedText("%d", math.floor(hp * 100 + 0.5))
+        end)
+        local function Over(on)
+            if InCombatLockdown() then return end
+            pv:EnableKeyboard(on); pv:EnableMouseWheel(on)
+            if pv.SetPropagateKeyboardInput then pv:SetPropagateKeyboardInput(true) end
+            if pv.tip then pv.tip:SetTextColor(on and 1 or 0.66, on and 0.84 or 0.58, on and 0.88 or 0.57) end
+        end
+        pv:EnableMouse(true)
+        pv:SetScript("OnEnter", function() Over(true) end)
+        pv:SetScript("OnLeave", function() Over(false) end)
+        pv:SetScript("OnHide", function() Over(false) end)
+        pv:SetScript("OnKeyDown", function(self, key)
+            if MODK[key] or key == "ESCAPE" then if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(true) end return end
+            local ok = Hit(Mods() .. key)
+            if self.SetPropagateKeyboardInput and not InCombatLockdown() then self:SetPropagateKeyboardInput(not ok) end
+        end)
+        pv:SetScript("OnMouseDown", function(_, btn) local m = MOUSE[btn]; if m then Hit(Mods() .. m) end end)
+        pv:SetScript("OnMouseWheel", function(_, d) Hit(Mods() .. (d > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN")) end)
+        function pv:Paint()
+            local _, file = UnitClass("player")
+            local m = self.m
+            local W, H = CW(), CH()
+            local sc = math.min(1, maxW / W)
+            m:SetScale(sc); m:SetSize(W, H); m.heal:SetSize(W, H)
+            m.name:SetWidth(math.max(30, W - PAD * 2 - 33))
+            m.val:SetFont(ns.NUM, math.max(14, math.min(26, math.floor(H * 0.34))), "OUTLINE")
+            self:SetSize(W * sc, H * sc)
+            local role = "DAMAGER"
+            if GetSpecialization and GetSpecializationRole then
+                local ok, sp = pcall(GetSpecialization)
+                if ok and sp then local ok2, r = pcall(GetSpecializationRole, sp); if ok2 and r then role = r end end
+            end
+            local okR, ar = pcall(UnitGroupRolesAssigned, "player")
+            if okR and type(ar) == "string" and ar ~= "NONE" and not ns.IsSecret(ar) then role = ar end
+            if ns.PartyFake then pcall(ns.PartyFake, m, { UnitName("player") or "", file, 0.62, 0, 0.8, false, false, 0, nil, role }) end
+            m:Show()
+        end
+        return pv
+    end
+
+    -- C안: 왼쪽 = 칸 미리보기 · 오른쪽 = "누르면 → 주문" 목록 (빈 줄 없음 · + 추가)
+    local function Build()
+        local W, LX, RX = 570, 18, 212
+        local RW = W - RX - 18
+        local f = Shell("LeelUI_PartyBinds", W, 400, "파티 칸 단축키")
+        local title = f.title
+        f.prompt = ns.Font(f, 12.5, { 1, 0.84, 0.5 }); f.prompt:SetPoint("LEFT", title, "RIGHT", 14, 0)
+        local x = CreateFrame("Button", nil, f); x:SetSize(24, 24); x:SetPoint("TOPRIGHT", -10, -10)
+        local xt = ns.Font(x, 16, { 0.75, 0.66, 0.65 }); xt:SetPoint("CENTER"); xt:SetText("×")
+        x:SetScript("OnClick", function() f:Hide() end)
+
+        -- 왼쪽: 내 파티 칸 그대로 (진짜와 같은 모양 · 내 이름 · 직업 · 역할) · 시험 칸
+        local pv = MakeTester(f, 176, function(kind, idx) return kind == "d" and f.dsp[idx] or f.heal[idx] end)
+        pv:SetPoint("TOPLEFT", LX, -52)
+        f.pv = pv
+        local ph = ns.Font(f, 11.5, { 0.66, 0.58, 0.57 }); ph:SetPoint("TOPLEFT", pv, "BOTTOMLEFT", 0, -10); ph:SetWidth(176); ph:SetJustifyH("LEFT")
+        ph:SetText(ns.L("여기에 마우스를 올리고\n키 · 클릭을 눌러 보세요\n(시험이라 주문은 안 나가요)"))
+        pv.tip = ph
+        local note = ns.Font(f, 10.5, { 0.55, 0.49, 0.48 }); note:SetPoint("TOPLEFT", ph, "BOTTOMLEFT", 0, -12); note:SetWidth(176); note:SetJustifyH("LEFT")
+        note:SetText(ns.L("키 칸 누르고 → 원하는 키\n키 칸 오른쪽 클릭 = 지우기\n왼쪽 클릭에 주문을 넣으면\n대상 잡기 = Ctrl+왼쪽\n전투 중엔 못 바꿔요\n/르엘파티 키 로 다시 열기"))
+
+        local function Arrow(p)
+            local t = ns.Font(p, 14, { 0.75, 0.66, 0.65 }); t:SetText("→"); return t
+        end
+        local function Head(t) local h = ns.Font(f, 12.5, C.acc); h:SetText(ns.L(t)); return h end
+        f.hD = Head("해제"); f.hH = Head("주문 (힐 · 버프 · 무엇이든)")
+        tinsert(f.tints, f.hD); tinsert(f.tints, f.hH)
+
+        -- 해제 줄: 키 → 아이콘 · 주문 (종류)
+        f.dsp = {}
+        for i = 1, 2 do
+            local r = CreateFrame("Frame", nil, f); r:SetSize(RW, 30)
+            r.cap = MakeCap(r, 128, function() return ns.PartyDKey(i) end,
+                function(k) ns.db["partyDKey" .. i] = k; f:Refresh(); ns.PartyApplyBinds() end)
+            r.cap:SetPoint("LEFT", 0, 0)
+            r.ar = Arrow(r); r.ar:SetPoint("LEFT", r.cap, "RIGHT", 10, 0)
+            r.ic = r:CreateTexture(nil, "ARTWORK"); r.ic:SetSize(22, 22); r.ic:SetPoint("LEFT", r.cap, "RIGHT", 34, 0); r.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            r.t = ns.Font(r, 12.5, { 1, 0.95, 0.94 }); r.t:SetPoint("LEFT", r.ic, "RIGHT", 8, 0); r.t:SetWidth(RW - 170); r.t:SetJustifyH("LEFT")
+            r.none = ns.Font(r, 12, { 0.6, 0.53, 0.52 }); r.none:SetPoint("LEFT", 0, 0); r.none:SetText(ns.L("이 직업은 해제 주문이 없어요 (표시만)"))
+            r.hl = r:CreateTexture(nil, "BACKGROUND"); r.hl:SetTexture(ns.WHITE); r.hl:SetVertexColor(1, 0.8, 0.86); r.hl:SetPoint("TOPLEFT", -6, 2); r.hl:SetPoint("BOTTOMRIGHT", 6, -2); r.hl:SetAlpha(0)
+            f.dsp[i] = r
+        end
+        f.dhint = ns.Font(f, 10.5, { 0.6, 0.54, 0.53 }); f.dhint:SetWidth(RW); f.dhint:SetJustifyH("LEFT")
+
+        -- 힐 줄: 키 → 주문 (끌어 놓기 · 이름) · ×
+        f.open = {}
+        f.heal = {}
+        for k = 1, NHEAL do
+            local r = CreateFrame("Frame", nil, f); r:SetSize(RW, 30)
+            r.cap = MakeCap(r, 128, function() local h = Heals()[k]; return h and h.key end,
+                function(key) local H = Heals(); H[k] = H[k] or {}; H[k].key = key; f:Refresh(); ns.PartyApplyBinds() end)
+            r.cap:SetPoint("LEFT", 0, 0)
+            r.ar = Arrow(r); r.ar:SetPoint("LEFT", r.cap, "RIGHT", 10, 0)
+            r.sp = MakeSpell(r, 150, function() local h = Heals()[k]; return h and h.spell end,
+                function(n) local H = Heals(); H[k] = H[k] or {}; H[k].spell = n; ns.PartyApplyBinds() end)
+            r.sp:SetPoint("LEFT", r.cap, "RIGHT", 34, 0)
+            r.hl = r:CreateTexture(nil, "BACKGROUND"); r.hl:SetTexture(ns.WHITE); r.hl:SetVertexColor(1, 0.8, 0.86); r.hl:SetPoint("TOPLEFT", -6, 2); r.hl:SetPoint("BOTTOMRIGHT", 6, -2); r.hl:SetAlpha(0)
+            r.del = CreateFrame("Button", nil, r); r.del:SetSize(24, 24); r.del:SetPoint("LEFT", r.sp, "RIGHT", 6, 0)
+            local dt = ns.Font(r.del, 15, { 0.6, 0.5, 0.5 }); dt:SetPoint("CENTER"); dt:SetText("×")
+            r.del:SetScript("OnEnter", function() dt:SetTextColor(1, 0.6, 0.66) end)
+            r.del:SetScript("OnLeave", function() dt:SetTextColor(0.6, 0.5, 0.5) end)
+            r.del:SetScript("OnClick", function()
+                if InCombatLockdown() then ns.Print("전투가 끝나고 바꿔 주세요.") return end
+                Heals()[k] = nil; f.open[k] = nil; f:Refresh(); ns.PartyApplyBinds()
+            end)
+            f.heal[k] = r
+        end
+        -- + 추가
+        local add = CreateFrame("Button", nil, f); add:SetSize(RW, 30)
+        Plate(add, 8, { 0, 0, 0, 0.18 }, { 1, 1, 1, 0.22 })
+        add.t = ns.Font(add, 12, { 0.85, 0.76, 0.76 }); add.t:SetPoint("CENTER"); add.t:SetText(ns.L("+ 추가 (주문 끌어 놓기)"))
+        local function FreeK() for k = 1, NHEAL do local h = Heals()[k]; if not (h and (h.spell or h.key)) and not f.open[k] then return k end end end
+        local function AddRow(name)
+            local k = FreeK(); if not k then return end
+            f.open[k] = true
+            if name then local H = Heals(); H[k] = { spell = name } end
+            f:Refresh(); ns.PartyApplyBinds()
+            local r = f.heal[k]
+            if name then r.cap:Start() end
+        end
+        add:SetScript("OnClick", function() AddRow(SpellFromCursor()); ClearCursor() end)
+        add:SetScript("OnReceiveDrag", function() local n = SpellFromCursor(); if n then ClearCursor(); AddRow(n) end end)
+        add:SetScript("OnEnter", function() add.t:SetTextColor(1, 0.84, 0.88) end)
+        add:SetScript("OnLeave", function() add.t:SetTextColor(0.85, 0.76, 0.76) end)
+        f.add = add
+        f.warn = ns.Font(f, 11, { 1, 0.82, 0.48 }); f.warn:SetWidth(RW); f.warn:SetJustifyH("LEFT")
+
+        local function Place(o, y, h) o:ClearAllPoints(); o:SetPoint("TOPLEFT", f, "TOPLEFT", RX, y); return y - h end
+        function f:Refresh()
+            self:Tint(); pv:Paint()
+
+            local warns = {}
+            local function W(k)
+                local cf = Conflict(k)
+                if cf and #warns < 3 then warns[#warns + 1] = ns.L("%s = 원래 '%s' 키 (칸 위에서만 바뀜)"):format(KeyText(k), cf) end
+            end
+            local y = -52
+            self.hD:ClearAllPoints(); self.hD:SetPoint("TOPLEFT", f, "TOPLEFT", RX, y); y = y - 22
+            for i, r in ipairs(self.dsp) do
+                local d = mySlots[i]
+                local show = d ~= nil or i == 1
+                r:SetShown(show)
+                if show then
+                    y = Place(r, y, 34)
+                    r.cap:SetShown(d ~= nil); r.ar:SetShown(d ~= nil); r.ic:SetShown(d ~= nil); r.t:SetShown(d ~= nil); r.none:SetShown(d == nil)
+                    if d then
+                        r.ic:SetTexture(d.icon)
+                        local ts = {}
+                        for _, t in ipairs(TORDER) do if d.types[t] then ts[#ts + 1] = ns.L(TNAME[t]) end end
+                        r.t:SetText(("%s  |cff9a8a88%s|r"):format(d.name, table.concat(ts, " · ")))
+                        W(ns.PartyDKey(i))
+                    end
+                    r.cap.Paint()
+                end
+            end
+            if #mySlots >= 2 then
+                self.dhint:SetText(ns.L("전투 밖: 위 키 하나로 알아서 · 전투 중: 칸에 뜬 키"))
+                self.dhint:Show(); y = Place(self.dhint, y - 2, 20)
+            else self.dhint:Hide() end
+            y = y - 8
+            self.hH:ClearAllPoints(); self.hH:SetPoint("TOPLEFT", f, "TOPLEFT", RX, y); y = y - 22
+            local H = Heals()
+            for k, r in ipairs(self.heal) do
+                local h = H[k]
+                local show = (h and (h.spell or h.key)) or self.open[k]
+                r:SetShown(show and true or false)
+                if show then
+                    y = Place(r, y, 34)
+                    r.sp.Paint(); r.cap.Paint()
+                    if h then W(h.key) end
+                end
+            end
+            self.add:SetShown(FreeK() ~= nil)
+            if self.add:IsShown() then y = Place(self.add, y - 4, 38) end
+            self.warn:SetText(table.concat(warns, "\n"))
+            if #warns > 0 then y = Place(self.warn, y - 4, (self.warn:GetStringHeight() or 16 * #warns) + 4) end
+            local need = math.max(-y + 16, 330)
+            self:SetHeight(need)
+        end
+        f:SetScript("OnHide", function() if f.capBtn then f.capBtn:Stop() end; f.prompt:SetText(""); wipe(f.open) end)
+        f:Hide()
+        return f
+    end
+
+    function ns.OpenPartyBinds(prompt)
+        win = win or Build()
+        win:Refresh()
+        win.prompt:SetText(prompt and ns.L("처음 한 번 · 해제 키를 정해 주세요") or "")
+        win:Show()
+        if prompt and mySlots[1] and not InCombatLockdown() then win.dsp[1].cap:Start() end
+    end
+
+    ------------------------------------------------------------------
+    -- B안: 처음 설정 3단계 (해제 키 → 클릭 주문 → 시험해 보기)
+    ------------------------------------------------------------------
+    local wiz
+    local function Btn(p, w, text, primary)
+        local b = CreateFrame("Button", nil, p); b:SetSize(w, 32)
+        b.fill, b.edge = Plate(b, 9, primary and { 1, 0.69, 0.44, 1 } or { 1, 1, 1, 0.06 }, primary and { 1, 0.8, 0.6, 1 } or { 1, 1, 1, 0.16 })
+        b.t = ns.Font(b, 13, primary and { 0.16, 0.08, 0.03 } or { 0.66, 0.58, 0.57 }); b.t:SetPoint("CENTER"); b.t:SetText(ns.L(text))
+        b.primary = primary
+        b:SetScript("OnMouseDown", function() b.t:SetPoint("CENTER", 0, -1) end)
+        b:SetScript("OnMouseUp", function() b.t:SetPoint("CENTER", 0, 0) end)
+        return b
+    end
+    local function BuildWiz()
+        local W, H = 600, 440
+        local f = Shell("LeelUI_PartyWizard", W, H, "파티 칸 단축키 · 처음 설정")
+        f.step = 1
+        local function Done()
+            ns.db.partyBindAsked = true
+            f:Hide()
+        end
+        local skip = CreateFrame("Button", nil, f); skip:SetSize(80, 22); skip:SetPoint("TOPRIGHT", -14, -14)
+        local st = ns.Font(skip, 11.5, { 0.66, 0.58, 0.57 }); st:SetPoint("RIGHT"); st:SetText(ns.L("건너뛰기 ×"))
+        skip:SetScript("OnClick", function()
+            Done(); ns.Print("허브 › 파티 › 단축키 · 클릭 주문 설정 에서 언제든 정할 수 있어요.")
+        end)
+        skip:SetScript("OnEnter", function() st:SetTextColor(1, 0.84, 0.88) end)
+        skip:SetScript("OnLeave", function() st:SetTextColor(0.66, 0.58, 0.57) end)
+
+        -- 단계 표시: ①──②──③
+        f.dots = {}
+        local names = { "해제 키", "클릭 주문", "시험해 보기" }
+        local x0, gap = 22, (W - 44) / 3
+        for i = 1, 3 do
+            local d = CreateFrame("Frame", nil, f); d:SetSize(26, 26); d:SetPoint("TOPLEFT", x0 + (i - 1) * gap, -48)
+            d.c = d:CreateTexture(nil, "ARTWORK"); d.c:SetTexture(ns.MEDIA .. "circle"); d.c:SetAllPoints()
+            d.n = ns.Font(d, 12.5, { 1, 1, 1 }); d.n:SetPoint("CENTER", 0, 0); d.n:SetText(i)
+            d.l = ns.Font(f, 13, { 1, 1, 1 }); d.l:SetPoint("LEFT", d, "RIGHT", 7, 0); d.l:SetText(ns.L(names[i]))
+            if i < 3 then
+                d.line = f:CreateTexture(nil, "ARTWORK"); d.line:SetTexture(ns.WHITE); d.line:SetHeight(1)
+                d.line:SetPoint("LEFT", d.l, "RIGHT", 10, 0); d.line:SetPoint("RIGHT", f, "TOPLEFT", x0 + i * gap - 10, -61)
+                d.line:SetVertexColor(1, 1, 1, 0.14)
+            end
+            f.dots[i] = d
+        end
+        local function Q(p, y, big, small)
+            local h = ns.Font(p, 17, { 1, 0.97, 0.95 }); h:SetPoint("TOPLEFT", 0, y); h:SetText(ns.L(big))
+            local s2 = ns.Font(p, 11.5, { 0.66, 0.58, 0.57 }); s2:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6); s2:SetWidth(W - 48); s2:SetJustifyH("LEFT"); s2:SetText(ns.L(small))
+            return h, s2
+        end
+        local pages = {}
+        for i = 1, 3 do
+            local p = CreateFrame("Frame", nil, f); p:SetPoint("TOPLEFT", 24, -96); p:SetPoint("BOTTOMRIGHT", -24, 64)
+            pages[i] = p
+        end
+
+        -- 1. 해제 키
+        local p1 = pages[1]
+        p1.q = Q(p1, 0, "저주 · 독 해제는 어떤 키로 할까요?", "파티 칸에 마우스를 올렸을 때만 그 키가 바뀌어요 · 칸 밖에선 원래 기능 그대로")
+        p1.rows = {}
+        for i = 1, 2 do
+            local r = CreateFrame("Frame", nil, p1); r:SetSize(W - 48, 40); r:SetPoint("TOPLEFT", 0, -58 - (i - 1) * 48)
+            r.ic = r:CreateTexture(nil, "ARTWORK"); r.ic:SetSize(34, 34); r.ic:SetPoint("LEFT", 0, 0); r.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            r.t = ns.Font(r, 14, { 1, 0.97, 0.95 }); r.t:SetPoint("LEFT", 46, 6)
+            r.s = ns.Font(r, 11, { 0.62, 0.55, 0.54 }); r.s:SetPoint("LEFT", 46, -10)
+            r.cap = MakeCap(r, 170, function() return ns.PartyDKey(i) end,
+                function(k) ns.db["partyDKey" .. i] = k; f:Refresh(); ns.PartyApplyBinds() end)
+            r.cap:SetHeight(30); r.cap:SetPoint("LEFT", 220, 0)
+            r.h = ns.Font(r, 11, { 0.62, 0.55, 0.54 }); r.h:SetPoint("LEFT", r.cap, "RIGHT", 10, 0)
+            p1.rows[i] = r
+        end
+        p1.none = ns.Font(p1, 13, { 0.75, 0.68, 0.66 }); p1.none:SetPoint("TOPLEFT", 0, -64); p1.none:SetWidth(W - 48); p1.none:SetJustifyH("LEFT")
+        p1.none:SetText(ns.L("이 직업은 해제 주문이 없어요.\n다음으로 넘어가서 클릭 주문만 정해도 돼요."))
+        p1.tip = ns.Font(p1, 11.5, { 1, 0.81, 0.54 }); p1.tip:SetPoint("BOTTOMLEFT", 0, 4); p1.tip:SetWidth(W - 48); p1.tip:SetJustifyH("LEFT")
+        p1.tip:SetText(ns.L("팁 · 전투 밖에선 1번 키 하나로 알맞은 해제를 알아서 골라요 · 전투 중엔 칸에 뜬 키"))
+
+        -- 2. 클릭 주문 (카드 3장)
+        local p2 = pages[2]
+        Q(p2, 0, "칸을 누르면 무엇을 쓸까요?", "주문책에서 주문을 끌어다 놓고 → 누를 키 · 클릭을 정해요 · 힐 · 버프 · 무엇이든")
+        p2.cards = {}
+        local cw = (W - 48 - 20) / 3
+        for k = 1, 3 do
+            local c = CreateFrame("Frame", nil, p2); c:SetSize(cw, 112); c:SetPoint("TOPLEFT", (k - 1) * (cw + 10), -56)
+            Plate(c, 12, { 1, 1, 1, 0.04 }, { 1, 1, 1, 0.14 })
+            c.n = ns.Font(c, 11, { 0.62, 0.55, 0.54 }); c.n:SetPoint("TOP", 0, -10); c.n:SetText(ns.L("주문"))
+            c.sp = MakeSpell(c, cw - 20, function() local h = Heals()[k]; return h and h.spell end,
+                function(n) local H = Heals(); H[k] = H[k] or {}; H[k].spell = n; ns.PartyApplyBinds(); f:Refresh() end)
+            c.sp:SetPoint("TOP", 0, -26)
+            c.kn = ns.Font(c, 11, { 0.62, 0.55, 0.54 }); c.kn:SetPoint("TOP", 0, -60); c.kn:SetText(ns.L("누를 키 · 클릭"))
+            c.cap = MakeCap(c, cw - 20, function() local h = Heals()[k]; return h and h.key end,
+                function(key) local H = Heals(); H[k] = H[k] or {}; H[k].key = key; f:Refresh(); ns.PartyApplyBinds() end)
+            c.cap:SetPoint("TOP", 0, -76)
+            p2.cards[k] = c
+        end
+        p2.tip = ns.Font(p2, 11.5, { 1, 0.81, 0.54 }); p2.tip:SetPoint("BOTTOMLEFT", 0, 4); p2.tip:SetWidth(W - 48); p2.tip:SetJustifyH("LEFT")
+        p2.tip:SetText(ns.L("팁 · 왼쪽 클릭에 주문을 넣으면 대상 잡기는 Ctrl+왼쪽 · 더 넣고 싶으면 나중에 설정 창에서"))
+
+        -- 3. 시험해 보기
+        local p3 = pages[3]
+        Q(p3, 0, "칸에 올리고 눌러 보세요", "정한 키 · 클릭을 눌러 보면 무엇이 나가는지 보여요 · 시험이라 주문은 안 나가요")
+        local pv = MakeTester(p3, 230, nil); pv:SetPoint("TOPLEFT", 0, -60)
+        p3.pv = pv
+        p3.tipT = ns.Font(p3, 11.5, { 0.66, 0.58, 0.57 }); p3.tipT:SetPoint("TOPLEFT", pv, "BOTTOMLEFT", 0, -8); p3.tipT:SetText(ns.L("↑ 여기에 마우스를 올리고"))
+        pv.tip = p3.tipT
+        p3.list = ns.Font(p3, 13, { 1, 0.95, 0.94 }); p3.list:SetPoint("TOPLEFT", 270, -62); p3.list:SetWidth(W - 48 - 270); p3.list:SetJustifyH("LEFT"); p3.list:SetSpacing(9)
+        p3.end_ = ns.Font(p3, 11.5, { 0.66, 0.58, 0.57 }); p3.end_:SetPoint("BOTTOMLEFT", 0, 4); p3.end_:SetWidth(W - 48); p3.end_:SetJustifyH("LEFT")
+        p3.end_:SetText(ns.L("언제든 바꿀 수 있어요 · 허브 › 파티 › 단축키 · 클릭 주문 설정 · /르엘파티 키"))
+
+        -- 아래 버튼
+        local prev = Btn(f, 100, "← 이전", false); prev:SetPoint("BOTTOMLEFT", 24, 20)
+        local nxt = Btn(f, 190, "다음 →", true); nxt:SetPoint("BOTTOMRIGHT", -24, 20)
+        f.prev, f.nxt = prev, nxt
+        prev:SetScript("OnClick", function() if f.step > 1 then f.step = f.step - 1; f:Refresh() end end)
+        nxt:SetScript("OnClick", function()
+            if InCombatLockdown() then ns.Print("전투가 끝나고 해 주세요.") return end
+            if f.step < 3 then f.step = f.step + 1; f:Refresh()
+            else Done(); ns.Print("파티 칸 단축키 설정 끝! 허브 › 파티 › 단축키 · 클릭 주문 설정 에서 언제든 바꿀 수 있어요.") end
+        end)
+
+        function f:Refresh()
+            local c = self:Tint()
+            local step = self.step
+            for i, d in ipairs(self.dots) do
+                if i == step then d.c:SetVertexColor(c[1], c[2], c[3], 1); d.n:SetTextColor(0.16, 0.08, 0.03); d.l:SetTextColor(1, 1, 1)
+                elseif i < step then d.c:SetVertexColor(c[1] * 0.45, c[2] * 0.45, c[3] * 0.45, 1); d.n:SetTextColor(1, 0.95, 0.9); d.l:SetTextColor(0.6, 0.54, 0.52)
+                else d.c:SetVertexColor(1, 1, 1, 0.1); d.n:SetTextColor(0.66, 0.58, 0.57); d.l:SetTextColor(0.55, 0.49, 0.48) end
+                d.n:SetText(i < step and "v" or i)
+                pages[i]:SetShown(i == step)
+            end
+            prev:SetShown(step > 1)
+            nxt.t:SetText(ns.L(step == 1 and "다음 : 클릭 주문 →" or step == 2 and "다음 : 시험해 보기 →" or "끝내기"))
+            if nxt.fill and nxt.fill.SetColor then nxt.fill:SetColor({ c[1], c[2], c[3], 1 }); nxt.edge:SetColor({ math.min(1, c[1] + 0.1), math.min(1, c[2] + 0.1), math.min(1, c[3] + 0.1), 1 }) end
+            -- 1
+            local any = #mySlots > 0
+            p1.none:SetShown(not any); p1.tip:SetShown(#mySlots >= 2)
+            for i, r in ipairs(p1.rows) do
+                local d = mySlots[i]
+                r:SetShown(d ~= nil)
+                if d then
+                    r.ic:SetTexture(d.icon); r.t:SetText(d.name)
+                    local ts = {}
+                    for _, t in ipairs(TORDER) do if d.types[t] then ts[#ts + 1] = ns.L(TNAME[t]) end end
+                    r.s:SetText(table.concat(ts, " · "))
+                    r.h:SetText(i == 2 and not ns.db.partyDKey2 and ns.L("← 비워 두면 1번 키 + Shift") or "")
+                    r.cap.Paint()
+                end
+            end
+            -- 2
+            for _, cd in ipairs(p2.cards) do cd.sp.Paint(); cd.cap.Paint() end
+            -- 3
+            if step == 3 then
+                pv:Paint()
+                local lines = {}
+                for i = 1, 2 do local d = mySlots[i]; local k = ns.PartyDKey(i); if d and k then lines[#lines + 1] = ("|cffffe8c8%s|r  →  %s"):format(KeyText(k), d.name) end end
+                for k = 1, NHEAL do local h = Heals()[k]; if h and h.key and h.spell then lines[#lines + 1] = ("|cffffe8c8%s|r  →  %s"):format(KeyText(h.key), h.spell) end end
+                p3.list:SetText(#lines > 0 and table.concat(lines, "\n") or ns.L("아직 정한 키가 없어요 · ← 이전에서 정해 주세요"))
+            end
+            if step == 1 and any and not ns.db.partyDKey1 and not InCombatLockdown() and self:IsShown() and not (self.capBtn) then
+                p1.rows[1].cap:Start()
+            end
+        end
+        f:SetScript("OnHide", function() if win and win.capBtn then win.capBtn:Stop() end; if ns.db then ns.db.partyBindAsked = true end end)
+        f:Hide()
+        return f
+    end
+    function ns.OpenPartyWizard()
+        if InCombatLockdown() then ns.Print("전투가 끝나고 열어 주세요.") return end
+        wiz = wiz or BuildWiz()
+        wiz.step = 1
+        wiz:Show(); wiz:Refresh()
+    end
+
+    -- 처음 한 번: 파티에 들었고 · 아직 키를 안 정했으면 처음 설정 (전투 중엔 안 떠요)
+    local ask = CreateFrame("Frame")
+    ask:RegisterEvent("GROUP_ROSTER_UPDATE"); ask:RegisterEvent("PLAYER_ENTERING_WORLD"); ask:RegisterEvent("PLAYER_REGEN_ENABLED")
+    ask:SetScript("OnEvent", function()
+        C_Timer.After(3, function()
+            if not ns.db or ns.db.partyBindAsked or ns.db.partyDKey1 or not ns.db.party then return end
+            if next(Heals()) then return end
+            if InCombatLockdown() or not IsInGroup() then return end
+            if wiz and wiz:IsShown() then return end
+            ns.OpenPartyWizard()
+        end)
+    end)
 end
 
 
@@ -1005,7 +2083,7 @@ end
 local LAYOUTS = { "row", "col", "grid" }
 ns.PARTY_LAYOUT_NAMES = { row = "가로 줄", col = "세로 줄", grid = "2×2" }
 
-local function Five() return ns.db and ns.db.partyFive == true end
+local function Five() return true end   -- 2026-12: 파티는 늘 5인 (나 포함)
 
 -- 내 칸 보이기: 5인일 때 파티 중에만
 local function ApplyMeDriver()
@@ -1026,28 +2104,34 @@ local function Layout(pbox, pmembers, pme)
         local W, H, G = CW(), CH(), CG()
         local party, me = {}, pbox and pme or ns.partyMe
         for i = 1, 4 do party[i] = members[i] end
-        local list = {}
-        if Five() and me then
-            if ns.db.partyMePos == "bottom" then
-                for _, f in ipairs(party) do list[#list + 1] = f end; list[#list + 1] = me
-            else
-                list[1] = me; for _, f in ipairs(party) do list[#list + 1] = f end
+        -- 늘 5인 · 역할 순서: 탱커 → 딜 → 딜 → 딜 → 힐러 (없는 칸은 맨 뒤 · 같은 역할은 파티 번호 순)
+        local RANK = { TANK = 1, DAMAGER = 2, NONE = 3, HEALER = 4 }
+        local list, order = {}, {}
+        if me then list[1] = me; order[me] = 0 end
+        for i, f in ipairs(party) do list[#list + 1] = f; order[f] = i end
+        local function R(f)
+            if not (box.preview or f == me or UnitExists(f.unit)) then return 9 end
+            local r = f.roleKey
+            if f == me and (not r or r == "NONE") and GetSpecialization and GetSpecializationRole then
+                local ok, sp = pcall(GetSpecialization)
+                if ok and sp then local ok2, rr = pcall(GetSpecializationRole, sp); if ok2 then r = rr end end
             end
-        else
-            list = party
+            return RANK[r or "NONE"] or 3
         end
+        table.sort(list, function(a, b)
+            local ra, rb = R(a), R(b)
+            if ra ~= rb then return ra < rb end
+            return order[a] < order[b]
+        end)
         for _, f in ipairs(members) do f:SetSize(W, H); f.heal:SetSize(W, H) end
         for i, f in ipairs(list) do if f.mIdx then f.mIdx.t:SetText(i) end end
         local n = #list
         if mode == "grid" and n == 5 then
-            -- 2×2 + 넓은 칸 하나: 탱커가 있으면 탱커, 없으면 나
-            local wide = me
-            for _, f in ipairs(party) do
-                if f.roleKey == "TANK" and (box.preview or UnitExists(f.unit)) then wide = f break end
-            end
+            -- 2×2 + 넓은 칸 하나: 맨 앞 (탱커가 있으면 탱커)
+            local wide = list[1]
             local rest = {}
             for _, f in ipairs(list) do if f ~= wide then rest[#rest + 1] = f end end
-            local bottomWide = ns.db.partyMePos == "bottom" and wide == me
+            local bottomWide = false
             wide:SetSize(W * 2 + G, H); wide.heal:SetSize(W * 2 + G, H)
             wide:ClearAllPoints()
             wide:SetPoint("TOPLEFT", box, "TOPLEFT", 0, bottomWide and -2 * (H + G) or 0)
@@ -1092,7 +2176,11 @@ function ns:ApplyPartyCells()
         for _, f in ipairs(members) do
             f:SetSize(W, H)
             f.heal:SetSize(W, H)
-            if not f.modern then
+            if f.tileB then
+            f.name:SetWidth(math.max(30, W - PAD * 2 - 4 - (auras and (#(ns.PartyDispelSlots() or {}) * 30 + 40) or 0)))
+            local vs = math.max(14, math.min(26, math.floor(H * 0.34)))
+            f.val:SetFont(ns.NUM, vs, "OUTLINE")
+            elseif not f.modern then
             f.name:SetWidth(math.max(30, W - PAD * 2 - 33 - (auras and 56 or 0)))
             local vs = math.max(14, math.min(26, math.floor(H * 0.34)))
             f.val:SetFont(ns.NUM, vs, "OUTLINE")
@@ -1236,12 +2324,20 @@ local function Fake(f, d)
     -- 해제 디버프 시험: 칸마다 다른 종류
     local box = ns.party
     local typ = box and box.dispelTest and d[9]
-    ShowDispel(f, typ and DISPEL[typ] or nil)
-    PaintSlots(f, typ and { [typ] = true } or nil)
+    ShowDispel(f)
+    local can = {}
+    for _, sl in ipairs(mySlots) do for t in pairs(sl.types) do can[t] = true end end
+    if #mySlots == 0 then can = { Magic = true, Poison = true, Disease = true } end
+    PaintDsp(f, typ and { { typ = typ, mine = can[typ] or false } } or {})
+    if f.hotPh then for k, ph in ipairs(f.hotPh) do ph:SetShown(f.tileB and k > 1 and true or false) end end
+    f.defOn = (file == "WARRIOR")
+    if f.defGlow then f.defGlow:SetShown(f.defOn) end
     PaintRim(f)
     f.lead:SetShown(lead)
     f:SetAlpha(1)
 end
+
+ns.PartyFake = Fake
 
 -- 허브 미리 보기: 진짜 파티 칸과 똑같이 생긴 모형 (가짜 파티원 · 설정 그대로)
 function ns.BuildPartyPreview(parent)
@@ -1434,30 +2530,37 @@ function ns:CreateParty()
         for _, f in ipairs(members) do
             if event == "PLAYER_TARGET_CHANGED" then UpdateTarget(f) else UpdateAll(f) end
         end
-        if event ~= "PLAYER_TARGET_CHANGED" and Five() and (ns.db.partyLayout == "grid") then Layout() end
+        if event ~= "PLAYER_TARGET_CHANGED" then Layout() end   -- 역할 순서 다시
         if event == "PLAYER_ENTERING_WORLD" and ns.db.partyHideBlizzard ~= false then HideBlizzardParty() end
     end)
 
-    -- 해제 칸: 배운 해제 주문 읽기 · 전투 들어갈 때 클릭 단추 전부 켜기 (전투 중엔 못 바꿔서) · 끝나면 다시 맞추기
+    -- 해제 칸: 배운 해제 주문 읽기 · 단축키 다시 걸기 (전투 밖) · 쿨다운
     local sev = CreateFrame("Frame")
-    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_REGEN_ENABLED",
+                         "SPELL_UPDATE_COOLDOWN", "PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED" }) do
         pcall(sev.RegisterEvent, sev, e)
     end
+    pcall(sev.RegisterEvent, sev, "ACTIONBAR_SLOT_CHANGED"); pcall(sev.RegisterEvent, sev, "UPDATE_BINDINGS")
+    local actT
     sev:SetScript("OnEvent", function(_, event)
-        -- 전투 중엔 디버프 정보가 숨겨져서 르엘이 못 읽어요 → 게임이 직접 그리는 "내가 풀 수 있는 디버프" 칸을 그 자리에 보여 줘요
-        local fight = event == "PLAYER_REGEN_DISABLED"
-        if not box.preview then
-            for _, f in ipairs(members) do
-                if f.debuffs then f.debuffs:SetAlpha(fight and 1 or 0); f.debuffs:SetFrameLevel(f.top:GetFrameLevel() + 6) end
-                if fight and f.slots then for _, v in ipairs(f.slots) do v:Hide() end end
-            end
+        if event == "ACTIONBAR_SLOT_CHANGED" or event == "UPDATE_BINDINGS" then
+            -- 단축바가 바뀌면 잠깐 모았다가 한 번에 다시 걸기
+            if actT then return end
+            actT = true
+            C_Timer.After(0.5, function() actT = nil; ns.PartyApplyBinds() end)
+            return
         end
-        if fight then ns.PartyArmSlots(true) return end
+        if event == "SPELL_UPDATE_COOLDOWN" then
+            for _, f in ipairs(members) do if f:IsShown() then PaintCD(f) end end
+            return
+        end
         if event ~= "PLAYER_REGEN_ENABLED" then ReadSlots() end
-        ns.PartyArmSlots(false)
+        ns.PartyApplyBinds()
         if not box.preview then for _, f in ipairs(members) do if UnitExists(f.unit) then UpdateDispel(f) end end end
     end)
-    ReadSlots(); ns.PartyArmSlots(false)
+    ReadSlots()
+    ns.PartyWrapBinds(box, members)
+    ns.PartyApplyBinds()
 
     -- 사거리: 0.3초마다
     local t = 0
@@ -1490,6 +2593,72 @@ SlashCmdList.LEELPARTYDBG = function(msg)
         end
         return
     end
+    if msg == "해제시험" then
+        -- 30초 동안: 해제 칸 전부 켜기 + 내가 누른 키로 어떤 주문이 나갔는지 · 실패 이유를 채팅에 보여 줘요
+        if InCombatLockdown() then print(ns.L("|cfff2b3c2[르엘 파티]|r 전투가 끝나고 해 주세요.")) return end
+        local P = "|cfff2b3c2[르엘 해제 시험]|r "
+        if #mySlots == 0 then print(P .. ns.L("배운 해제 주문이 없어요")) return end
+        local names = {}
+        for _, d in ipairs(mySlots) do names[#names + 1] = d.name end
+        local key = ns.db.partyDKey1
+        for i, nmx in ipairs(names) do
+            local k = ns.PartyDKey(i)
+            print(P .. ("%s %d: %s · %s %s"):format(ns.L("해제"), i, nmx, ns.L("키"), k and ns.PartyKeyText(k) or ns.L("없음 (/르엘파티 키 에서 정해 주세요)")))
+        end
+        local n = 0
+        for _, f in ipairs(ns.partyMembers or {}) do
+            if f:IsVisible() and UnitExists(f.unit) then
+                local list = {}
+                for _, d in ipairs(mySlots) do for _, t in ipairs(TORDER) do if d.types[t] then list[#list + 1] = { mine = true, typ = t }; break end end end
+                PaintDsp(f, list)
+                n = n + 1
+                print(P .. ("%s: %s %d"):format(tostring(UnitName(f.unit)), ns.L("걸린 키"), f:GetAttribute("leel-nk") or 0))
+            end
+        end
+        print(P .. ns.L("파티 칸 %d개 해제 칸을 켰어요. 칸에 마우스를 올리고 해제 키를 눌러 보세요 (30초).") :format(n))
+        print(P .. ns.L("칸에 마우스를 올리고 키를 누르면 그 주문이 그 사람에게 나가면 정상이에요."))
+        local ev = ns.partyDspTest or CreateFrame("Frame")
+        ns.partyDspTest = ev
+        ev:UnregisterAllEvents()
+        for _, e in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_FAILED", "UI_ERROR_MESSAGE" }) do pcall(ev.RegisterEvent, ev, e) end
+        ev:SetScript("OnEvent", function(_, e, a, b, c, d)
+            if e == "UNIT_SPELLCAST_SENT" and a == "player" then
+                local nm = C_Spell and C_Spell.GetSpellName and select(2, pcall(C_Spell.GetSpellName, d))
+                print(P .. ns.L("시도: ") .. tostring(nm or d) .. " → " .. tostring(b and not ns.IsSecret(b) and b or ""))
+            elseif e == "UNIT_SPELLCAST_SUCCEEDED" and a == "player" then
+                local nm = C_Spell and C_Spell.GetSpellName and select(2, pcall(C_Spell.GetSpellName, c))
+                print(P .. "|cff7fe0a0" .. ns.L("성공: ") .. tostring(nm or c) .. "|r")
+            elseif e == "UNIT_SPELLCAST_FAILED" and a == "player" then
+                local nm = C_Spell and C_Spell.GetSpellName and select(2, pcall(C_Spell.GetSpellName, c))
+                print(P .. "|cffff8a8a" .. ns.L("실패: ") .. tostring(nm or c) .. "|r")
+            elseif e == "UI_ERROR_MESSAGE" then print(P .. ns.L("게임 메시지: ") .. tostring(b and not ns.IsSecret(b) and b or ""))
+            end
+        end)
+        C_Timer.After(30, function()
+            ev:UnregisterAllEvents()
+            for _, f in ipairs(ns.partyMembers or {}) do if UnitExists(f.unit) then UpdateDispel(f) end end
+            print(P .. ns.L("끝났어요."))
+        end)
+        return
+    end
+    if msg == "아이콘" then
+        for i, f in ipairs(ns.partyMembers or {}) do
+            if UnitExists(f.unit) and f.clsBg then
+                local w, h = f.clsBg:GetSize()
+                print(("|cfff2b3c2[르엘 파티]|r %d번 %s · 그림=%s · 보임=%s · 크기=%s×%s · 진하기=%s"):format(i, tostring(f.classFile), tostring(f.clsSrc),
+                    tostring(f.clsBg:IsShown()), tostring(w), tostring(h), tostring(ns.db.partyIconA or 60)))
+            end
+        end
+        return
+    end
+    if msg == "처음" or msg == "처음설정" then
+        if ns.OpenPartyWizard then ns.OpenPartyWizard() end
+        return
+    end
+    if msg == "키" or msg == "단축키" then
+        if ns.OpenPartyBinds then ns.OpenPartyBinds() end
+        return
+    end
     if msg == "클릭시험" then
         -- 해제 칸을 20초 동안 전부 켜요 (디버프 없어도) · 눌러서 해제 주문이 나가는지 확인용
         if InCombatLockdown() then print(ns.L("|cfff2b3c2[르엘 파티]|r 전투가 끝나고 해 주세요.")) return end
@@ -1513,8 +2682,9 @@ SlashCmdList.LEELPARTYDBG = function(msg)
         end end
         for i, f in ipairs(ns.partyMembers or {}) do
             if UnitExists(f.unit) then
-                local found, typ, hasSecret = DispelOf(f.unit, f.debuffs)
-                print(ns.L("|cfff2b3c2[르엘 파티]|r %d번: 해제할 디버프 %s · 종류 %s"):format(i, hasSecret and "(숨김 값)" or tostring(found), tostring(typ or "모름")))
+                local found, typ, _, _, _, n = DispelOf(f.unit)
+                print(ns.L("|cfff2b3c2[르엘 파티]|r %d번: 디버프 %d개 · 내가 풀 것 %s · 종류 %s · 오라번호API %s · 색곡선 %s"):format(i, n or 0, tostring(found), tostring(typ or "모름"),
+                    tostring(C_UnitAuras and C_UnitAuras.GetUnitAuraInstanceIDs ~= nil), tostring(C_UnitAuras and C_UnitAuras.GetAuraDispelTypeColor ~= nil)))
             end
         end
         return

@@ -1014,6 +1014,7 @@ local function CreateCoords()
         end
     end)
     coords.hdr = hp
+    wm.leelCoordsPill = hp   -- 던전 경로 지도가 뜨면 잠깐 숨겨요 (아래 범례와 겹쳐서)
     hp:SetShown(db.coords)
     -- 오른쪽 끝 블리자드 단추(퀘스트 목록 여닫기 등)는 줄 위로 올려서 줄 안에 얹힌 것처럼
     local function LiftCorner()

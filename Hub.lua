@@ -1267,23 +1267,15 @@ local MODULES = {
                   if InCombatLockdown() then Print("전투가 끝나면 파티 프레임 크기가 바뀌어요.") end
               end },
             { t = "header", label = "배치" },
-            { t = "seg", label = "파티 인원", hint = "5인 = 내 칸도 같이 (분홍 테) · 2×2면 탱커 칸이 위에 넓게",
-              options = { { "4인 · 나 빼고", "four" }, { "5인 · 나 포함", "five" } },
-              get = function() return ns.db.partyFive and "five" or "four" end,
-              set = function(v) ns.db.partyFive = (v == "five"); if ns.ApplyPartyFive then ns:ApplyPartyFive() end end },
-            { child = true, t = "seg", label = "내 칸 자리", hint = "5인일 때 · 가로면 맨 왼쪽 / 맨 오른쪽",
-              options = { { "맨 위", "top" }, { "맨 아래", "bottom" } },
-              get = function() return ns.db.partyMePos or "top" end,
-              set = function(v) ns.db.partyMePos = v; if ns.ApplyPartyFive then ns:ApplyPartyFive() end end },
-            { t = "seg", label = "정렬",
+            { t = "seg", label = "정렬", hint = "늘 5인 (나 포함) · 탱커 → 딜 → 딜 → 딜 → 힐러 순서",
               options = { { "가로", "row" }, { "세로", "col" }, { "2×2", "grid" } },
               get = function() return ns.db.partyLayout or "row" end,
               set = function(v) ns.db.partyLayout = v; PartyCells() end },
             { t = "slider", label = "칸 가로", noPeek = true, min = 100, max = 280, fmt = "%d",
-              get = function() return tonumber(ns.db.partyW) or 152 end,
+              get = function() return tonumber(ns.db.partyW) or 170 end,
               set = function(v) ns.db.partyW = v; PartyCells() end },
             { t = "slider", label = "칸 세로", noPeek = true, min = 36, max = 110, fmt = "%d",
-              get = function() return tonumber(ns.db.partyH) or 76 end,
+              get = function() return tonumber(ns.db.partyH) or 80 end,
               set = function(v) ns.db.partyH = v; PartyCells() end },
             { t = "slider", label = "칸 사이", noPeek = true, min = 0, max = 24, fmt = "%d",
               get = function() return tonumber(ns.db.partyGap) or 8 end,
@@ -1307,20 +1299,23 @@ local MODULES = {
               options = { { "없음", "none" }, { "%", "pct" }, { "숫자", "num" }, { "잃은 만큼", "deficit" } },
               get = function() return ns.db.partyHp or "pct" end,
               set = function(v) ns.db.partyHp = v; PartyCells() end },
-            { t = "toggle", label = "버프 · 디버프 보이기", hint = "내가 건 버프 (왼쪽 아래) · 해제할 디버프 (오른쪽 위 해제 칸)",
+            { t = "toggle", label = "버프 · 디버프 보이기", hint = "내가 건 지속 치유 3칸 (왼쪽 아래) · 걸린 디버프 종류 색 칸 + 해제 칸 (오른쪽 위)",
               get = function() return ns.db.partyAuras ~= false end,
               set = function(v) ns.db.partyAuras = v and true or false; PartyCells() end },
             { t = "header", label = "알림" },
-            { t = "toggle", label = "해제할 디버프 알림", hint = "내가 풀 수 있는 디버프: 체력 빈 칸이 그 색으로 맥박 + 오른쪽 위 해제 칸 (종류별 색)",
+            { t = "toggle", label = "해제할 디버프 알림", hint = "오른쪽 위 해제 칸에 풀릴 종류 색 · 못 푸는 건 자물쇠 + 누가 풀 수 있나 · 생존기 = 금빛 테",
               get = function() return ns.db.partyDispelFx ~= false end,
               set = function(v) ns.db.partyDispelFx = v and true or false; PartyCells() end },
-            { t = "toggle", label = "해제 칸 클릭 = 바로 해제", hint = "켜진 해제 칸을 누르면 그 사람한테 내 해제 주문 · 전투 중엔 빈 칸도 눌리니 조심",
-              get = function() return ns.db.partyDispelClick ~= false end,
-              set = function(v)
-                  ns.db.partyDispelClick = v and true or false
-                  if InCombatLockdown() then print(ns.L("|cfff2b3c2[르엘 파티]|r 전투가 끝나면 적용돼요.")) end
-                  if ns.PartyArmSlots then ns.PartyArmSlots(false) end
-              end },
+            { t = "toggle", label = "칸 위에선 단축바 도움 주문도 그 파티원에게",
+              hint = "파티 칸에 마우스를 올리고 단축바 키 → 그 파티원에게 (힐 · 버프 같은 도움 주문만 · 공격 주문 · 매크로는 원래대로)",
+              get = function() return ns.db.partyMouseAct ~= false end,
+              set = function(v) ns.db.partyMouseAct = v and true or false; if ns.PartyApplyBinds then ns.PartyApplyBinds() end end },
+            { t = "button", label = "단축키 · 클릭 주문 설정", hint = "해제 = 칸에 마우스 올리고 키 · 힐 · 버프 등 주문을 클릭 / 키에 (전문화마다 따로)",
+              run = function() if ns.OpenPartyBinds then ns.OpenPartyBinds() end end },
+            { t = "slider", label = "직업 아이콘 진하기", noPeek = true, min = 0, max = 100, fmt = "%d",
+              get = function() return tonumber(ns.db.partyIconA) or 60 end,
+              set = function(v) ns.db.partyIconA = v
+                  for _, f in ipairs(ns.partyMembers or {}) do if f.clsBg then ns.PartyPaintClsBg(f) end end end },
         },
     },
     {
@@ -1931,6 +1926,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.70", "파티 칸 새 모양 · 키 해제 · 클릭 주문 · 처음 설정", "반투명 칸 + 직업 아이콘 배경 · 늘 5인 · 탱 → 딜 → 힐 순서 · 칸에 올리고 키 하나로 해제 (전투 밖은 알아서) · 클릭 / 키로 힐 · 버프 · 단축키 창 (진짜 칸으로 시험) · 처음 파티 3단계 설정 · 칸 위에선 단축바 도움 주문도 그 파티원에게 · BiS 던전 이름 · 경로 지도 정리" },
     { "1.3.69", "귓말 메신저 띄어쓰기 이름 고침", "이름에 띄어쓰기가 있는 캐릭터(\"창크 재력단\")에게 귓말이 안 가던 것 고침 · 상대가 접속해 있지 않으면 \"안 보내짐\" 표시" },
     { "1.3.68", "BiS 던전 큰 타일 · 경매장 장비 시세 · 지도 윗줄 정리", "BiS 던전: 보스 한 줄 + 드랍템 2칸 큰 타일 · 보스 얼굴 정리 (멈춤 · 고른 보스만 색) · 경매장 녹색 장비 시세를 블리자드 판매 칸에서 · 지도 좌표는 왼쪽 아래 · 찾기는 🔍 · 단추 모양 통일 · 던전 M = 경로 지도 · 전투 중 해제 디버프 · 귀속 확인 취소 고침 · 퀘 보상 툴팁" },
     { "1.3.67", "귓말 메신저 · 채팅창 위 얼굴 줄 · BiS 던전 정리", "카톡 같은 귓말 메신저 (/귓말 · 색 4가지) · 귓말이 오면 채팅창 위 얼굴이 두근두근 · 안 읽으면 분홍 고리 · 클릭 = 대화 · 오른쪽 클릭 = 빼기 · 자동 역할을 특성 점수로 · BiS 던전 목록 게임과 똑같이 (스트라솔름 둘) · 우두머리 얼굴 카드 · 더 좋은 장비 팝업 없앰 · 시전 바 · 툴팁 블리자드 기본" },

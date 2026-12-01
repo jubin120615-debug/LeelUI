@@ -4987,6 +4987,7 @@ function QSync.Chip()
     c:SetFrameStrata(sc:GetFrameStrata() or "HIGH")
     c:SetFrameLevel(math.min(sc:GetFrameLevel() + 9950, 9990))
     c:SetHeight(26); c:SetPoint("TOPLEFT", sc, "TOPLEFT", 10, -10)
+    wm.leelQuestOnly = c   -- Leel Map 던전 경로 지도가 뜨면 잠깐 숨겨요
     -- 왼쪽 위에 지도 단추(!)가 있으면 그 오른쪽 · 없으면 왼쪽 끝
     function c.Place()
         local sl, st = sc:GetLeft(), sc:GetTop()
