@@ -309,33 +309,50 @@ end)
 ----------------------------------------------------------------------
 -- 퀘스트 목록: 셋 중 하나만 (blizz 블리자드 기본 / questie Questie 추적창 / guide 르엘 길잡이)
 ----------------------------------------------------------------------
+local function QuestieProfile()
+    local ok, prof = pcall(function() return Questie and Questie.db and Questie.db.profile end)
+    return ok and prof or nil
+end
+
+-- Questie 설정에서 사용자가 직접 추적창을 켜고/끄면 그쪽을 따라가요
+--   (예전엔 르엘이 "블리자드 기본"이면 Questie 추적창을 다시 꺼 버려서 Questie 목록이 안 보였어요)
+local function SyncFromQuestie()
+    local d = DB()
+    local prof = QuestieProfile()
+    if not prof then return end
+    local on = prof.trackerEnabled ~= false
+    if d.tracker == nil then
+        d.tracker = on and "questie" or ((d.blizzTracker == false) and "questie" or "blizz")
+    elseif d.lastQTE ~= on then
+        -- 르엘이 마지막으로 맞춰 둔 값과 다르면 = Questie 쪽에서 바꾼 것
+        if on and d.tracker ~= "questie" then d.tracker = "questie"
+        elseif not on and d.tracker == "questie" then d.tracker = "blizz" end
+    end
+    d.lastQTE = on
+end
+
 local function Mode()
     local d = DB()
-    if d.tracker == nil then d.tracker = (d.blizzTracker == false) and "questie" or "blizz" end
+    if d.tracker == nil then
+        if _G.Questie and QuestieProfile() then SyncFromQuestie()
+        else return (d.blizzTracker == false and _G.Questie) and "questie" or "blizz" end   -- 아직 몰라요 (저장 안 함)
+    end
     -- Questie를 꺼 두었으면 Questie 목록 대신 르엘 퀘스트 판 따라가기 창
     if d.tracker == "questie" and not _G.Questie then return _G.ForgLevelingFrame and "guide" or "blizz" end
     return d.tracker
 end
 ns.QuestTrackerMode = Mode
 
-local function QuestieProfile()
-    local ok, prof = pcall(function() return Questie and Questie.db and Questie.db.profile end)
-    return ok and prof or nil
-end
-
+-- Questie 추적창 켜기/끄기: 값만 바꿔요 (Questie 자체 켜기/끄기는 바로 다시 불러오기를 해서)
+--   바뀌었으면 true → 다시 불러오기 창
 local function SetQuestieTracker(on)
     local prof = QuestieProfile()
-    if not prof then return end
+    if not prof then return false end
     local want = on and true or false
-    if (prof.trackerEnabled ~= false) == want then return end
+    DB().lastQTE = want
+    if (prof.trackerEnabled ~= false) == want then return false end
     prof.trackerEnabled = want
-    pcall(function()
-        local T = QuestieLoader and QuestieLoader.ImportModule and QuestieLoader:ImportModule("QuestieTracker")
-        if not T then return end
-        if want then
-            if T.Enable then T:Enable() end
-        elseif T.Disable then T:Disable() end
-    end)
+    return true
 end
 
 -- 블리자드 목록 자리: 미니맵 아래 (남은 칸 숫자 밑)
@@ -444,7 +461,8 @@ end
 
 function ns:ApplyQuestTracker(onlyTracker)
     local m = Mode()
-    if not onlyTracker then SetQuestieTracker(m == "questie") end
+    local changed = false
+    if not onlyTracker and _G.Questie then changed = SetQuestieTracker(m == "questie") end
     local ot = _G.ObjectiveTrackerFrame
     if ot then
         -- 투명하게 만드는 건 전투 중에도 돼요 (블리자드가 다시 켜도 안 보이게)
@@ -468,6 +486,7 @@ function ns:ApplyQuestTracker(onlyTracker)
     if guide and not onlyTracker then
         if m == "guide" then guide:Show() elseif guide:IsShown() then guide:Hide() end
     end
+    return changed
 end
 ns.ApplyQuestieTracker = ns.ApplyQuestTracker   -- 예전 이름
 
@@ -503,7 +522,7 @@ end
 function ns:SetQuestTrackerMode(m)
     DB().tracker = m
     Hooks()
-    ns:ApplyQuestTracker()
+    if ns:ApplyQuestTracker() and StaticPopup_Show then StaticPopup_Show("LEELUI_HUB_RELOAD") end
 end
 
 local qtev = CreateFrame("Frame")
@@ -518,6 +537,6 @@ qtev:SetScript("OnEvent", function(_, ev)
         return
     end
     -- Questie·길잡이가 늦게 준비돼서 조금 기다렸다가
-    C_Timer.After(3, function() if ns.db then Hooks(); ns:ApplyQuestTracker() end end)
+    C_Timer.After(3, function() if ns.db then SyncFromQuestie(); Hooks(); ns:ApplyQuestTracker() end end)
     C_Timer.After(10, function() if ns.db then ns:ApplyQuestTracker() end end)
 end)

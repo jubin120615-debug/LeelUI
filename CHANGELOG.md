@@ -1,5 +1,12 @@
 > 🎀 질문 · 제보 · 새 소식은 [채채TV](https://www.youtube.com/channel/UCgIMsz7rfmveQr2jCmH2hWg)에서
 
+# 1.3.72
+
+- 퀘스트 목록: "블리자드 기본"일 때 Questie 추적창을 꺼 버리던 문제 고침
+  - Questie 설정에서 추적창을 켜면 르엘도 Questie 목록으로 (블리자드 목록은 숨김) · 끄면 블리자드 기본으로
+  - 처음 설치 + Questie 추적창이 켜져 있으면 Questie 목록으로 시작
+  - 목록을 바꿀 때 화면이 갑자기 다시 불러와지지 않고 "다시 불러오기" 확인 창
+
 # 1.3.71
 
 - 파티 칸: 단축바 · 키를 바꾸거나 파티를 맺을 때 나던 "attempt to call a nil value" 오류 고침
