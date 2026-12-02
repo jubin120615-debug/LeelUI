@@ -1462,7 +1462,9 @@ do
                             f.abtn[an] = b
                         end
                         b:SetAttribute("unit", f.unit); b:SetAttribute("checkselfcast", nil); b:SetAttribute("checkfocuscast", nil)
-                        f:SetFrameRef("leel-af" .. an, b)
+                        -- 칸 자체엔 SetFrameRef 가 없어서 같은 일을 직접 (frameref- 속성 = 버튼 손잡이)
+                        if f.SetFrameRef then f:SetFrameRef("leel-af" .. an, b)
+                        elseif GetFrameHandle then f:SetAttribute("frameref-leel-af" .. an, GetFrameHandle(b)) end
                         f:SetAttribute("leel-ak" .. an, a.key); f:SetAttribute("leel-ab" .. an, b:GetName())
                         f:SetAttribute("leel-am" .. an, a.main or 0); f:SetAttribute("leel-as" .. an, a.slot)
                     end
