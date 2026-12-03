@@ -600,12 +600,21 @@ local function Build()
             local note = Pick(s[7], s[8]); if note and note ~= "" then GameTooltip:AddLine(note, 0.85, 0.85, 0.85, true) end
             if s[2] ~= cur.floor then GameTooltip:AddLine(T("누르면 그 층 지도"), 0.55, 0.55, 0.55) end
         end
+        GameTooltip:AddLine(T("오른쪽 클릭 = 새 판 (잡은 표시 지우기)"), 0.95, 0.70, 0.76)
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(T("경로 데이터: Forever Dungeon Routes (Checkov23, MIT)"), 0.45, 0.45, 0.45)
         GameTooltip:Show()
     end)
     pill:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    pill:SetScript("OnClick", function(self) if self.stop then cur.floor = self.stop[2]; Paint() end end)
+    pill:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    pill:SetScript("OnClick", function(self, btn)
+        if btn == "RightButton" then
+            DB().drun = nil
+            print("|cfff2b3c2[르엘 지도]|r " .. T("새 판으로 시작해요 · 잡은 표시를 지웠어요"))
+            Paint(); return
+        end
+        if self.stop then cur.floor = self.stop[2]; Paint() end
+    end)
     V.pill = pill
     local off = CreateFrame("Button", nil, V)
     off:SetSize(26, 26); off:SetPoint("LEFT", pill, "RIGHT", 6, 0); off:SetFrameLevel(V:GetFrameLevel() + 20)
@@ -964,6 +973,14 @@ ev:RegisterEvent("BOSS_KILL")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("ZONE_CHANGED_INDOORS")
 ev:RegisterEvent("ZONE_CHANGED")
+ev:RegisterEvent("GROUP_LEFT")
+ev:RegisterEvent("CHAT_MSG_SYSTEM")
+-- "○○ 인스턴스가 초기화되었습니다" 글을 찾는 틀 (게임 문구에서 만들어요)
+local resetPat
+do
+    local t = _G.INSTANCE_RESET_SUCCESS
+    if type(t) == "string" then resetPat = "^" .. t:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", ".+") .. "$" end
+end
 ev:SetScript("OnEvent", function(_, e, a1, _, _, _, a5)
     ckT = 0   -- 지역이 바뀌면 지금 던전을 다시 찾아요
     if e == "PLAYER_LOGIN" then
@@ -988,12 +1005,20 @@ ev:SetScript("OnEvent", function(_, e, a1, _, _, _, a5)
         local run = Run(key)
         run.done[id] = true; run.t = time()
         if V and V:IsShown() then Paint() end
+    elseif e == "GROUP_LEFT" then
+        -- 파티를 떠나면 그 판은 끝: 다음에 들어가면 새 판 (같은 던전이어도)
+        if DB().drun then DB().drun.stale = true end
+    elseif e == "CHAT_MSG_SYSTEM" then
+        if resetPat and type(a1) == "string" and not (issecretvalue and issecretvalue(a1)) and a1:find(resetPat) then
+            DB().drun = nil
+            if V and V:IsShown() then Paint() end
+        end
     elseif e == "PLAYER_ENTERING_WORLD" then
-        -- 다른 던전에 들어가거나 오래 지나면 새 판
+        -- 다른 던전에 들어가거나 · 파티를 떠났다 오거나 · 오래 지나면 새 판
         local key = CurrentKey()
         if key then
             local r = DB().drun
-            if r and (r.key ~= key or (time() - (r.t or 0)) > 3 * 3600) then DB().drun = nil end
+            if r and (r.key ~= key or r.stale or (time() - (r.t or 0)) > 3 * 3600) then DB().drun = nil end
             Run(key).t = time()
         end
     else

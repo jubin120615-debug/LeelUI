@@ -20,6 +20,8 @@ local function Tooltip(tt)
     tt:AddLine(" ")
     tt:AddDoubleLine("|cffffe08a좌클릭|r", "르엘 허브", 1, 1, 1, 1, 1, 1)
     tt:AddDoubleLine("|cffffe08a우클릭|r", ns.moving and "이동 모드 끄기" or "이동 모드 켜기", 1, 1, 1, 1, 1, 1)
+    local on = ns.GatherModeOn and ns.GatherModeOn()
+    tt:AddDoubleLine("|cffffe08aShift+좌클릭|r", on and "채집 · 채광 모드 끄기" or "채집 · 채광 모드 켜기", 1, 1, 1, 0.5, 0.88, 0.48)
     if not ns.db.minimap.lock then
         tt:AddDoubleLine("|cffffe08a드래그|r", "아이콘 옮기기", 1, 1, 1, 1, 1, 1)
     end
@@ -37,7 +39,9 @@ function ns:CreateMinimapButton()
         label = "르엘 UI",
         icon  = ICON,
         OnClick = function(_, button)
-            if button == "RightButton" then
+            if button == "LeftButton" and IsShiftKeyDown() and ns.GatherMode then
+                ns.GatherMode()
+            elseif button == "RightButton" then
                 ns:ToggleMoveMode()
             else
                 ns:ToggleHub()

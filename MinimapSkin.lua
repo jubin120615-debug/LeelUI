@@ -252,12 +252,24 @@ local function BunnyButton(parent, size)
     local t = b:CreateTexture(nil, "ARTWORK"); t:SetTexture(ns.MEDIA .. "icon"); t:SetAllPoints()
     b:RegisterForClicks("AnyUp")
     b:SetScript("OnClick", function(_, btn)
-        if btn == "RightButton" then ns:ToggleMoveMode() else ns:ToggleHub() end
+        if btn == "LeftButton" and IsShiftKeyDown() and ns.GatherMode then ns.GatherMode()
+        elseif btn == "RightButton" then ns:ToggleMoveMode() else ns:ToggleHub() end
     end)
+    -- 채집 · 채광 모드 중이면 토끼 옆에 작은 잎
+    local leaf = b:CreateTexture(nil, "OVERLAY"); leaf:SetTexture(ns.MEDIA .. "g_leaf"); leaf:SetSize(size * 0.42, size * 0.42)
+    leaf:SetPoint("CENTER", b, "BOTTOMRIGHT", -2, 3); leaf:SetVertexColor(0.5, 0.88, 0.48, 1); leaf:Hide()
+    b.leaf = leaf
+    local prev = ns.GatherBadge
+    ns.GatherBadge = function()
+        if prev then pcall(prev) end
+        leaf:SetShown(ns.GatherModeOn and ns.GatherModeOn() or false)
+    end
     b:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
         ns.TAdd(GameTooltip, "|cfff2b3c2르엘|r UI")
         ns.TAdd(GameTooltip, "좌클릭: 르엘 허브   우클릭: 이동 모드", 1, 1, 1)
+        local on = ns.GatherModeOn and ns.GatherModeOn()
+        ns.TAdd(GameTooltip, on and "Shift+좌클릭: 채집 · 채광 모드 끄기" or "Shift+좌클릭: 채집 · 채광 모드 켜기", 0.5, 0.88, 0.48)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)

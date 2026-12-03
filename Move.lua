@@ -563,6 +563,7 @@ function ns:SetMoveMode(on)
     ns.moving = on and true or false
     if ns.SetPreview then ns:SetPreview(ns.moving) end
     if ns.SetPartyPreview then ns:SetPartyPreview(ns.moving) end
+    if ns.SetRaidPreview and not (ns.moving and IsInRaid and IsInRaid()) then ns:SetRaidPreview(ns.moving) end
     if ns.SetChatMoveMode then ns:SetChatMoveMode(ns.moving) end
     if ns.moving then BuildPartMovers(); BuildHub() end
     ns.mover:SetShown(ns.moving)

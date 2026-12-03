@@ -474,8 +474,9 @@ local function CreateMember(parent, i, unit, preview)
     unit = unit or ("party" .. i)
     -- preview = 허브 미리 보기용 모형 (이름 없는 보통 프레임 · 클릭 · 이벤트 없음, 생김새는 진짜와 같아요)
     local f = preview and CreateFrame("Frame", nil, parent)
-        or CreateFrame("Button", unit == "player" and "LeelUI_partyMe" or ("LeelUI_party" .. i), parent, "SecureUnitButtonTemplate")
+        or CreateFrame("Button", unit == "player" and "LeelUI_partyMe" or (unit:match("^raid") and ("LeelUI_raid" .. i)) or ("LeelUI_party" .. i), parent, "SecureUnitButtonTemplate")
     f.unit = unit
+    if unit:match("^raid%d") then f.bindIdx = "R" .. i end   -- 레이드 칸: 숨은 단추 이름이 파티 칸과 안 겹치게
     f.preview = preview
     f:SetSize(CW(), CH())
     if not preview then
@@ -1110,7 +1111,18 @@ function ns.PartyMakeSlots(f)
         v:Hide()
         f.slots[i] = v
     end
-    -- 걸린 디버프 종류 칩 (최대 3)
+    -- 해제할 디버프 (26안 · 2026-12): 체력 채움 위에 그 종류 색이 덮이고 · 디버프 남은 시간만큼 줄어들어요
+    --   체력 채움 그림에 붙어서 체력이 줄면 같이 짧아져요 · 글씨 층 아래
+    do
+        local sb = CreateFrame("StatusBar", nil, f); sb:SetFrameLevel(f:GetFrameLevel() + 2)
+        sb:SetStatusBarTexture(ns.WHITE); sb:SetMinMaxValues(0, 1); sb:SetValue(1)
+        local ht = f.hp and f.hp:GetStatusBarTexture()
+        if ht then sb:SetPoint("TOPLEFT", ht, "TOPLEFT"); sb:SetPoint("BOTTOMRIGHT", ht, "BOTTOMRIGHT") else sb:SetAllPoints() end
+        sb:GetStatusBarTexture():AddMaskTexture(f.mask)
+        sb:SetAlpha(0.78); sb:Hide()
+        f.dTm = sb
+    end
+    -- 걸린 디버프 종류 칩 (최대 3) · 지금은 안 보여요 (테두리로 대신)
     for k = 1, 3 do
         local ch = CreateFrame("Frame", nil, f.top); ch:SetSize(16, 16); ch:SetFrameLevel(f.top:GetFrameLevel() + 3)
         local r = ch:CreateTexture(nil, "BACKGROUND"); r:SetTexture(ns.MEDIA .. "mm_squircle")
@@ -1125,7 +1137,7 @@ function ns.PartyMakeSlots(f)
     -- 단축키 해제용 숨은 단추 (마우스 안 받음 · 키를 누르면 이 단추가 눌려요)
     if not f.preview then
         f.dbtn = {}
-        local idx = f.unit == "player" and 5 or tonumber(f.unit:match("%d+")) or 9
+        local idx = f.bindIdx or (f.unit == "player" and 5 or tonumber(f.unit:match("%d+")) or 9)
         for i = 1, 2 do
             local b = CreateFrame("Button", "LeelUI_PDsp" .. idx .. "_" .. i, f, "SecureActionButtonTemplate")
             b:SetSize(1, 1); b:SetPoint("TOPLEFT"); b:SetAlpha(0); b:EnableMouse(false)
@@ -1172,15 +1184,48 @@ local function PaintDsp(f, list, unit)
             v:Hide()
         end
     end
-    -- 칩: 내 것 먼저 · 그다음 못 푸는 것 (흐리게 + 자물쇠)
+    -- 체력 위 덮개: 내가 풀 수 있는 첫 디버프의 색 · 남은 시간만큼
+    if f.dTm then
+        local e = mine[1]
+        local sb = f.dTm
+        if e then
+            Tint(sb:GetStatusBarTexture(), unit, e, ALLT, "dtm", 1)
+            if sb.auraId ~= e.id or not sb:IsShown() then
+                sb.auraId = e.id; sb.exp, sb.dur = nil, nil
+                sb:SetScript("OnUpdate", nil); sb:SetValue(1)
+                local done = false
+                -- 숨김 값이어도 되는 길: 게임이 남은 시간을 막대에 바로 그려요
+                if e.id and unit and C_UnitAuras.GetAuraDuration and sb.SetTimerDuration then
+                    local okD, dobj = pcall(C_UnitAuras.GetAuraDuration, unit, e.id)
+                    if okD and dobj then
+                        local dir = Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime or 1
+                        done = pcall(sb.SetTimerDuration, sb, dobj, nil, dir)
+                    end
+                end
+                -- 안 숨겨진 값이면 직접 세요
+                if not done and e.id and unit and C_UnitAuras.GetAuraDataByAuraInstanceID then
+                    local okA, a = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, e.id)
+                    local ex, du = okA and a and a.expirationTime, okA and a and a.duration
+                    if type(ex) == "number" and type(du) == "number" and not ns.IsSecret(ex) and not ns.IsSecret(du) and du > 0 then
+                        sb.exp, sb.dur = ex, du
+                        sb:SetScript("OnUpdate", function(self)
+                            local r = (self.exp - GetTime()) / self.dur
+                            self:SetValue(r > 0 and r or 0)
+                        end)
+                    end
+                end
+            end
+            sb:Show()
+        else
+            sb.auraId = nil; sb:SetScript("OnUpdate", nil); sb:Hide()
+        end
+    end
+    -- 칩은 안 보여요 · 못 푸는 것은 "누가 풀 수 있나" 띠로만
     local whoT
     for k, ch in ipairs(f.chips) do
         local e = list[k]
         if e then
-            Tint(ch.c, unit, e, ALLT, "chip", 1)
-            ch:SetAlpha(e.mine and 1 or 0.5)
-            ch.lock:SetShown(not e.mine)
-            ch:Show()
+            ch:Hide()
             if not e.mine and e.typ and not whoT then
                 local w = not f.preview and WhoCan(e.typ)
                 whoT = w and (TNAME[e.typ] .. " → " .. w .. " 가능") or (f.preview and (TNAME[e.typ] .. " → 드루 가능")) or nil
@@ -1189,6 +1234,7 @@ local function PaintDsp(f, list, unit)
             ch:Hide()
         end
     end
+    whoT = nil   -- "누가 풀 수 있나" 띠는 안 보여요 (2026-12)
     if f.who then
         if whoT then
             f.who.t:SetText(ns.L(whoT)); f.who:SetWidth((f.who.t:GetStringWidth() or 60) + 10)
@@ -1263,8 +1309,8 @@ local function UpdateDispel(f)
     end
     if f.defGlow then f.defGlow:SetShown(f.defOn and true or false) end
     if f.hotPh then
-        local show = HEALERS[select(2, UnitClass("player")) or ""] and not f.gone and UnitExists(u) and ns.db.partyAuras ~= false
-        for _, ph in ipairs(f.hotPh) do ph:SetShown(show and true or false) end
+        -- 빈 자리 빨간 칸은 안 보여요 (안 걸린 칸까지 늘 보이면 칸이 비어 보여서) · 걸린 지속 치유 아이콘만
+        for _, ph in ipairs(f.hotPh) do ph:Hide() end
     end
     PaintRim(f)
 end
@@ -1389,8 +1435,12 @@ do
 
     -- 키 · 주문을 칸에 걸어요 (전투 밖에서만)
     function ns.PartyApplyBinds()
-        local members = ns.partyMembers
-        if not members or not ns.db then return end
+        if not ns.partyMembers or not ns.db then return end
+        -- 파티 칸 + 레이드 칸 둘 다
+        local members = {}
+        for _, f in ipairs(ns.partyMembers) do members[#members + 1] = f end
+        for _, f in ipairs(ns.raidMembers or {}) do members[#members + 1] = f end
+        local helpSet   -- 단축바 도움 주문 칸 (한 번만 계산)
         if InCombatLockdown() then pending = true return end
         pending = false
         local heals = Heals()
@@ -1423,7 +1473,7 @@ do
                     if d then Add(key, d.name, b) end
                 end
                 f.hbtn = f.hbtn or {}
-                local idx = f.unit == "player" and 5 or tonumber(f.unit:match("%d+")) or 9
+                local idx = f.bindIdx or (f.unit == "player" and 5 or tonumber(f.unit:match("%d+")) or 9)
                 for k = 1, NHEAL do
                     local h = heals[k]
                     if h and h.spell and h.key then
@@ -1472,9 +1522,8 @@ do
                 f:SetAttribute("leel-an", an)
                 f:SetAttribute("leel-page", PAGE)
                 if an > 0 then
-                    for slot = 1, 180 do
-                        if HelpSlot(slot) then f:SetAttribute("leel-h" .. slot, true); f.leelHelp[slot] = true end
-                    end
+                    if not helpSet then helpSet = {}; for slot = 1, 180 do if HelpSlot(slot) then helpSet[slot] = true end end end
+                    for slot in pairs(helpSet) do f:SetAttribute("leel-h" .. slot, true); f.leelHelp[slot] = true end
                 end
             end
         end
@@ -2331,7 +2380,7 @@ local function Fake(f, d)
     for _, sl in ipairs(mySlots) do for t in pairs(sl.types) do can[t] = true end end
     if #mySlots == 0 then can = { Magic = true, Poison = true, Disease = true } end
     PaintDsp(f, typ and { { typ = typ, mine = can[typ] or false } } or {})
-    if f.hotPh then for k, ph in ipairs(f.hotPh) do ph:SetShown(f.tileB and k > 1 and true or false) end end
+    if f.hotPh then for _, ph in ipairs(f.hotPh) do ph:Hide() end end
     f.defOn = (file == "WARRIOR")
     if f.defGlow then f.defGlow:SetShown(f.defOn) end
     PaintRim(f)
@@ -2574,8 +2623,288 @@ function ns:CreateParty()
             if f:IsShown() then UpdateRange(f) end
         end
     end)
+    if ns.db.raid ~= false and ns.CreateRaid then
+        local ok, err = pcall(ns.CreateRaid, ns)
+        if not ok and ns.Print then ns.Print("레이드 프레임 적용 실패: " .. tostring(err)) end
+    end
 end
 
+
+----------------------------------------------------------------------
+-- 레이드 칸 (2026-12 · A안): 파티 칸과 같은 모양을 작게 · 그룹마다 한 줄
+--   기본 = 세로 방향 (그룹마다 세로 한 줄 · 1그룹이 왼쪽) · 가로 방향 = 그룹마다 가로 한 줄
+--   사람이 없는 그룹은 접어요 (10인 = 2줄 · 20인 = 4줄 · 40인 = 8줄)
+--   마우스 올리고 키 = 해제 · 클릭 주문 · 단축바 도움 주문은 파티 칸과 똑같이
+----------------------------------------------------------------------
+local function RW() return tonumber(ns.db and ns.db.raidW) or 104 end
+local function RH() return tonumber(ns.db and ns.db.raidH) or 56 end
+local function RG() return tonumber(ns.db and ns.db.raidGap) or 4 end
+local RLABEL = 14   -- 그룹 번호 자리
+
+-- 작은 칸에 맞게 줄이기 (글씨 · 빛 · 해제 칸) · 칩 · 누가 풀 수 있나 · 지속 치유 자리는 빼요
+local function RaidSkin(f)
+    f.raid = true
+    f.glow:ClearAllPoints(); f.glow:SetPoint("TOPLEFT", -9, 8); f.glow:SetPoint("BOTTOMRIGHT", 9, -8)
+    if f.defGlow then f.defGlow:ClearAllPoints(); f.defGlow:SetPoint("TOPLEFT", -8, 7); f.defGlow:SetPoint("BOTTOMRIGHT", 8, -7) end
+    f.name:SetFont(ns.FONT, 11.5, "OUTLINE")
+    f.name:ClearAllPoints(); f.name:SetPoint("TOPLEFT", f, "TOPLEFT", 5, -4)
+    f.val:SetFont(ns.NUM, 15, "OUTLINE")
+    f.pct:SetFont(ns.NUM, 9, "OUTLINE")
+    f.pct:ClearAllPoints(); f.pct:SetPoint("BOTTOMRIGHT", f.top, "BOTTOMRIGHT", -4, 5)
+    f.state:SetFont(ns.FONT, 10, "OUTLINE")
+    f.state:ClearAllPoints(); f.state:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -5, 5)
+    f.mid:SetSize(12, 12)
+    f.lead:SetSize(12, 12)
+    f.mana:SetAlpha(0)
+    f.pw:SetHeight(2)
+    if f.who then f.who:Hide(); f.who = nil end
+    for _, ch in ipairs(f.chips or {}) do ch:Hide() end
+    f.chips = {}
+    if f.hotPh then for _, ph in ipairs(f.hotPh) do ph:Hide() end; f.hotPh = nil end
+    if f.buffs then f.buffs:Hide(); f.buffs = nil end
+    for _, v in ipairs(f.slots or {}) do v:SetScale(0.66) end
+end
+
+local function RaidSize(f)
+    local W, H = RW(), RH()
+    f:SetSize(W, H); f.heal:SetSize(W, H)
+    f.name:SetWidth(math.max(24, W - 10))
+end
+
+local function RaidLayout()
+    local box = ns.raid
+    if not box then return end
+    ns:RunOutOfCombat("raidLayout", function()
+        local W, H, G = RW(), RH(), RG()
+        local horiz = ns.db.raidDir == "row"
+        local groups = {}
+        for g = 1, 8 do groups[g] = {} end
+        local members = ns.raidMembers
+        if box.preview then
+            for i = 1, box.pn or 20 do local g = groups[math.ceil(i / 5)]; g[#g + 1] = members[i] end
+        else
+            for i = 1, 40 do
+                local okR, name, _, sub = pcall(GetRaidRosterInfo, i)
+                if okR and name and type(sub) == "number" and groups[sub] then
+                    local g = groups[sub]; g[#g + 1] = members[i]
+                end
+            end
+        end
+        for _, l in ipairs(box.labels) do l:Hide() end
+        local line = 0
+        for g = 1, 8 do
+            if #groups[g] > 0 then
+                local lb = box.labels[g]
+                lb:ClearAllPoints()
+                if horiz then lb:SetPoint("CENTER", box, "TOPLEFT", RLABEL / 2, -line * (H + G) - H / 2)
+                else lb:SetPoint("CENTER", box, "TOPLEFT", line * (W + G) + W / 2, -RLABEL / 2) end
+                lb:SetShown(ns.db.raidLabels ~= false)
+                for k, f in ipairs(groups[g]) do
+                    RaidSize(f)
+                    local x, y
+                    if horiz then x, y = RLABEL + (k - 1) * (W + G), -line * (H + G)
+                    else x, y = line * (W + G), -RLABEL - (k - 1) * (H + G) end
+                    f:ClearAllPoints()
+                    f:SetPoint("TOPLEFT", box, "TOPLEFT", x, y)
+                end
+                line = line + 1
+            end
+        end
+        line = math.max(1, line)
+        if horiz then box:SetSize(RLABEL + 5 * W + 4 * G, line * H + (line - 1) * G)
+        else box:SetSize(line * W + (line - 1) * G, RLABEL + 5 * H + 4 * G) end
+    end)
+end
+ns.RaidLayout = RaidLayout
+
+function ns:ApplyRaidPosition()
+    local box = ns.raid
+    if not box then return end
+    ns:RunOutOfCombat("raidPos", function()
+        local p = ns.db.raidPoint or { "TOPLEFT", "TOPLEFT", 24, -240 }
+        box:ClearAllPoints()
+        box:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    end)
+end
+
+function ns:SetRaidScale(v)
+    local box = ns.raid
+    ns.db.raidScale = v
+    if not box then return end
+    ns:RunOutOfCombat("raidScale", function()
+        local cx, cy = box:GetLeft(), box:GetTop()
+        local s0 = box:GetScale()
+        box:SetScale(v)
+        if cx then
+            ns.db.raidPoint = { "TOPLEFT", "BOTTOMLEFT", math.floor(cx * s0 / v + 0.5), math.floor(cy * s0 / v + 0.5) }
+            ns:ApplyRaidPosition()
+        end
+    end)
+end
+
+function ns:ApplyRaidCells()
+    if not ns.raid then return end
+    ns:RunOutOfCombat("raidCells", function()
+        for _, f in ipairs(ns.raidMembers) do RaidSize(f); if not ns.raid.preview and UnitExists(f.unit) then UpdateAll(f) end end
+        RaidLayout()
+    end)
+end
+
+local function HideBlizzardRaid()
+    if InCombatLockdown() or ns.db.raidHideBlizzard == false then return end
+    for _, n in ipairs({ "CompactRaidFrameContainer", "CompactRaidFrameManager" }) do
+        local fr = _G[n]
+        if fr then
+            pcall(fr.UnregisterAllEvents, fr)
+            pcall(fr.Hide, fr)
+            pcall(fr.SetParent, fr, hidden)
+        end
+    end
+end
+
+local function CreateRaidMover(box)
+    local m = CreateFrame("Frame", nil, box)
+    m:SetPoint("TOPLEFT", -6, 6); m:SetPoint("BOTTOMRIGHT", 6, -6)
+    m:SetFrameStrata("DIALOG"); m:EnableMouse(true); m:RegisterForDrag("LeftButton")
+    local tint = m:CreateTexture(nil, "BACKGROUND"); tint:SetAllPoints()
+    tint:SetColorTexture(C.acc[1], C.acc[2], C.acc[3], 0.07)
+    for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+        local e = m:CreateTexture(nil, "BORDER")
+        e:SetColorTexture(C.acc[1], C.acc[2], C.acc[3], 1)
+        if side == "TOP" or side == "BOTTOM" then e:SetPoint(side .. "LEFT"); e:SetPoint(side .. "RIGHT"); e:SetHeight(3)
+        else e:SetPoint("TOP" .. side); e:SetPoint("BOTTOM" .. side); e:SetWidth(3) end
+    end
+    local label = ns.Font(m, 13, C.accHi); label:SetText(ns.L("레이드 프레임")); label:SetPoint("BOTTOMLEFT", m, "TOPLEFT", 4, 4)
+    m:SetScript("OnDragStart", function() if not InCombatLockdown() then box:StartMoving() end end)
+    m:SetScript("OnDragStop", function()
+        box:StopMovingOrSizing()
+        local x, y = box:GetLeft(), box:GetTop()
+        if ns.db.grid then x = math.floor(x / 8 + 0.5) * 8; y = math.floor(y / 8 + 0.5) * 8 end
+        ns.db.raidPoint = { "TOPLEFT", "BOTTOMLEFT", math.floor(x + 0.5), math.floor(y + 0.5) }
+        ns:ApplyRaidPosition()
+    end)
+    m:Hide()
+    return m
+end
+
+-- 이동 모드 · 미리 보기: 가짜 20인 (4그룹)
+local RFAKE_N = { "든든곰", "눈꽃별", "보라밤", "달빛", "토끼발", "철벽", "새벽", "모모", "치즈", "라떼",
+                  "구름", "별사탕", "콩떡", "하늘", "솜사탕", "나비", "도토리", "호떡", "젤리", "초코" }
+local RFAKE_C = { "WARRIOR", "MAGE", "WARLOCK", "HUNTER", "PRIEST", "PALADIN", "ROGUE", "DRUID", "SHAMAN", "MAGE",
+                  "PRIEST", "ROGUE", "HUNTER", "WARLOCK", "DRUID", "PALADIN", "WARRIOR", "MAGE", "SHAMAN", "ROGUE" }
+local RFAKE_H = { 0.88, 0.64, 1, 0.71, 1, 0.76, 0.33, 0.92, 1, 0.18, 1, 0.48, 0.92, 1, 0.85, 0.64, 1, 0.55, 0.92, 1 }
+function ns:SetRaidPreview(on)
+    local box = ns.raid
+    if not box then return end
+    if on then
+        if InCombatLockdown() then return end
+        box.preview = true; box.pn = 20
+        UnregisterStateDriver(box, "visibility")
+        box:Show()
+        for i, f in ipairs(ns.raidMembers) do
+            UnregisterUnitWatch(f)
+            if i <= box.pn then
+                local typ = (i == 10 and "Curse") or (i == 17 and "Poison") or nil
+                pcall(Fake, f, { RFAKE_N[i], RFAKE_C[i], RFAKE_H[i], RFAKE_C[i] == "WARRIOR" and 1 or 0, 0.8, i == 1, i == 1, 0, typ,
+                                 (i == 1 or i == 6) and "TANK" or ((RFAKE_C[i] == "PRIEST") and "HEALER") or "DAMAGER" })
+                if typ then
+                    local can = {}
+                    for _, sl in ipairs(mySlots) do for t in pairs(sl.types) do can[t] = true end end
+                    PaintDsp(f, { { typ = typ, mine = can[typ] or #mySlots == 0 } })
+                end
+                f:Show()
+            else f:Hide() end
+        end
+        RaidLayout()
+        box.mover:Show()
+    else
+        box.preview = false
+        box.mover:Hide()
+        for _, f in ipairs(ns.raidMembers) do PaintSlots(f, nil) end
+        ns:RunOutOfCombat("raidPreview", function()
+            RegisterStateDriver(box, "visibility", "[group:raid] show; hide")
+            for _, f in ipairs(ns.raidMembers) do RegisterUnitWatch(f) end
+        end)
+        RaidLayout()
+        for _, f in ipairs(ns.raidMembers) do if UnitExists(f.unit) then UpdateAll(f) end end
+    end
+end
+
+function ns:CreateRaid()
+    if ns.raid then return end
+    HideBlizzardRaid()
+    local box = CreateFrame("Frame", "LeelUI_Raid", UIParent, "SecureHandlerStateTemplate")
+    box:SetMovable(true); box:SetClampedToScreen(true)
+    box:SetScale(ns.db.raidScale or ns.db.partyScale or 0.75)
+    box:SetSize(RW(), RH())
+    ns.raid = box
+    ns:ApplyRaidPosition()
+    RegisterStateDriver(box, "visibility", "[group:raid] show; hide")
+    box.labels = {}
+    for g = 1, 8 do
+        local l = box:CreateFontString(nil, "OVERLAY"); l:SetFont(ns.FONT, 10, "OUTLINE")
+        l:SetTextColor(0.95, 0.82, 0.86); l:SetText(g); l:Hide()
+        box.labels[g] = l
+    end
+    local members = {}
+    for i = 1, 40 do
+        local f = CreateMember(box, i, "raid" .. i)
+        RaidSkin(f); RaidSize(f)
+        members[i] = f
+        RegisterUnitWatch(f)
+        f:HookScript("OnShow", function(self) if not box.preview then UpdateAll(self) end end)
+        local ev = CreateFrame("Frame")
+        for _, e in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_NAME_UPDATE",
+                             "UNIT_CONNECTION", "UNIT_FLAGS", "UNIT_THREAT_SITUATION_UPDATE", "INCOMING_RESURRECT_CHANGED",
+                             "UNIT_HEAL_PREDICTION", "UNIT_AURA" }) do
+            pcall(ev.RegisterUnitEvent, ev, e, f.unit)
+        end
+        ev:SetScript("OnEvent", function(_, event)
+            if box.preview or not f:IsShown() then return end
+            if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FLAGS"
+               or event == "UNIT_CONNECTION" or event == "INCOMING_RESURRECT_CHANGED" then
+                UpdateHealth(f)
+                if event ~= "UNIT_HEALTH" then UpdatePower(f) end
+            elseif event == "UNIT_HEAL_PREDICTION" then UpdateHeal(f)
+            elseif event == "UNIT_AURA" then C_Timer.After(0, function() UpdateDispel(f) end)
+            elseif event == "UNIT_THREAT_SITUATION_UPDATE" then UpdateThreat(f)
+            elseif event == "UNIT_NAME_UPDATE" then UpdateInfo(f); UpdateHealth(f)
+            else UpdatePower(f) end
+        end)
+    end
+    ns.raidMembers = members
+    box.mover = CreateRaidMover(box)
+    RaidLayout()
+
+    local gev = CreateFrame("Frame")
+    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "PARTY_LEADER_CHANGED", "PLAYER_TARGET_CHANGED",
+                         "SPELL_UPDATE_COOLDOWN", "PLAYER_ROLES_ASSIGNED" }) do pcall(gev.RegisterEvent, gev, e) end
+    gev:SetScript("OnEvent", function(_, event)
+        if box.preview then return end
+        if event == "SPELL_UPDATE_COOLDOWN" then
+            for _, f in ipairs(members) do if f:IsShown() then PaintCD(f) end end
+            return
+        end
+        if event == "PLAYER_ENTERING_WORLD" then HideBlizzardRaid() end
+        if not IsInRaid() then return end
+        for _, f in ipairs(members) do
+            if f:IsShown() then
+                if event == "PLAYER_TARGET_CHANGED" then UpdateTarget(f) else UpdateAll(f) end
+            end
+        end
+        if event ~= "PLAYER_TARGET_CHANGED" then RaidLayout() end
+    end)
+    ns.PartyWrapBinds(box, members)
+    ns.PartyApplyBinds()
+
+    local t = 0
+    box:HookScript("OnUpdate", function(_, el)
+        t = t + el
+        if t < 0.3 or box.preview then return end
+        t = 0
+        for _, f in ipairs(members) do if f:IsShown() then UpdateRange(f) end end
+    end)
+end
 
 -- 점검: /르엘파티
 SLASH_LEELPARTYDBG1 = "/르엘파티"

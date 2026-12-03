@@ -1,0 +1,8 @@
+<Bindings>
+	<Binding name="LEELUI_GATHERRADAR" header="LEELUI" category="ADDONS">
+		if LeelUI_GatherRadarToggle then LeelUI_GatherRadarToggle() end
+	</Binding>
+	<Binding name="LEELUI_GATHERSKIP" category="ADDONS">
+		if LeelUI_GatherSkip then LeelUI_GatherSkip() end
+	</Binding>
+</Bindings>

@@ -1319,6 +1319,104 @@ local MODULES = {
         },
     },
     {
+        key = "LeelUI_Timer", builtin = true, cat = "view",
+        title = "르엘 타이머", sub = "소환물 · 버프 · 디버프 끝나 가면 카드로", icon = "hb_bell",
+        desc = "처음엔 비어 있어요 · 볼 주문 고르기로 내 버프 · 대상에 건 내 디버프를 넣어요 · 매 · 토템 같은 소환물은 소환물 자동을 켜면.\n끝나 가면 오른쪽 아래에 카드가 톡 · 곧 끝나면 빨강 + 두근 · 다시 걸면 카드가 스르륵.\n자리 · 크기 = 이동 모드 (끌기 · 휠) · /르엘타이머 = 볼 주문 고르기 · /르엘타이머 시험",
+        onoff = { get = function() return not (ns.db.timer and ns.db.timer.on == false) end,
+                  set = function(v) ns.db.timer = ns.db.timer or {}; ns.db.timer.on = v and true or false end },
+        items = {
+            { t = "button", label = "볼 주문 고르기 (주문책에서 끌어다 놓기)", hint = "직업마다 따로 · 처음엔 비어 있어요",
+              run = function() if ns.TimerPick then ns.TimerPick() end end },
+            { t = "toggle", label = "소환물 자동 (토템 칸)", hint = "사냥꾼 매 · 주술사 토템 등 초상화 아래 아이콘으로 뜨는 것",
+              get = function() return ns.db.timer and ns.db.timer.summon == true end,
+              set = function(v) ns.db.timer = ns.db.timer or {}; ns.db.timer.summon = v and true or false end },
+            { t = "seg", label = "카드가 뜨는 때", options = { { "3초", 3 }, { "5초", 5 }, { "10초", 10 }, { "전체", 0 } },
+              get = function() return (ns.db.timer and ns.db.timer.warn) or 5 end,
+              set = function(v) ns.db.timer = ns.db.timer or {}; ns.db.timer.warn = v end },
+            { t = "seg", label = "빨강 · 두근", options = { { "2초", 2 }, { "3초", 3 }, { "5초", 5 } },
+              get = function() return (ns.db.timer and ns.db.timer.red) or 3 end,
+              set = function(v) ns.db.timer = ns.db.timer or {}; ns.db.timer.red = v end },
+            { t = "seg", label = "소리", options = { { "딩", "ding" }, { "토끼", "bunny" }, { "끄기", "off" } },
+              get = function() return (ns.db.timer and ns.db.timer.sound) or "ding" end,
+              set = function(v) ns.db.timer = ns.db.timer or {}; ns.db.timer.sound = v end },
+            { t = "seg", label = "쌓이는 방향", options = { { "자동", "auto" }, { "위로", "up" }, { "아래로", "down" } },
+              get = function() return (ns.db.timer and ns.db.timer.grow) or "auto" end,
+              set = function(v) ns.db.timer = ns.db.timer or {}; ns.db.timer.grow = v end },
+            { t = "button", label = "미리 보기 (8초)", run = function() if ns.TimerPreview then ns.TimerPreview() end end },
+            { t = "button", label = "자리 · 크기 처음대로", run = function() if ns.TimerResetPos then ns.TimerResetPos() end end },
+        },
+    },
+    {
+        key = "LeelUI_Gather", builtin = true, cat = "util",
+        title = "채집 길", sub = "약초 채집 · 채광 가까운 곳부터", icon = "hb_guide",
+        desc = "캔 자리와 Questie 자료로 내 자리에서 가까운 곳부터 길을 짜요 · 캐면 그 자리에서 다음 가까운 곳으로.\n토끼 버튼 Shift+클릭 = 채집 · 채광 모드 · 르엘 채집 창 · 가운데 레이더 · 지도 · 미니맵 정류장.\n/채집길 = 출발 / 그만 · /채집길 지우기 = 이 지역 캔 자리 지우기 · /채집길 숙련 = 숙련도 알림 미리 보기",
+        onoff = { get = function() return not (ns.db.gather and ns.db.gather.on == false) end,
+                  set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.on = v and true or false; if ns.GatherRefresh then ns.GatherRefresh() end end },
+        items = {
+            { t = "button", label = "이 지역 길로 출발 / 그만", run = function() SlashCmdList.LEELGATHER("") end },
+            { t = "toggle", label = "르엘 채집 창", hint = "번 돈 · 캔 수 · 캘 것 · 건너뛰기 · 다시 짜기 · 숙련도 · 추천 지역 · 캔 것 (끌어서 옮기기 · – = 접기 · 오른쪽 클릭 = 숨기기)",
+              get = function() return not (ns.db.gather and ns.db.gather.hud == false) end,
+              set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.hud = v and true or false; if ns.GatherRefresh then ns.GatherRefresh() end end },
+            { t = "toggle", label = "투명 레이더", hint = "길을 따라갈 때 캐릭터 둘레에 크게 · 마우스 통과 · 위 = 보는 쪽 · 단축키 (게임 단축키 › 애드온 › 르엘 UI) · /채집길 레이더",
+              get = function() return not (ns.db.gather and ns.db.gather.radar == false) end,
+              set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.radar = v and true or false; ns.db.gather.radarOff = nil; if ns.GatherRefresh then ns.GatherRefresh() end end },
+            { t = "slider", label = "레이더 크기", noPeek = true, min = 160, max = 600, fmt = "%d",
+              get = function() return tonumber(ns.db.gather and ns.db.gather.radarR) or 380 end,
+              set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.radarR = v end },
+            { t = "slider", label = "레이더 거리 (m)", noPeek = true, min = 60, max = 600, fmt = "%d",
+              get = function() return tonumber(ns.db.gather and ns.db.gather.radarYd) or 320 end,
+              set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.radarYd = v end },
+            { adv = true, t = "toggle", label = "전투 중에도 레이더 진하게", hint = "끄면 전투 중엔 레이더가 흐려져요",
+              get = function() return ns.db.gather and ns.db.gather.radarFight == true end,
+              set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.radarFight = v and true or false; if ns.GatherRefresh then ns.GatherRefresh() end end },
+            { t = "toggle", label = "채집 자리 자료로 길 채우기", hint = "포에버 채집 자리 2만 2천 곳 (GatherLite 자료) + Questie · 처음 가는 지역도 바로 길 · 내 숙련도로 캘 수 있는 것만",
+              get = function() return not (ns.db.gather and ns.db.gather.questie == false) end,
+              set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.questie = v and true or false; if ns.GatherRefresh then ns.GatherRefresh() end end },
+            { t = "toggle", label = "미니맵 정류장 점", hint = "지금 갈 곳 = 숨쉬는 고리 · 다음 곳 = 잎 · 보석 · 방금 캔 곳 = 회색 점",
+              get = function() return not (ns.db.gather and ns.db.gather.mmDots == false) end,
+              set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.mmDots = v and true or false end },
+            { t = "toggle", label = "다음 자리에 곡괭이 · 삽 표시", hint = "다음 정류장 위에 도구질 표시가 떠요 · 게임 경유지 핀을 써서 지도에 노란 마름모가 같이 생겨요 (기본 끔)",
+              get = function() return ns.db.gather and ns.db.gather.beacon == true end,
+              set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.beacon = v and true or false; if ns.GatherRefresh then ns.GatherRefresh() end end },
+            { adv = true, t = "button", label = "이 지역 캔 자리 지우기", run = function() SlashCmdList.LEELGATHER("지우기") end },
+        },
+    },
+    {
+        key = "LeelUI_Raid", builtin = true, cat = "party",
+        title = "레이드 프레임", sub = "파티 칸 모양 그대로 작게", icon = "hb_party",
+        desc = "르엘 레이드 프레임. 파티 칸과 같은 모양 · 그룹마다 한 줄 · 해제 키 · 클릭 주문 그대로.\n왼쪽 스위치는 다시 불러오기 후 적용 · 자리 옮기기는 이동 모드.",
+        onoff = { reload = true, get = function() return ns.db.raid ~= false end,
+                  set = function(v) ns.db.raid = v and true or false end },
+        items = {
+            { t = "seg", label = "방향", hint = "세로 = 그룹마다 세로 한 줄 (블리자드 기본과 같아요) · 가로 = 그룹마다 가로 한 줄",
+              options = { { "세로", "col" }, { "가로", "row" } },
+              get = function() return ns.db.raidDir or "col" end,
+              set = function(v) ns.db.raidDir = v; if ns.RaidLayout then ns.RaidLayout() end end },
+            { t = "slider", label = "레이드 프레임 크기", min = 50, max = 150,
+              get = function() return math.floor((ns.db.raidScale or ns.db.partyScale or 0.75) * 100 + 0.5) end,
+              set = function(v) if ns.SetRaidScale then ns:SetRaidScale(v / 100) else ns.db.raidScale = v / 100 end end },
+            { t = "slider", label = "칸 가로", noPeek = true, min = 70, max = 180, fmt = "%d",
+              get = function() return tonumber(ns.db.raidW) or 104 end,
+              set = function(v) ns.db.raidW = v; if ns.ApplyRaidCells then ns:ApplyRaidCells() end end },
+            { t = "slider", label = "칸 세로", noPeek = true, min = 30, max = 90, fmt = "%d",
+              get = function() return tonumber(ns.db.raidH) or 56 end,
+              set = function(v) ns.db.raidH = v; if ns.ApplyRaidCells then ns:ApplyRaidCells() end end },
+            { t = "slider", label = "칸 사이", noPeek = true, min = 0, max = 16, fmt = "%d",
+              get = function() return tonumber(ns.db.raidGap) or 4 end,
+              set = function(v) ns.db.raidGap = v; if ns.RaidLayout then ns.RaidLayout() end end },
+            { t = "toggle", label = "그룹 번호", hint = "줄마다 1 · 2 · 3 …",
+              get = function() return ns.db.raidLabels ~= false end,
+              set = function(v) ns.db.raidLabels = v and true or false; if ns.RaidLayout then ns.RaidLayout() end end },
+            { t = "button", label = "미리 보기 (가짜 20인 · 끌어서 옮기기)",
+              run = function() if ns.SetRaidPreview and ns.raid then ns:SetRaidPreview(not ns.raid.preview) end end },
+            { adv = true, t = "toggle", label = "기본 레이드 창 숨기기", hint = "다시 불러오기 후 적용",
+              get = function() return ns.db.raidHideBlizzard ~= false end,
+              set = function(v) ns.db.raidHideBlizzard = v and true or false; StaticPopup_Show("LEELUI_HUB_RELOAD") end },
+            { adv = true, t = "button", label = "위치 초기화",
+              run = function() ns.db.raidPoint = nil; if ns.ApplyRaidPosition then ns:ApplyRaidPosition() end; Print("레이드 프레임 위치를 처음대로 돌렸어요.") end },
+        },
+    },
+    {
         key = "LeelUI_LFG", builtin = true, cat = "party",
         title = "파티 찾기", sub = "신청한 사람 위치 · 거리", icon = "hb_search",
         desc = "게임 파티 찾기 목록에서 신청한 사람이 어디 있는지 보여줘요.\n던전 이름 옆에 지역 · 메모 옆에 거리 말 (같은 곳 · 던전 안 · 입구 · 멀리).",
@@ -1926,6 +2024,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.73", "르엘 타이머 · 채집 길잡이 · 파티 해제 표시", "르엘 타이머 = 고른 버프 · 디버프 · 소환물이 끝나 가면 카드 (허브 미리 보기 · 전체 시간 보기) · 채집 길잡이 = 가까운 약초 · 광맥부터 길 (자료: GatherLite · MIT · Wuild) · 파티 칸 해제할 디버프가 체력 줄 위에서 줄어들기 · BiS 던전 위치 칩 · 던전 경로 초기화 · 영어 번역" },
     { "1.3.72", "Questie 추적창이 안 보이던 것 고침", "Questie 설정에서 추적창을 켜면 르엘도 Questie 목록으로 (블리자드 목록 숨김) · 처음 설치 땐 Questie 설정 그대로 · 목록 바꿀 때 다시 불러오기 확인 창" },
     { "1.3.71", "파티 칸 오류 고침", "단축바 · 키를 바꾸거나 파티를 맺을 때 나던 오류 고침 · 칸 위 단축바 도움 주문이 마우스 올린 파티원에게 제대로" },
     { "1.3.70", "파티 칸 새 모양 · 키 해제 · 클릭 주문 · 처음 설정", "반투명 칸 + 직업 아이콘 배경 · 늘 5인 · 탱 → 딜 → 힐 순서 · 칸에 올리고 키 하나로 해제 (전투 밖은 알아서) · 클릭 / 키로 힐 · 버프 · 단축키 창 (진짜 칸으로 시험) · 처음 파티 3단계 설정 · 칸 위에선 단축바 도움 주문도 그 파티원에게 · BiS 던전 이름 · 경로 지도 정리" },
@@ -2009,6 +2108,7 @@ local NEWS = {
 -- 미리 보기 단추: 기능마다 게임 안에서 진짜 모습 띄우기
 local PREVIEW = {
     LeelUI_BuffRing = { "게임에서 보기", function() if SlashCmdList.LEELBUFFPOR then SlashCmdList.LEELBUFFPOR() end end },
+    LeelUI_Timer = { "게임에서 보기 (8초)", function() if ns.TimerPreview then ns.TimerPreview() end end },
     LeelUI = { "각성 미리 보기", function() if SlashCmdList.LEELAWAKE then SlashCmdList.LEELAWAKE("") end end },
     LeelUI_Party = { "가짜 파티 띄우기", function()
         if InCombatLockdown() then Print("전투가 끝나면 볼 수 있어요.") return end
@@ -6355,6 +6455,73 @@ PV.LeelUI_BuffRing = function(st)
         if s ~= self.sig then self.sig = s; Build() end
         local sw, sh = st:GetWidth() or 640, st:GetHeight() or 160
         self:SetScale(math.max(0.6, math.min(1.4, (sw - 16) / 520, (sh - 10) / 170)))
+    end
+    return v
+end
+
+-- 르엘 타이머: 진짜 카드로 · 지금 설정(뜨는 때 · 빨강 · 쌓이는 방향) 그대로 시간이 흘러요
+PV.LeelUI_Timer = function(st)
+    local v = CreateFrame("Frame", nil, st); v:SetSize(560, 190); v:SetPoint("CENTER")
+    v.cards = {}
+    local col = CreateFrame("Frame", nil, v); col:SetSize(250, 186); col:SetPoint("RIGHT", v, "RIGHT", -20, 0)
+    v.note = ns.Font(v, 11, C.tx2); v.note:SetPoint("LEFT", v, "LEFT", 20, 0); v.note:SetWidth(250); v.note:SetJustifyH("LEFT")
+    v.clock = ns.Font(v, 12.5, C.accHi); v.clock:SetPoint("BOTTOMLEFT", v.note, "TOPLEFT", 0, 8)
+    local T0 = GetTime()
+    local function Build()
+        for _, c in pairs(v.cards) do c:Hide(); c.shown = nil end
+        v.items = ns.TimerSamples and ns.TimerSamples() or {}
+        v.ex = v.items.ex
+        for i, e in ipairs(v.items) do
+            local c = v.cards[i] or (ns.TimerNewCard and ns.TimerNewCard(col))
+            v.cards[i] = c
+            e.ph = (i - 1) * 4.5   -- 서로 다른 때에 걸어요
+        end
+    end
+    v:SetScript("OnUpdate", function(self, el)
+        self.acc = (self.acc or 0) + el
+        if self.acc < 0.05 then return end
+        self.acc = 0
+        local d = ns.TimerDB and ns.TimerDB() or {}
+        local warn, red = d.warn or 5, d.red or 3
+        local t = GetTime() - T0
+        local list = {}
+        for i, e in ipairs(self.items or {}) do
+            local cyc = e.total + 2.5
+            local rem = e.total - ((t + e.ph) % cyc)
+            local c = self.cards[i]
+            if c then
+                if rem > 0 and (warn == 0 or rem <= warn) then
+                    e.rem = rem; list[#list + 1] = { e = e, c = c }
+                else
+                    c:Hide(); c.apulse:Stop(); c.shown = nil
+                end
+            end
+        end
+        table.sort(list, function(a, b) return a.e.rem < b.e.rem end)
+        local up = d.grow ~= "down"
+        -- 카드 묶음을 칸 가운데에 (아래로 잘리지 않게)
+        local half = (#list * 58 - 6) / 2
+        for n, it in ipairs(list) do
+            local c = it.c
+            c:ClearAllPoints()
+            if up then c:SetPoint("BOTTOMRIGHT", col, "RIGHT", 0, -half + (n - 1) * 58)
+            else c:SetPoint("TOPRIGHT", col, "RIGHT", 0, half - (n - 1) * 58) end
+            if not c.shown then c.shown = true; c:SetAlpha(1); c:Show() end
+            if ns.TimerPaint then pcall(ns.TimerPaint, c, it.e) end
+        end
+        self.clock:SetText(("전투 %.1f초"):format(t % 60))
+        self.note:SetText(((warn == 0) and "카드가 뜨는 때 · 전체: 걸자마자 끝날 때까지" or ("카드가 뜨는 때 · 끝나기 " .. warn .. "초 전"))
+            .. "\n빨강 · 두근 · " .. red .. "초 아래"
+            .. "\n쌓이는 방향 · " .. ((d.grow == "down") and "아래로" or (d.grow == "up") and "위로" or "자동")
+            .. (self.ex and "\n\n|cfff2b3c2예시예요 · [볼 주문 고르기]로 내 주문을 넣어 보세요|r" or ""))
+    end)
+    function v:Update()
+        local sig = {}
+        for _, e in ipairs(ns.TimerSamples and ns.TimerSamples() or {}) do sig[#sig + 1] = e.key end
+        sig = table.concat(sig, "|")
+        if sig ~= self.sig then self.sig = sig; Build() end
+        local sw, sh = st:GetWidth() or 640, st:GetHeight() or 160
+        self:SetScale(math.max(0.55, math.min(1.2, (sw - 16) / 560, (sh - 6) / 190)))
     end
     return v
 end

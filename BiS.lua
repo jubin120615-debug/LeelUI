@@ -9,6 +9,28 @@ local _, ns = ...
 local C = ns.C
 local L = function(s) return ns.L and ns.L(s) or s end
 local B   -- ns.BiSData (BiSData.lua)
+-- 얻는 곳 바로잡기 (2026-12): 같은 지역을 나눠 쓰는 던전(혈투의 전장 · 검은바위 첨탑)에서 날개가 틀린 몹 · 우두머리 자리가 빠진 몹
+--   [몹 번호] = { 맞는 던전, 경로 멈춤 }
+do
+    local FIX = {
+        [14324] = { "diremaul_north", 6 },   -- 공물 (정찰병 초루쉬) → 혈투의 전장 북쪽
+        [14349] = { "diremaul_west", 6 },    -- 핌기브 → 혈투의 전장 서쪽 (군주 헬누라스 방)
+        [10339] = { "upperblackrock", 5 },   -- 기스 → 검은바위 첨탑 상층 (렌드 싸움)
+        [10899] = { "upperblackrock", 3 },   -- 고랄루크 앤빌크랙 → 검은바위 첨탑 상층
+        [16080] = { "upperblackrock", 0 },   -- 모르 그레이후프 → 검은바위 첨탑 상층
+        -- 경로 지도에 다른 이름으로 실린 우두머리 (그 우두머리 멈춤으로)
+        [643] = { "deadmines", 3 },          -- 스니드 (스니드의 벌목기)
+        [250660] = { "ruinsoflordaeron", 2 }, -- 남작 = 도살자
+        [261316] = { "hallofthanes", 2 },    -- 마그마투스 = 인퍼르누스
+    }
+    local D = ns.BiSData
+    for _, t in pairs(D and D.items or {}) do
+        for _, src in ipairs(t[13] or {}) do
+            local f = src[1] == "d" and FIX[src[2]]
+            if f then src[4], src[5] = f[1], f[2] end
+        end
+    end
+end
 -- 이 게임 버전엔 GetItemInfo · GetItemInfoInstant 가 C_Item 안에만 있어요
 local GetItemInfo = (C_Item and C_Item.GetItemInfo) or _G.GetItemInfo
 local GetItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
@@ -1410,6 +1432,24 @@ local function Build()
     D.name = ns.Font(D, 17); D.name:SetPoint("TOPLEFT", 72, -18); D.name:SetJustifyH("LEFT"); D.name:SetWidth(330)
     D.sub = ns.Font(D, 11.5, DIM); D.sub:SetPoint("TOPLEFT", 72, -42)
     D.tag = Chip(D); D.tag:SetPoint("TOPRIGHT", -16, -20)
+    -- 던전 입구 지역 칩 (14안): 「지금 레벨에 딱」 왼쪽 · 누르면 세계 지도 + 입구 길잡이
+    D.loc = CreateFrame("Button", nil, D); D.loc:SetHeight(17)
+    D.loc.bg = ns.RoundRect(D.loc, 8.5, C.acc, "BACKGROUND", 2, 0); D.loc.bg:SetColor(C.acc, 0.2)
+    D.loc.edge = ns.RoundRect(D.loc, 8.5, C.acc, "BACKGROUND", 0, 0); D.loc.edge:SetColor(C.acc, 0.55)
+    D.loc.bg2 = ns.RoundRect(D.loc, 7.5, { 0.12, 0.08, 0.09 }, "BACKGROUND", 1, 1)
+    D.loc.ic = D.loc:CreateTexture(nil, "ARTWORK"); D.loc.ic:SetTexture(ns.MEDIA .. "pin"); D.loc.ic:SetSize(10, 10); D.loc.ic:SetPoint("LEFT", 7, 0)
+    D.loc.ic:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1)
+    D.loc.fs = ns.Font(D.loc, 10.5, { 0.97, 0.82, 0.86 }); D.loc.fs:SetShadowColor(0, 0, 0, 0); D.loc.fs:SetPoint("LEFT", D.loc.ic, "RIGHT", 3, 0)
+    D.loc:SetPoint("RIGHT", D.tag, "LEFT", -6, 0)
+    D.loc:SetScript("OnEnter", function(self)
+        self.bg:SetColor(C.acc, 0.35)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText(self.fs:GetText() or "")
+        GameTooltip:AddLine(L(self.xy and "누르면 세계 지도에 입구를 보여 주고 길잡이를 꽂아요" or "누르면 그 지역 세계 지도를 열어요"), 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    D.loc:SetScript("OnLeave", function(self) self.bg:SetColor(C.acc, 0.2); GameTooltip:Hide() end)
+    D.loc:SetScript("OnClick", function(self) if self.key then ns.BiSShowEntrance(self.key) end end)
+    D.loc:Hide()
     -- 던전 상세 머리: 그 던전 로딩 그림 띠 (A안) · 아래로 갈수록 · 왼쪽 글씨 쪽은 판 색으로 녹아요
     D.band = D:CreateTexture(nil, "BACKGROUND", nil, 2)
     D.band:SetPoint("TOPLEFT", 1, -1); D.band:SetPoint("TOPRIGHT", -1, -1); D.band:SetHeight(92)
@@ -1514,6 +1554,7 @@ local function DetailReset(D)
     for _, a in ipairs(D.dl or {}) do a:Hide() end
     for _, c in ipairs(D.chips or {}) do c:Hide() end
     D.icon:Hide(); D.tag:Hide(); D.name:SetText(""); D.sub:SetText(""); D.empty:Hide()
+    if D.loc then D.loc:Hide() end
     if D.band then D.band:Hide(); D.shade:Hide() end
     for _, cd in ipairs(D.cards or {}) do cd:Hide() end
     D.name:ClearAllPoints(); D.name:SetPoint("TOPLEFT", 72, -18)
@@ -2309,6 +2350,56 @@ end
 SLASH_LEELBISART1 = "/르엘던전그림"
 SlashCmdList.LEELBISART = function() ns.BiSArtTest() end
 
+-- 던전 입구 (세계 지도 번호 · x · y %): 클래식 던전은 알려진 입구 자리 · 포에버 새 던전은 던전 지도의 위 지도로
+ns.BIS_ENTRANCE = {
+    ragefire = { 1454, 52.0, 49.5 }, deadmines = { 1436, 42.6, 71.6 }, wailingcaverns = { 1413, 46.0, 36.6 },
+    shadowfang = { 1421, 44.8, 67.8 }, blackfathom = { 1440, 14.2, 13.9 }, stockade = { 1453 },
+    razorfenkraul = { 1413, 42.3, 89.9 }, gnomeregan = { 1426, 24.3, 39.8 },
+    sm_graveyard = { 1420, 84.0, 30.6 }, sm_library = { 1420, 84.0, 30.6 }, sm_armory = { 1420, 84.0, 30.6 }, sm_cathedral = { 1420, 84.0, 30.6 },
+    razorfendowns = { 1413, 50.8, 92.9 }, uldaman = { 1418, 44.6, 12.1 }, zulfarrak = { 1446, 38.7, 20.0 },
+    maraudon = { 1443, 29.1, 62.5 }, sunkentemple = { 1435, 70.0, 54.8 },
+    blackrockdepths = { 1428, 29.4, 38.3 }, lowerblackrock = { 1428, 29.4, 38.3 }, upperblackrock = { 1428, 29.4, 38.3 },
+    moltencore = { 1428, 29.4, 38.3 }, blackwinglair = { 1428, 29.4, 38.3 },
+    diremaul_east = { 1444, 59.2, 45.1 }, diremaul_west = { 1444, 59.2, 45.1 }, diremaul_north = { 1444, 59.2, 45.1 },
+    scholomance = { 1422, 69.7, 73.2 }, stratholme = { 1423, 27.2, 11.6 }, stratholme_ud = { 1423, 43.6, 19.4 },
+    onyxia = { 1445, 52.6, 77.0 }, zulgurub = { 1434, 53.9, 17.6 },
+    ruinsofahnqiraj = { 1451, 28.6, 92.4 }, templeofahnqiraj = { 1451, 28.6, 92.4 }, naxxramas = { 1423, 39.9, 25.8 },
+}
+function ns.BiSEntrance(key)
+    local e = ns.BIS_ENTRANCE[key]
+    if e then return e[1], e[2], e[3] end
+    -- 새 던전: 던전 지도(층)의 위 지도 = 입구가 있는 지역 (자리는 몰라요)
+    local LD = _G.LeelMapDungeonData
+    for _, d in ipairs(LD and LD.dungeons or {}) do
+        if d.key == key and d.floors and d.floors[1] then
+            local m = d.floors[1]
+            for _ = 1, 4 do
+                local info = C_Map.GetMapInfo(m)
+                if not info or not info.parentMapID or info.parentMapID == 0 then return nil end
+                m = info.parentMapID
+                local pi = C_Map.GetMapInfo(m)
+                if pi and pi.mapType == (Enum.UIMapType and Enum.UIMapType.Zone or 3) then return m end
+            end
+        end
+    end
+end
+function ns.BiSShowEntrance(key)
+    local m, x, y = ns.BiSEntrance(key)
+    if not m then return end
+    if InCombatLockdown and InCombatLockdown() then ns.Print(L("전투가 끝나고 열어 주세요.")) return end
+    if x and C_Map.CanSetUserWaypointOnMap and C_Map.CanSetUserWaypointOnMap(m) then
+        pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(m, x / 100, y / 100))
+        pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
+    end
+    if not WorldMapFrame:IsShown() then pcall(ToggleWorldMap) end
+    pcall(WorldMapFrame.SetMapID, WorldMapFrame, m)
+    local info = C_Map.GetMapInfo(m)
+    local nm
+    for _, d in ipairs(_G.LeelMapDungeonData and _G.LeelMapDungeonData.dungeons or {}) do if d.key == key then nm = (ns.EnOn and ns.EnOn()) and d.en or d.ko end end
+    if x then ns.Print((L("%s 입구에 길잡이를 꽂았어요 · %s %.0f, %.0f")):format(nm or key, info and info.name or "", x, y))
+    else ns.Print((L("%s 는 %s 에 있어요 (입구 자리는 지도에서 확인해 주세요)")):format(nm or key, info and info.name or "")) end
+end
+
 local function DungeonList()
     local LD = _G.LeelMapDungeonData
     local _, _, _, lv = Me()
@@ -2430,6 +2521,16 @@ local function DetailDungeon(dg)
     D.name:SetText(dg.name); D.name:SetTextColor(C.tx[1], C.tx[2], C.tx[3])
     D.sub:SetText((L("%d~%d레벨 · 드랍 %d개 · BiS %d · 업그레이드 %d")):format(dg.lo, dg.hi, dg.nall, dg.nb, dg.nu))
     if dg.away == 0 then D.tag:Set(L("지금 레벨에 딱"), GREEN, true) else D.tag:Set((L("%d레벨 차이")):format(dg.away), DIM, false) end
+    do
+        local m, x, y = ns.BiSEntrance(dg.key)
+        local info = m and C_Map.GetMapInfo(m)
+        if info and info.name then
+            D.loc.key, D.loc.xy = dg.key, x and true or nil
+            D.loc.fs:SetText(info.name)
+            D.loc:SetWidth(7 + 10 + 3 + (D.loc.fs:GetStringWidth() or 40) + 8)
+            D.loc:Show()
+        end
+    end
     local q = Query()
     local out = DungeonDrops(dg.key)
     local stops = {}

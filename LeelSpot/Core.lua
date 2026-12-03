@@ -153,6 +153,60 @@ local lt = lb:CreateAnimation("Translation"); lt:SetOffset(0, 3); lt:SetDuration
 local lg = lglow:CreateAnimationGroup(); lg:SetLooping("BOUNCE")
 local la = lg:CreateAnimation("Alpha"); la:SetFromAlpha(0.15); la:SetToAlpha(0.45); la:SetDuration(0.7); la:SetSmoothing("IN_OUT")
 
+----------------------------------------------------------------------
+-- 채집 · 채광 모드 (르엘 UI): 고른 약초 · 광맥 위에 빙글빙글 도는 금화 (퀘스트 이름표 대신)
+----------------------------------------------------------------------
+local coin = CreateFrame("Frame", "LeelSpotCoin", UIParent)
+coin:SetFrameStrata("MEDIUM"); coin:SetSize(40, 40); coin:Hide()
+local cglow = coin:CreateTexture(nil, "BACKGROUND")
+cglow:SetTexture(MEDIA .. "glow"); cglow:SetPoint("CENTER"); cglow:SetSize(72, 72); cglow:SetBlendMode("ADD")
+cglow:SetVertexColor(1, 0.78, 0.3, 0.55)
+-- 반짝이 별 4개: 금화 둘레에서 번갈아 반짝
+for k, o in ipairs({ { -20, 14 }, { 21, 10 }, { -14, -16 }, { 18, -18 } }) do
+    local st = coin:CreateTexture(nil, "OVERLAY"); st:SetTexture(MEDIA .. "star"); st:SetBlendMode("ADD")
+    st:SetSize(13, 13); st:SetPoint("CENTER", o[1], o[2]); st:SetVertexColor(1, 0.95, 0.7, 1); st:SetAlpha(0)
+    local sg = st:CreateAnimationGroup(); sg:SetLooping("REPEAT")
+    local s1 = sg:CreateAnimation("Alpha"); s1:SetFromAlpha(0); s1:SetToAlpha(1); s1:SetDuration(0.25); s1:SetStartDelay(k * 0.3); s1:SetOrder(1)
+    local s2 = sg:CreateAnimation("Alpha"); s2:SetFromAlpha(1); s2:SetToAlpha(0); s2:SetDuration(0.35); s2:SetOrder(2)
+    local s3 = sg:CreateAnimation("Scale"); s3:SetDuration(0.6); s3:SetOrder(1)
+    if s3.SetScaleFrom then s3:SetScaleFrom(0.4, 0.4); s3:SetScaleTo(1.4, 1.4) end
+    sg:Play()
+end
+local ctex = coin:CreateTexture(nil, "ARTWORK")
+ctex:SetTexture(MEDIA .. "coin"); ctex:SetPoint("CENTER"); ctex:SetSize(38, 38)
+-- 빙글: 가로로 좁아졌다 넓어졌다 (동전이 도는 것처럼) · 통통 · 빛 숨쉬기
+local cs = ctex:CreateAnimationGroup(); cs:SetLooping("BOUNCE")
+local csa = cs:CreateAnimation("Scale"); csa:SetDuration(0.45); csa:SetSmoothing("IN_OUT")
+if csa.SetScaleFrom then csa:SetScaleFrom(1, 1); csa:SetScaleTo(0.06, 1) else csa:SetFromScale(1, 1); csa:SetToScale(0.06, 1) end
+local cb = coin:CreateAnimationGroup(); cb:SetLooping("BOUNCE")
+local cbt = cb:CreateAnimation("Translation"); cbt:SetOffset(0, 5); cbt:SetDuration(0.8); cbt:SetSmoothing("IN_OUT")
+local cg = cglow:CreateAnimationGroup(); cg:SetLooping("BOUNCE")
+local cga = cg:CreateAnimation("Alpha"); cga:SetFromAlpha(0.45); cga:SetToAlpha(1); cga:SetDuration(0.9); cga:SetSmoothing("IN_OUT")
+local cname = coin:CreateFontString(nil, "OVERLAY")
+LeelFont(cname, 12, "OUTLINE"); cname:SetTextColor(1, 0.86, 0.45); cname:SetPoint("TOP", coin, "BOTTOM", 0, -2)
+local function HideCoin()
+    if not coin:IsShown() then return end
+    cs:Stop(); cb:Stop(); cg:Stop(); coin:ClearAllPoints(); coin:Hide()
+end
+local function ShowCoin(plate, name, kind)
+    coin:ClearAllPoints()
+    local okA = plate and pcall(coin.SetPoint, coin, "BOTTOM", plate, "CENTER", 0, 30 + ((db and db.y) or 0))
+    if not okA then coin:ClearAllPoints(); coin:SetPoint("CENTER", UIParent, "CENTER", 0, (db and db.fy) or 140) end
+    coin:SetScale((db and db.size) or 1)
+    cname:SetText(name or "")
+    if kind == "ore" then cname:SetTextColor(1, 0.86, 0.45) else cname:SetTextColor(0.62, 1, 0.6) end
+    coin:Show()
+    if not cs:IsPlaying() then cs:Play(); cb:Play(); cg:Play() end
+end
+local function GatherNode()
+    local G = _G.LeelUI
+    if not (G and G.GatherModeOn and G.GatherIsNode and G.GatherModeOn()) then return end
+    local ok, nm = pcall(UnitName, "softinteract")
+    if not ok or type(nm) ~= "string" or (issecretvalue and issecretvalue(nm)) then return end
+    local kind = G.GatherIsNode(nm)
+    if kind then return nm, kind end
+end
+
 local lootOpen = false
 local previewUntil = 0
 local function Previewing() return GetTime() < previewUntil end
@@ -411,6 +465,7 @@ local function Mute(plate)
 end
 
 local function Detach()
+    HideCoin()
     curPlate = nil
     ag:Stop()
     pill:ClearAllPoints()
@@ -438,7 +493,9 @@ end
 
 local retrying = false
 local function Refresh()
-    SetCorpsePlate(db and db.on ~= false and db.loot ~= false and not lootOpen and HasSoft() and LootableCorpse())
+    -- 이름표판 켜기: 주울 시체 · 채집 모드의 약초 · 광맥 (금화를 그 위에 붙이려고)
+    SetCorpsePlate(db and db.on ~= false and not lootOpen and HasSoft()
+        and ((db.loot ~= false and LootableCorpse()) or GatherNode() ~= nil))
     if db and Previewing() and not LootableCorpse() then Mute(nil); Detach(); ShowPreview() return end
     if not db or not db.on then Mute(nil); Detach(); HideLoot() return end
     if not HasSoft() then Mute(nil); Detach(); HideLoot() return end
@@ -467,6 +524,18 @@ local function Refresh()
     end)
     if okG and not isObj then Mute(nil); Detach() return end
     Mute(plate)
+
+    -- 채집 · 채광 모드: 약초 · 광맥이면 금화만
+    local gName, gKind = GatherNode()
+    if gName then
+        Detach()
+        ShowCoin(plate, gName, gKind)
+        if not plate and not retrying then
+            retrying = true
+            C_Timer.After(0.25, function() retrying = false; Refresh() end)
+        end
+        return
+    end
 
     local a, b = FindProgress()
     if not a and not db.all then Detach() return end

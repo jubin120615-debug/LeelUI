@@ -1719,3 +1719,17 @@ SlashCmdList.LEELNPMARK = function()
     end
     if n == 0 then P("르엘 이름표가 하나도 없어요 (르엘 이름표가 켜져 있어야 해요)") end
 end
+
+-- 지운 기능 정리 (아군 이름 직업 색 · 2026-12): 그때 바꿔 둔 게임 설정을 원래 값으로 한 번 돌려놔요
+do
+    local fx = CreateFrame("Frame")
+    fx:RegisterEvent("PLAYER_LOGIN")
+    fx:SetScript("OnEvent", function()
+        local db = ns.db
+        if not db then return end
+        if type(db.npFNSaved) == "table" then
+            for k, v in pairs(db.npFNSaved) do pcall(SetCVar, k, v) end
+        end
+        db.npFNSaved, db.npFriendNames = nil, nil
+    end)
+end
