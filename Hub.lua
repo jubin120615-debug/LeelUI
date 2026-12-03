@@ -1254,6 +1254,27 @@ local MODULES = {
         },
     },
     {
+        key = "LeelUI_Sunip", builtin = true, cat = "party",
+        title = "선입 보드", sub = "파티원마다 선입 1개 · 템이 뜨면 알림", icon = "hb_loot",
+        desc = "파티원을 누르고 던전 → 우두머리 → 템 순서로 선입을 정해요 (1명 1개 · 한 템은 한 사람만).\n르엘 쓰는 파티원끼리 보드를 함께 봐요 · [파티에 알리기] = 파티 채팅으로 모두의 선입.\n선입 템이 주사위에 뜨면 파티 채팅 한 줄 + 르엘 주사위 카드에 \"○○ 님 선입 · 포기해요\" · 골드 없이 찜과 알림만 · /선입",
+        onoff = { get = function() return not (ns.db.sunip and ns.db.sunip.on == false) end,
+                  set = function(v) ns.db.sunip = ns.db.sunip or {}; ns.db.sunip.on = v and true or false; if ns.SunipButtonUpdate then ns.SunipButtonUpdate() end end },
+        items = {
+            { t = "button", label = "선입 보드 열기 (/선입)", run = function() if ns.SunipToggle then ns.SunipToggle() end end },
+            { t = "button", label = "시험해 보기 (가짜 파티 · /선입 시험)", run = function() if ns.SunipTest then ns.SunipTest() end end },
+            { t = "toggle", label = "선입 템이 뜨면 파티 채팅으로 알리기", hint = "르엘 쓰는 사람 중 한 명만 말해요 (파티장 먼저)",
+              get = function() return not (ns.db.sunip and ns.db.sunip.chat == false) end,
+              set = function(v) ns.db.sunip = ns.db.sunip or {}; ns.db.sunip.chat = v and true or false end },
+            { t = "toggle", label = "주사위 카드에 누구 선입인지", hint = "내 선입 = 입찰 ★ · 남의 선입 = 포기 ★",
+              get = function() return not (ns.db.sunip and ns.db.sunip.rec == false) end,
+              set = function(v) ns.db.sunip = ns.db.sunip or {}; ns.db.sunip.rec = v and true or false end },
+            { t = "toggle", label = "파티 창 옆 선입 단추", hint = "파티에 있을 때만 보여요",
+              get = function() return not (ns.db.sunip and ns.db.sunip.btn == false) end,
+              set = function(v) ns.db.sunip = ns.db.sunip or {}; ns.db.sunip.btn = v and true or false; if ns.SunipButtonUpdate then ns.SunipButtonUpdate() end end },
+            { t = "button", label = "파티 채팅으로 지금 선입 알리기", run = function() if ns.SunipAnnounce then ns.SunipAnnounce() end end },
+        },
+    },
+    {
         key = "LeelUI_Party", builtin = true, cat = "party",
         title = "파티 프레임", sub = "둥근 파티 창", icon = "hb_party",
         desc = "르엘 파티 프레임. 왼쪽 스위치는 다시 불러오기 후 적용.\n자리 옮기기는 아래 '이동 모드'.",
@@ -2024,6 +2045,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.74", "선입 보드 · 개구리 변신 해제 표시", "선입 보드 (/선입) = 파티원마다 선입 1개 · 던전 → 우두머리 → 템 · 르엘끼리 공유 · 파티에 알리기 · 선입 템이 뜨면 채팅 + 주사위 카드에 누구 선입 · 주사위 토끼 단추에 선입 단추 · /선입 시험 · 파티 칸 사술 같은 마법 디버프도 표시 · /르엘파티 기록" },
     { "1.3.73", "르엘 타이머 · 채집 길잡이 · 파티 해제 표시", "르엘 타이머 = 고른 버프 · 디버프 · 소환물이 끝나 가면 카드 (허브 미리 보기 · 전체 시간 보기) · 채집 길잡이 = 가까운 약초 · 광맥부터 길 (자료: GatherLite · MIT · Wuild) · 파티 칸 해제할 디버프가 체력 줄 위에서 줄어들기 · BiS 던전 위치 칩 · 던전 경로 초기화 · 영어 번역" },
     { "1.3.72", "Questie 추적창이 안 보이던 것 고침", "Questie 설정에서 추적창을 켜면 르엘도 Questie 목록으로 (블리자드 목록 숨김) · 처음 설치 땐 Questie 설정 그대로 · 목록 바꿀 때 다시 불러오기 확인 창" },
     { "1.3.71", "파티 칸 오류 고침", "단축바 · 키를 바꾸거나 파티를 맺을 때 나던 오류 고침 · 칸 위 단축바 도움 주문이 마우스 올린 파티원에게 제대로" },

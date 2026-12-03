@@ -2365,6 +2365,66 @@ ns.BIS_ENTRANCE = {
     onyxia = { 1445, 52.6, 77.0 }, zulgurub = { 1434, 53.9, 17.6 },
     ruinsofahnqiraj = { 1451, 28.6, 92.4 }, templeofahnqiraj = { 1451, 28.6, 92.4 }, naxxramas = { 1423, 39.9, 25.8 },
 }
+-- 선입 보드가 불러요: 던전 그림 (경로 · 우리 그림인지 · 가로:세로)
+function ns.BiSDungeonArt(key)
+    B = B or ns.BiSData
+    local art = key and DungeonArt(key)
+    if not art then return nil end
+    local own = OWN_ART[key] or (DB().art and DB().art[key])
+    local aspect = own and 4 or (art:find("Wide", 1, true) and 16 / 9 or 4 / 3)
+    return art, own and true or false, aspect
+end
+-- 선입 보드가 불러요: 드랍이 있는 던전 목록 · 던전 하나의 우두머리별 템
+function ns.BiSSunipDungeons()
+    B = B or ns.BiSData
+    if not B then return {} end
+    local LD = _G.LeelMapDungeonData
+    local out = {}
+    for key in pairs(DropIndex()) do
+        local info
+        if LD then for _, d in ipairs(LD.dungeons) do if d.key == key then info = d break end end end
+        out[#out + 1] = { key = key, name = info and ((ns.EnOn and ns.EnOn()) and info.en or info.ko) or key,
+            lo = info and info.lv and info.lv[1] or 0, hi = info and info.lv and info.lv[2] or 60 }
+    end
+    table.sort(out, function(a, b)
+        if a.lo ~= b.lo then return a.lo < b.lo end
+        if a.hi ~= b.hi then return a.hi < b.hi end
+        return tostring(a.name) < tostring(b.name)
+    end)
+    return out
+end
+function ns.BiSSunipBosses(key)
+    B = B or ns.BiSData
+    local list = B and key and DropIndex()[key]
+    if not list then return {} end
+    local by, seen = {}, {}
+    for _, e in ipairs(list) do
+        local st = e.stop or 0
+        if not seen[e.id .. ":" .. st] then
+            seen[e.id .. ":" .. st] = true
+            by[st] = by[st] or {}
+            table.insert(by[st], e.id)
+        end
+    end
+    local out = {}
+    for st, ids in pairs(by) do
+        table.sort(ids, function(a, b)
+            local ta, tb = It(a), It(b)
+            local qa, qb = ta and ta[8] or 1, tb and tb[8] or 1
+            if qa ~= qb then return qa > qb end
+            return a < b
+        end)
+        local nm = st > 0 and BossName(key, st) or nil
+        local num = nm and tonumber(nm:match("^(%d+) · "))
+        nm = nm and nm:gsub("^%d+ · ", "")
+        out[#out + 1] = { st = st, num = num, name = (nm and nm ~= "") and nm or L("그 밖 (잡몹 · 상자)"), items = ids }
+    end
+    table.sort(out, function(a, b)
+        if (a.st == 0) ~= (b.st == 0) then return b.st == 0 end
+        return a.st < b.st
+    end)
+    return out
+end
 function ns.BiSEntrance(key)
     local e = ns.BIS_ENTRANCE[key]
     if e then return e[1], e[2], e[3] end

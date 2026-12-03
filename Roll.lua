@@ -264,6 +264,11 @@ end
 local function Recommend(e)
     local rec, col, why, notMine = RecommendBase(e)
     e.party, e.notMine, e.whose = nil, nil, nil
+    -- 르엘 선입 보드: 누구 선입이면 그게 먼저 (내 선입 = 입찰 · 남의 선입 = 포기)
+    if ns.SunipRollRec and e.link and (not e.test or e.sunipTest) then
+        local sr, sc, sw = ns.SunipRollRec(e.link)
+        if sr then return sr, sc, sw end
+    end
     if not DB().rec or not e.link then return rec, col, why end
     local fits = (not e.test) and PartyFits(e.link) or {}
     if #fits > 0 then
@@ -1397,7 +1402,7 @@ local function Paint(f)
         f.why:SetText(e.why or ""); f.why:SetTextColor(col[1], col[2], col[3])
         local can = e.canNeed ~= false
         f.need:SetAlpha(can and 1 or 0.35); f.need:EnableMouse(can)
-        f.need.isRec = e.rec == "need"; f.greed.isRec = e.rec == "greed"; f.pass.isRec = false
+        f.need.isRec = e.rec == "need"; f.greed.isRec = e.rec == "greed"; f.pass.isRec = e.rec == "pass"
         ns.RollSegPaint(f.need); ns.RollSegPaint(f.greed); ns.RollSegPaint(f.pass)
         -- 이름이 한 줄이면 단추를 위로 당겨 빈칸 없애기
         local block = math.max(isz, (f.name:GetStringHeight() or 14) + 2 + ((e.why and e.why ~= "") and (f.why:GetStringHeight() or 12) or 0))
@@ -1441,6 +1446,7 @@ local function Paint(f)
         if e.notMine then txt, col = "내 템 아님", { 0.72, 0.65, 0.63 }
         elseif e.rec == "need" then txt, col = "입찰 ★", { 1, 0.82, 0.35 }
         elseif e.rec == "greed" then txt, col = "차비 ★", { 1, 0.82, 0.35 }
+        elseif e.rec == "pass" then txt, col = "포기 ★", { 1, 0.6, 0.55 }
         else txt, col = "고르기", { 0.72, 0.65, 0.63 } end
     else
         local list = SortedRolls(e)
@@ -1860,7 +1866,8 @@ function ns.RollAll(how)
     for _, e in ipairs(list) do
         if how == "pass" then ns.RollDo(e, 0)
         elseif e.rec == "need" then ns.RollDo(e, 1)
-        elseif e.rec == "greed" then ns.RollDo(e, 2) end
+        elseif e.rec == "greed" then ns.RollDo(e, 2)
+        elseif e.rec == "pass" then ns.RollDo(e, 0) end
     end
 end
 
@@ -2491,6 +2498,29 @@ function ns.RollTest()
         end
     end
     C_Timer.After(32, function() test = false end)
+end
+-- 선입 보드 시험: 정해 준 템 하나로 주사위 카드 (가짜 파티원이 굴려요)
+function ns.RollTestLink(link)
+    if not DB().on then P("주사위 창이 꺼져 있어요 · 허브에서 켜면 카드도 볼 수 있어요"); return false end
+    if not link then return false end
+    test = true
+    testID = testID + 1
+    local name, _, quality, _, _, _, _, _, _, tex = GetItemInfo(link)
+    if not tex and GetItemInfoInstant then local ok, _, _, _, _, ic = pcall(GetItemInfoInstant, link); if ok then tex = ic end end
+    local e = { id = testID, link = link, texture = tex, name = name or link, count = 1, quality = math.max(2, quality or 2),
+        canNeed = true, total = 30000, endAt = GetTime() + 30, test = true, sunipTest = true }
+    Open(e)
+    local fakes = { "방패곰", "빛의사제", "얼음토끼", "매사냥" }
+    for j, who in ipairs(fakes) do
+        C_Timer.After(1.2 + j * 1.4, function()
+            if not entries[e.id] or e.done then return end
+            local t = (j == 1) and "need" or "pass"
+            e.rolls[who] = { t = t, n = (t ~= "pass") and math.random(1, 100) or nil }
+            Refresh(e)
+        end)
+    end
+    C_Timer.After(32, function() test = false end)
+    return true
 end
 -- 미리 보기 바로 끝내기 (허브 [실제 자리에서 보기] → 허브로 돌아갈 때)
 function ns.RollTestStop()
@@ -3337,6 +3367,7 @@ end
 ----------------------------------------------------------------------
 local fan
 local FAN = {
+    { tex = "roll_sub_sunip", tip = "선입 보드", run = function() if ns.SunipToggle then ns.SunipToggle() end end, sunip = true },
     { tex = "roll_sub_log", tip = "주사위 기록장", run = function() ns.RollLog(true) end },
     { tex = "roll_sub_ban", tip = "블랙리스트", run = function() ns.BlackOpen(true) end, ban = true },
     { tex = "roll_sub_dice", tip = "미리 보기 (가짜 주사위)", run = function() ns.RollTest() end },
@@ -3351,7 +3382,9 @@ function ns.RollFanPaint()
     for _ in pairs(BL()) do n = n + 1 end
     local inParty = 0
     for k in pairs(seen) do if BL()[k] then inParty = inParty + 1 end end
-    local b = fan.btns[2]
+    local b
+    for i, d in ipairs(FAN) do if d.ban then b = fan.btns[i] end end
+    if not b then return end
     b.cnt:SetShown(n > 0); b.cntFs:SetText(n)
     if inParty > 0 and not b:IsMouseOver() then b.ring:SetVertexColor(1, 0.3, 0.42); b.ring:SetAlpha(0.8) elseif not b:IsMouseOver() then b.ring:SetAlpha(0) end
 end
@@ -3377,7 +3410,8 @@ local function MakeFan()
         b.cnt:Hide()
         b:SetScript("OnEnter", function(s2)
             s2.ring:SetVertexColor(1, 0.561, 0.639); s2.ring:SetAlpha(0.8); s2.ic:SetSize(50, 50); s2.ic:ClearAllPoints(); s2.ic:SetPoint("CENTER")
-            GameTooltip:SetOwner(s2, "ANCHOR_LEFT"); ns.TAdd(GameTooltip, d.tip); GameTooltip:Show()
+            if d.sunip and ns.SunipPeek then ns.SunipPeek(s2)   -- 선입: 이름표 대신 작은 보드 미리 보기
+            else GameTooltip:SetOwner(s2, "ANCHOR_LEFT"); ns.TAdd(GameTooltip, d.tip); GameTooltip:Show() end
             fan.idle = 0
         end)
         b:SetScript("OnLeave", function(s2) GameTooltip:Hide(); s2.ring:SetAlpha(0); s2.ic:ClearAllPoints(); s2.ic:SetAllPoints(); ns.RollFanPaint() end)
@@ -3391,11 +3425,11 @@ local function MakeFan()
         for i, b in ipairs(s2.btns) do
             local a = math.rad(s2.angles[i])
             b:ClearAllPoints()
-            b:SetPoint("CENTER", s2, "CENTER", math.cos(a) * 92 * p, math.sin(a) * 92 * p)
+            b:SetPoint("CENTER", s2, "CENTER", math.cos(a) * 100 * p, math.sin(a) * 100 * p)
             b:SetAlpha(p)
         end
         -- 마우스가 떠나고 3초 지나면 접기
-        if s2:IsMouseOver(110, -110, -110, 110) or badge:IsMouseOver() then s2.idle = 0
+        if s2:IsMouseOver(120, -120, -120, 120) or badge:IsMouseOver() or (ns.SunipPeekOver and ns.SunipPeekOver()) then s2.idle = 0
         else s2.idle = (s2.idle or 0) + el; if s2.idle > 3 then ns.RollFan(false) end end
     end)
     fan:Hide()
@@ -3412,7 +3446,8 @@ function ns.RollFan(show)
     local x, y = badge:GetCenter()
     local right = x and (x * sc) > UIParent:GetWidth() / 2
     local up = not (y and (y * sc) > UIParent:GetHeight() - 120)
-    local base = right and { 90, 120, 150, 180 } or { 90, 60, 30, 0 }
+    -- 단추 5개 (선입 · 기록장 · 블랙리스트 · 미리 보기 · 설정) · 26도씩
+    local base = right and { 90, 116, 142, 168, 194 } or { 90, 64, 38, 12, -14 }
     if not up then for i, v in ipairs(base) do base[i] = -v end end
     fan.angles = base
     fan.p, fan.idle = 0, 0

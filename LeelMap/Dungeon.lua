@@ -1058,3 +1058,5 @@ function ns.DungeonPreview(key, star)
     V:Show(); Fit(); Paint()
 end
 _G.LeelMap_DungeonPreview = ns.DungeonPreview
+-- 지금 있는 던전 열쇠 (르엘 UI 선입 보드가 불러요)
+_G.LeelMap_CurrentDungeonKey = function() local ok, k = pcall(CurrentKeyRaw); return ok and k or nil end

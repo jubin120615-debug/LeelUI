@@ -1019,6 +1019,20 @@ local function Gather(unit)
             end
         end
     end
+    -- 게임 목록(내가 풀 수 있음)이 놓친 것: 종류를 읽을 수 있고 내 해제 주문이 푸는 종류면 내 것으로
+    --   (포에버에서 개구리 변신 같은 마법이 RAID_PLAYER_DISPELLABLE 에 안 잡히던 일 · 2026-12)
+    local myT = {}
+    for _, d in ipairs(mySlots) do for t in pairs(d.types) do myT[t] = true end end
+    local promoted = {}
+    for _, e in ipairs(list) do
+        if not e.mine and e.typ and myT[e.typ] then e.mine = true; promoted[#promoted + 1] = e end
+    end
+    if #promoted > 0 then
+        local re = {}
+        for _, e in ipairs(list) do if e.mine then re[#re + 1] = e end end
+        for _, e in ipairs(list) do if not e.mine then re[#re + 1] = e end end
+        list = re
+    end
     -- 종류 없는 디버프(아는 경우)는 빼요 · 숨김 값은 곡선이 알아서 투명
     local out = {}
     for _, e in ipairs(list) do if e.typ ~= false then out[#out + 1] = e end end
@@ -2922,6 +2936,39 @@ SlashCmdList.LEELPARTYDBG = function(msg)
             ns:SetPartyPreview(true)
             print(ns.L("|cfff2b3c2[르엘 파티]|r 해제 디버프 시험: 마법(파랑) · 저주(보라) · 독(초록) · 질병(주황). 끄기 = /르엘파티 해제"))
         end
+        return
+    end
+    if msg == "기록" then
+        -- 10분 동안: 파티원에게 새 디버프가 걸릴 때마다 이름 · 종류 · 내가 풀 수 있는지 채팅창에 (안 뜰 때 원인 찾기)
+        local P = "|cfff2b3c2[르엘 해제 기록]|r "
+        local lg = ns.partyDspLog or CreateFrame("Frame")
+        ns.partyDspLog = lg
+        if lg.on then lg.on = false; lg:UnregisterAllEvents(); print(P .. ns.L("껐어요")) return end
+        lg.on, lg.seen = true, {}
+        lg:RegisterEvent("UNIT_AURA")
+        local function S(v) if v == nil then return "-" end; if ns.IsSecret(v) then return ns.L("숨김") end; return tostring(v) end
+        lg:SetScript("OnEvent", function(_, _, unit)
+            if not (unit == "player" or (type(unit) == "string" and unit:match("^party%d$"))) then return end
+            local all = IDs(unit, "HARMFUL")
+            if not all then return end
+            local mine = {}
+            for _, id in ipairs(IDs(unit, "HARMFUL|RAID_PLAYER_DISPELLABLE") or {}) do mine[id] = true end
+            for _, id in ipairs(all) do
+                if not lg.seen[id] then
+                    lg.seen[id] = true
+                    local ok, a = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, id)
+                    local nm, dn, sid = "?", "-", "-"
+                    if ok and type(a) == "table" and not ns.IsSecret(a) then
+                        local o1, v1 = pcall(function() return a.name end); nm = o1 and S(v1) or "?"
+                        local o2, v2 = pcall(function() return a.dispelName end); dn = o2 and S(v2) or "?"
+                        local o3, v3 = pcall(function() return a.spellId end); sid = o3 and S(v3) or "?"
+                    end
+                    print(P .. S(UnitName(unit)) .. " · " .. nm .. " (" .. sid .. ") · " .. ns.L("종류") .. " " .. dn .. " · " .. (mine[id] and ("|cff7ee07a" .. ns.L("내가 풀 수 있음") .. "|r") or ns.L("내가 못 풀어요")))
+                end
+            end
+        end)
+        C_Timer.After(600, function() if lg.on then lg.on = false; lg:UnregisterAllEvents(); print(P .. ns.L("10분이 지나 껐어요")) end end)
+        print(P .. ns.L("켰어요 · 10분 동안 파티원에게 걸리는 디버프를 채팅창에 적어요 · 끄기 = /르엘파티 기록"))
         return
     end
     if msg == "해제시험" then
