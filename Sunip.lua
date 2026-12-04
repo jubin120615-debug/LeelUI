@@ -412,11 +412,31 @@ local function Build()
     -- 단계 = 밑줄 탭 (A안): 지금 = 흰 글씨 + 분홍 밑줄 · 지난 단계 = 누르면 돌아가요
     F.tabLine = F:CreateTexture(nil, "ARTWORK"); F.tabLine:SetTexture(ns.WHITE); F.tabLine:SetHeight(1)
     F.tabLine:SetPoint("TOPLEFT", 16, -150); F.tabLine:SetPoint("TOPRIGHT", -16, -150); F.tabLine:SetVertexColor(1, 1, 1, 0.08)
+    -- 던전 정렬 (던전 단계에서만): 낮은 레벨 · 높은 레벨 · 내 레벨 · 이름 · 글씨 단추 + 밑줄
+    F.sorts = {}
+    local SORTS = { { "lo", L("낮은 레벨") }, { "hi", L("높은 레벨") }, { "me", L("내 레벨") }, { "name", L("이름") } }
+    local prev
+    for i = #SORTS, 1, -1 do
+        local d = SORTS[i]
+        local b = CreateFrame("Button", nil, F); b:SetHeight(22)
+        b.t = ns.Font(b, 11.5, { 0.6, 0.53, 0.51 }); b.t:SetPoint("CENTER"); b.t:SetText(d[2])
+        b:SetWidth((b.t:GetStringWidth() or 40) + 12)
+        b.ul = b:CreateTexture(nil, "OVERLAY"); b.ul:SetTexture(ns.WHITE); b.ul:SetHeight(1.5)
+        b.ul:SetPoint("TOPLEFT", b.t, "BOTTOMLEFT", 0, -3); b.ul:SetPoint("TOPRIGHT", b.t, "BOTTOMRIGHT", 0, -3); b.ul:SetVertexColor(PINK[1], PINK[2], PINK[3], 1)
+        if prev then b:SetPoint("RIGHT", prev, "LEFT", -2, 0) else b:SetPoint("TOPRIGHT", F, "TOPRIGHT", -14, -126) end
+        b.key = d[1]
+        b:SetScript("OnClick", function() DB().sort = d[1]; scroll = 0; Refresh() end)
+        b:SetScript("OnEnter", function(self) self.t:SetTextColor(1, 1, 1) end)
+        b:SetScript("OnLeave", function() Refresh() end)
+        F.sorts[i] = b
+        prev = b
+    end
+    F.sortLab = ns.Font(F, 11, { 0.45, 0.39, 0.37 }); F.sortLab:SetPoint("RIGHT", prev, "LEFT", -4, 0); F.sortLab:SetText(L("정렬"))
     F.steps = {}
     for i = 1, 3 do
         local s = CreateFrame("Button", nil, F); s:SetHeight(24)
         s.t = ns.Font(s, 13); s.t:SetPoint("LEFT", 0, 0)
-        s.v = ns.Font(s, 12, { 0.8, 0.72, 0.69 }); s.v:SetPoint("LEFT", s.t, "RIGHT", 6, 0); s.v:SetWordWrap(false)
+        s.v = ns.Font(s, 12, { 0.62, 0.55, 0.53 }); s.v:SetPoint("LEFT", s.t, "RIGHT", 4, 0); s.v:SetWordWrap(false)
         s.ul = s:CreateTexture(nil, "OVERLAY"); s.ul:SetTexture(ns.WHITE); s.ul:SetHeight(2)
         s.ul:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", 0, -2); s.ul:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", 0, -2); s.ul:SetVertexColor(PINK[1], PINK[2], PINK[3], 1)
         s:SetScript("OnClick", function() if i < stage then stage = i; scroll = 0; Refresh() end end)
@@ -520,6 +540,7 @@ function Refresh()
     F.more:SetText("")
     if not sel then
         F.who:SetText(""); F.tabLine:Hide(); for _, s in ipairs(F.steps) do s:Hide() end
+        for _, b in ipairs(F.sorts) do b:Hide() end; F.sortLab:Hide()
         F.empty:SetText(InGroupNow() and L("선입을 정할 파티원을 눌러 주세요") or L("파티에 들어가면 파티원이 여기에 떠요 · 지금은 내 선입만 정할 수 있어요"))
         F.empty:Show()
         if not InGroupNow() and mem[1] then sel = mem[1].key; F.empty:Hide(); return Refresh() end
@@ -532,9 +553,16 @@ function Refresh()
     local vals = { (stage > 1 and dkey) and DungeonName(dkey) or "", (stage > 2 and boss) and boss.name or "", "" }
     local x = 16
     F.tabLine:Show()
+    local sortKey = DB().sort or "lo"
+    for _, b in ipairs(F.sorts) do
+        b:SetShown(stage == 1)
+        local on = b.key == sortKey
+        b.t:SetTextColor(on and 1 or 0.6, on and 1 or 0.53, on and 1 or 0.51); b.ul:SetShown(on)
+    end
+    F.sortLab:SetShown(stage == 1)
     for i, s in ipairs(F.steps) do
-        s.t:SetText(names[i]); s.v:SetText(vals[i])
-        local w = (s.t:GetStringWidth() or 30) + ((vals[i] ~= "") and ((s.v:GetStringWidth() or 0) + 6) or 0)
+        s.t:SetText(names[i]); s.v:SetText(vals[i] ~= "" and ("· " .. vals[i]) or "")
+        local w = (s.t:GetStringWidth() or 30) + ((vals[i] ~= "") and ((s.v:GetStringWidth() or 0) + 4) or 0)
         s:SetWidth(w)
         s:ClearAllPoints(); s:SetPoint("TOPLEFT", F, "TOPLEFT", x, -124)
         local now, done = i == stage, i < stage
@@ -542,12 +570,32 @@ function Refresh()
         s.t:SetTextColor(tc[1], tc[2], tc[3])
         s.ul:SetShown(now)
         s:Show()
-        x = x + w + 22
+        x = x + w + 30
     end
     local aw = AW
     if stage == 1 then
         local list = ns.BiSSunipDungeons and ns.BiSSunipDungeons() or {}
         local here = _G.LeelMap_CurrentDungeonKey and _G.LeelMap_CurrentDungeonKey()
+        -- 정렬 (기본 = 낮은 레벨)
+        local sk = DB().sort or "lo"
+        local plv = UnitLevel("player") or 60
+        local function Far(d) if plv < d.lo then return d.lo - plv elseif plv > d.hi then return plv - d.hi end return 0 end
+        table.sort(list, function(a, b)
+            if sk == "hi" then
+                if a.hi ~= b.hi then return a.hi > b.hi end
+                if a.lo ~= b.lo then return a.lo > b.lo end
+            elseif sk == "me" then
+                local fa, fb = Far(a), Far(b)
+                if fa ~= fb then return fa < fb end
+                if a.lo ~= b.lo then return a.lo > b.lo end
+            elseif sk == "name" then
+                return tostring(a.name) < tostring(b.name)
+            else
+                if a.lo ~= b.lo then return a.lo < b.lo end
+                if a.hi ~= b.hi then return a.hi < b.hi end
+            end
+            return tostring(a.name) < tostring(b.name)
+        end)
         -- 순서: 지금 있는 던전 → 즐겨찾기 (레벨 순 그대로) → 나머지
         local fav = DB().fav or {}
         DB().fav = fav
@@ -776,7 +824,7 @@ local pbtn
 local function PartyButton()
     local d = DB()
     local host = _G.LeelUI_Party
-    local want = d.on and d.btn and InGroupNow() and host and host:IsShown()
+    local want = false   -- 파티 창 옆 단추는 뺐어요 (주사위 토끼 단추의 선입 단추로 · 2026-12)
     if not want then if pbtn then pbtn:Hide() end return end
     if not pbtn then
         pbtn = CreateFrame("Button", "LeelUI_SunipBtn", UIParent)

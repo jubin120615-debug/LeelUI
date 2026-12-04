@@ -56,6 +56,43 @@ end
 
 local ckT, ckV = 0, nil
 local CurrentKeyRaw
+-- 한 인스턴스에 날개가 여럿인데 게임이 지도 번호 · 지역 이름을 안 줄 때 (포에버 혈투의 전장):
+--   ① 내가 고른 날개 (경로 지도 왼쪽 [동쪽 · 서쪽 · 북쪽]) ② 들어오기 직전 바깥 자리에서 가장 가까운 입구
+local WINGX = {   -- 페랄라스 지도 좌표 (0~100) · 고르면 그 자리도 배워요
+    diremaul_north = { { 62.5, 24.9 } },
+    diremaul_west = { { 60.3, 30.2 } },
+    diremaul_east = { { 64.8, 30.1 }, { 77.1, 36.9 } },
+}
+local function OutsideMark()
+    if IsInInstance() then return end
+    local mid = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if not mid or (issecretvalue and issecretvalue(mid)) then return end
+    local ok, pos = pcall(C_Map.GetPlayerMapPosition, mid, "player")
+    if not ok or not pos then return end
+    local okx, x, y = pcall(pos.GetXY, pos)
+    if not okx or not x or (issecretvalue and (issecretvalue(x) or issecretvalue(y))) then return end
+    local okn, mi = pcall(C_Map.GetMapInfo, mid)
+    DB().lastOut = { name = okn and mi and mi.name or "", x = x * 100, y = y * 100, t = time() }
+end
+local function ByEntrance(cands)
+    local lo = DB().lastOut
+    -- 들어오기 직전(입장 2분 안)에 남긴 바깥 자리만 · 던전 안에서 오래 있어도 그대로 써요
+    local et = DB().enterT
+    if not lo or not et or (lo.t or 0) > et or (et - (lo.t or 0)) > 120 then return nil end
+    if not (type(lo.name) == "string" and (lo.name:find("페랄라스", 1, true) or lo.name:find("Feralas", 1, true))) then return nil end
+    local best, bd
+    local learned = DB().wingSeen or {}
+    for _, d in ipairs(cands) do
+        local pts = {}
+        for _, p in ipairs(WINGX[d.key] or {}) do pts[#pts + 1] = p end
+        for _, p in ipairs(learned[d.key] or {}) do pts[#pts + 1] = p end
+        for _, p in ipairs(pts) do
+            local dd = (p[1] - lo.x) ^ 2 + (p[2] - lo.y) ^ 2
+            if not bd or dd < bd then best, bd = d.key, dd end
+        end
+    end
+    if bd and bd < 64 then return best end   -- 8칸 안쪽만
+end
 local function CurrentKey()
     -- 1초에 한 번만 다시 찾아요 (지도 열려 있는 동안 여러 곳에서 자주 불러요)
     local now = GetTime()
@@ -86,13 +123,47 @@ function CurrentKeyRaw()
         end
     end
     if #cands <= 1 then return cands[1] and cands[1].key end
+    local pick = DB().wingPick
+    if pick and (pick.inst == nil or pick.inst == instID) then
+        for _, d in ipairs(cands) do if d.key == pick.key then return d.key end end
+    end
     -- 한 인스턴스에 여러 날개 (붉은십자군 수도원 · 혈투의 전장 …): 게임 지도 번호 · 방 이름으로
     local mid = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     if mid and not (issecretvalue and issecretvalue(mid)) then
         for _, d in ipairs(cands) do if InList(d.floors, mid) then return d.key end end
     end
+    -- 지도 번호가 데이터와 다를 때 (포에버 번호 등): 지금 지도 이름 = 그 날개 층 이름이면
+    if mid and not (issecretvalue and issecretvalue(mid)) and C_Map and C_Map.GetMapInfo then
+        local okM, mi = pcall(C_Map.GetMapInfo, mid)
+        local mname = okM and mi and mi.name
+        if type(mname) == "string" and mname ~= "" and not (issecretvalue and issecretvalue(mname)) then
+            for _, d in ipairs(cands) do
+                for _, fl in ipairs(d.floors or {}) do
+                    local okF, fi = pcall(C_Map.GetMapInfo, fl)
+                    if okF and fi and fi.name == mname then return d.key end
+                end
+            end
+        end
+    end
     for _, d in ipairs(cands) do if RoomHere(d.key) then return d.key end end
-    return cands[1].key
+    -- 작은 지역 이름에 날개 이름이 들어 있으면 (혈투의 전장: 고르독 = 북쪽 · 굽이나무 = 동쪽 · 왕궁 정원 = 서쪽)
+    local WING = {
+        diremaul_north = { "고르독", "Gordok" },
+        diremaul_east = { "굽이나무", "엘드레타르", "Warpwood", "Eldreth" },
+        diremaul_west = { "왕궁", "귀족", "이몰타르", "Capital", "Highborne", "Immol" },
+    }
+    local subs = { GetSubZoneText and GetSubZoneText(), GetMinimapZoneText and GetMinimapZoneText() }
+    if mid and not (issecretvalue and issecretvalue(mid)) and C_Map and C_Map.GetMapInfo then
+        local okM, mi = pcall(C_Map.GetMapInfo, mid); if okM and mi then subs[#subs + 1] = mi.name end
+    end
+    for _, nm in ipairs(subs) do
+        if type(nm) == "string" and nm ~= "" and not (issecretvalue and issecretvalue(nm)) then
+            for _, d in ipairs(cands) do
+                for _, w in ipairs(WING[d.key] or {}) do if nm:find(w, 1, true) then return d.key end end
+            end
+        end
+    end
+    return ByEntrance(cands) or cands[1].key
 end
 
 ----------------------------------------------------------------------
@@ -529,6 +600,58 @@ function Paint()
     else chip.fs:SetText(Pick(dg.ko, dg.en)) end
     chip.stop, chip.num = s, nextIdx
     chip:SetWidth(chip.fs:GetStringWidth() + 46)
+    -- 날개 단추: 같은 인스턴스에 날개가 여럿이면 (혈투의 전장 동 · 서 · 북) · 게임이 못 알려 줄 때 직접 고르기
+    V.wingBtns = V.wingBtns or {}
+    for _, b in ipairs(V.wingBtns) do b:Hide() end
+    local wings = {}
+    if dg and dg.inst then for _, d in ipairs(D.dungeons) do if d.inst == dg.inst then wings[#wings + 1] = d end end end
+    local nFloors = (dg and #dg.floors > 1) and #dg.floors or 0
+    if #wings > 1 then
+        for i, d in ipairs(wings) do
+            local b = V.wingBtns[i]
+            if not b then
+                b = CreateFrame("Button", nil, V)
+                b:SetSize(56, 22)
+                b.bg = b:CreateTexture(nil, "BACKGROUND"); b.bg:SetAllPoints(); b.bg:SetTexture(MEDIA .. "pill22")
+                b.fs = MakeFS(b, 12); b.fs:SetPoint("CENTER")
+                b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                V.wingBtns[i] = b
+            end
+            b:SetFrameLevel(V:GetFrameLevel() + 20)
+            b:ClearAllPoints(); b:SetPoint("TOPLEFT", V, "TOPLEFT", 12, -48 - (nFloors + (nFloors > 0 and 0.4 or 0)) * 26 - (i - 1) * 26)
+            local nm = Pick(d.ko, d.en) or d.key
+            b.fs:SetText((nm:match("%((.-)%)") or nm:match(":%s*(.+)$") or nm))
+            local on = d.key == cur.key
+            if on then b.bg:SetVertexColor(0.62, 0.89, 0.75, 1); b.fs:SetTextColor(0.1, 0.2, 0.15)
+            else b.bg:SetVertexColor(0.2, 0.15, 0.14, 0.95); b.fs:SetTextColor(0.85, 0.78, 0.76) end
+            b.key = d.key
+            b:SetScript("OnClick", function(self)
+                local inInst = IsInInstance()
+                if inInst then
+                    local _, _, _, _, _, _, _, iid = GetInstanceInfo()
+                    if issecretvalue and issecretvalue(iid) then iid = nil end
+                    DB().wingPick = { key = self.key, inst = iid }
+                    -- 들어오기 직전 바깥 자리 = 이 날개 입구로 배워 둬요
+                    local lo = DB().lastOut
+                    if lo and (time() - (lo.t or 0)) < 1800 then
+                        DB().wingSeen = DB().wingSeen or {}
+                        local l = DB().wingSeen[self.key] or {}
+                        DB().wingSeen[self.key] = l
+                        if #l < 6 then l[#l + 1] = { lo.x, lo.y } end
+                    end
+                else
+                    previewKey = self.key
+                end
+                ckT = 0; cur.floor = nil
+                if ns.DungeonUpdate then ns.DungeonUpdate(true) end
+            end)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetText(Pick(d.ko, d.en) or "")
+                GameTooltip:AddLine(T("다른 날개면 눌러서 바꿔요"), 0.8, 0.75, 0.73, true); GameTooltip:Show()
+            end)
+            b:Show()
+        end
+    end
     -- 층 단추
     for i, b in ipairs(V.floorBtns) do b:Hide() end
     if dg and #dg.floors > 1 then
@@ -968,6 +1091,7 @@ end)
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
+C_Timer.NewTicker(3, OutsideMark)
 ev:RegisterEvent("ENCOUNTER_END")
 ev:RegisterEvent("BOSS_KILL")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -983,6 +1107,10 @@ do
 end
 ev:SetScript("OnEvent", function(_, e, a1, _, _, _, a5)
     ckT = 0   -- 지역이 바뀌면 지금 던전을 다시 찾아요
+    if e == "PLAYER_ENTERING_WORLD" or e == "ZONE_CHANGED" or e == "ZONE_CHANGED_INDOORS" then
+        if not IsInInstance() then DB().wingPick = nil; DB().enterT = nil; OutsideMark()
+        elseif e == "PLAYER_ENTERING_WORLD" and not DB().enterT then DB().enterT = time() end
+    end
     if e == "PLAYER_LOGIN" then
         if ns.ApplyOpenMapDungeons then ns.ApplyOpenMapDungeons() end
         if WorldMapFrame then

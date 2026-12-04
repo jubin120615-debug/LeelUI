@@ -3363,7 +3363,8 @@ function ns.BlackOpen(show)
 end
 
 ----------------------------------------------------------------------
--- 토끼 단추 작은 단추들: 기록장 · 블랙리스트 · 미리 보기 · 설정
+-- 토끼 단추 작은 단추들: 선입 보드 · 기록장 · 블랙리스트 · 미리 보기 · 설정
+--   한 줄로 세로 · 주사위가 화면 아래쪽이면 위로, 위쪽이면 아래로 저절로
 ----------------------------------------------------------------------
 local fan
 local FAN = {
@@ -3411,25 +3412,27 @@ local function MakeFan()
         b:SetScript("OnEnter", function(s2)
             s2.ring:SetVertexColor(1, 0.561, 0.639); s2.ring:SetAlpha(0.8); s2.ic:SetSize(50, 50); s2.ic:ClearAllPoints(); s2.ic:SetPoint("CENTER")
             if d.sunip and ns.SunipPeek then ns.SunipPeek(s2)   -- 선입: 이름표 대신 작은 보드 미리 보기
-            else GameTooltip:SetOwner(s2, "ANCHOR_LEFT"); ns.TAdd(GameTooltip, d.tip); GameTooltip:Show() end
+            else GameTooltip:SetOwner(s2, fan.right and "ANCHOR_LEFT" or "ANCHOR_RIGHT"); ns.TAdd(GameTooltip, d.tip); GameTooltip:Show() end
             fan.idle = 0
         end)
         b:SetScript("OnLeave", function(s2) GameTooltip:Hide(); s2.ring:SetAlpha(0); s2.ic:ClearAllPoints(); s2.ic:SetAllPoints(); ns.RollFanPaint() end)
         b:SetScript("OnClick", function() ns.RollFan(false); d.run() end)
         fan.btns[i] = b
     end
-    -- 펼치기: 0.15초 동안 가운데에서 둥글게
+    -- 펼치기: 0.15초 동안 주사위에서 위 (또는 아래)로 한 줄
+    local STEP, FIRST = 48, 54
     fan:SetScript("OnUpdate", function(s2, el)
         s2.p = math.min(1, (s2.p or 0) + el / 0.15)
         local p = 1 - (1 - s2.p) ^ 2
         for i, b in ipairs(s2.btns) do
-            local a = math.rad(s2.angles[i])
             b:ClearAllPoints()
-            b:SetPoint("CENTER", s2, "CENTER", math.cos(a) * 100 * p, math.sin(a) * 100 * p)
+            b:SetPoint("CENTER", s2, "CENTER", 0, s2.dir * (FIRST + (i - 1) * STEP) * p)
             b:SetAlpha(p)
         end
         -- 마우스가 떠나고 3초 지나면 접기
-        if s2:IsMouseOver(120, -120, -120, 120) or badge:IsMouseOver() or (ns.SunipPeekOver and ns.SunipPeekOver()) then s2.idle = 0
+        local reach = FIRST + (#s2.btns - 1) * STEP + 30
+        local over = s2.dir > 0 and s2:IsMouseOver(reach, 0, -40, 40) or s2:IsMouseOver(0, -reach, -40, 40)
+        if over or badge:IsMouseOver() or (ns.SunipPeekOver and ns.SunipPeekOver()) then s2.idle = 0
         else s2.idle = (s2.idle or 0) + el; if s2.idle > 3 then ns.RollFan(false) end end
     end)
     fan:Hide()
@@ -3441,15 +3444,12 @@ function ns.RollFan(show)
     MakeFan()
     if show == nil then show = not fan:IsShown() end
     if not show then fan:Hide(); return end
-    -- 화면 가운데 쪽 · 위쪽으로 (아래 공간이 넓으면 아래로)
+    -- 주사위가 화면 아래 절반이면 위로 · 위 절반이면 아래로
     local sc = badge:GetEffectiveScale() / UIParent:GetEffectiveScale()
     local x, y = badge:GetCenter()
-    local right = x and (x * sc) > UIParent:GetWidth() / 2
-    local up = not (y and (y * sc) > UIParent:GetHeight() - 120)
-    -- 단추 5개 (선입 · 기록장 · 블랙리스트 · 미리 보기 · 설정) · 26도씩
-    local base = right and { 90, 116, 142, 168, 194 } or { 90, 64, 38, 12, -14 }
-    if not up then for i, v in ipairs(base) do base[i] = -v end end
-    fan.angles = base
+    fan.right = x and (x * sc) > UIParent:GetWidth() / 2
+    local up = not (y and (y * sc) > UIParent:GetHeight() / 2)
+    fan.dir = up and 1 or -1
     fan.p, fan.idle = 0, 0
     ns.RollFanPaint()
     fan:Show()

@@ -666,6 +666,7 @@ local function Open(key)
     F:Show(); Paint()
 end
 ns.MsgrOpen = Open
+ns.MsgrKeyOf = function(n) local ok, k = pcall(KeyOfName, n); return ok and k or nil end
 
 ----------------------------------------------------------------------
 -- 채팅창 위 얼굴 줄 (B안)

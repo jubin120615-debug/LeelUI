@@ -964,8 +964,8 @@ local function Tint(tex, unit, e, types, ckey, a, white)
         tex:SetVertexColor(col:GetRGBA())
     end)
     if not ok then
-        -- 종류를 못 읽으면: 내가 풀 수 있는 것만 분홍으로
-        if not e.mine then tex:SetVertexColor(0, 0, 0, 0)
+        -- 종류를 못 읽으면: 내가 풀 수 있는 것만 분홍으로 (짐작으로 넣은 것은 안 칠해요)
+        if not e.mine or e.maybe then tex:SetVertexColor(0, 0, 0, 0)
         elseif white == "dark" then tex:SetVertexColor(0.07, 0.05, 0.05, a)
         elseif white then tex:SetVertexColor(1, 1, 1, a)
         else tex:SetVertexColor(DISPEL_ANY[1], DISPEL_ANY[2], DISPEL_ANY[3], a) end
@@ -1027,9 +1027,18 @@ local function Gather(unit)
     for _, e in ipairs(list) do
         if not e.mine and e.typ and myT[e.typ] then e.mine = true; promoted[#promoted + 1] = e end
     end
+    -- 전투 중 (종류가 숨김 값): 게임 목록에 없어도 "내가 풀 수 있을지도" 로 넣어요
+    --   색 곡선이 내 해제 종류만 보이게 칠하고 나머지는 투명이라 잘못 켜지지 않아요 (2026-12 · 전투 중 독이 안 뜨던 일)
+    local canCurve = C_UnitAuras and C_UnitAuras.GetAuraDispelTypeColor and C_CurveUtil and C_CurveUtil.CreateColorCurve
+    if canCurve and next(myT) then
+        for _, e in ipairs(list) do
+            if not e.mine and e.typ == nil and e.id then e.mine = true; e.maybe = true; promoted[#promoted + 1] = e end
+        end
+    end
     if #promoted > 0 then
         local re = {}
-        for _, e in ipairs(list) do if e.mine then re[#re + 1] = e end end
+        for _, e in ipairs(list) do if e.mine and not e.maybe then re[#re + 1] = e end end
+        for _, e in ipairs(list) do if e.maybe then re[#re + 1] = e end end
         for _, e in ipairs(list) do if not e.mine then re[#re + 1] = e end end
         list = re
     end
@@ -1203,7 +1212,9 @@ local function PaintDsp(f, list, unit)
         local e = mine[1]
         local sb = f.dTm
         if e then
-            Tint(sb:GetStatusBarTexture(), unit, e, ALLT, "dtm", 1)
+            local myAll = {}
+            for _, d2 in ipairs(defs) do for t in pairs(d2.types) do myAll[t] = true end end
+            Tint(sb:GetStatusBarTexture(), unit, e, next(myAll) and myAll or ALLT, next(myAll) and "dtmMine" or "dtm", 1)
             if sb.auraId ~= e.id or not sb:IsShown() then
                 sb.auraId = e.id; sb.exp, sb.dur = nil, nil
                 sb:SetScript("OnUpdate", nil); sb:SetValue(1)

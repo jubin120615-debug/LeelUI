@@ -3434,13 +3434,15 @@ TopExtra = function(h, hm)
         local okA, ar = pcall(IsActionInRange, 1)
         if okA and ar ~= nil and not (issecretvalue and issecretvalue(ar)) then rng = (ar == true or ar == 1) end
     end
+    -- 종류 글자가 전투 중 숨겨진 값이면 글자는 건드리지 않고 사거리 흐림만 (숨긴 값은 자르거나 붙일 수 없어요)
     local kind = top.kind:GetText() or ""
-    kind = kind:gsub(" · .*$", "")
+    local kindSecret = issecretvalue and issecretvalue(kind)
+    if not kindSecret then kind = kind:gsub(" · .*$", "") end
     if rng ~= nil then
-        kind = kind .. (rng and (friend and " · 치유 가능" or " · 사거리 안") or " · 사거리 밖")
+        if not kindSecret then kind = kind .. (rng and (friend and " · 치유 가능" or " · 사거리 안") or " · 사거리 밖") end
         top.hp:SetAlpha(rng and 1 or 0.55)
     else top.hp:SetAlpha(1) end
-    top.kind:SetText(kind)
+    if not kindSecret then top.kind:SetText(kind) end
     -- 체력 글자 (아군 = 초록 줄 위 어두운 글자)
     -- 어두운 글자에 검은 테두리를 두르면 뭉개져 보여서, 아군일 땐 테두리 없이
     if top.isFriend ~= friend then

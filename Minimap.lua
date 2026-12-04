@@ -107,4 +107,19 @@ function ns:RegisterCompartment()
         end,
         funcOnLeave = function() GameTooltip:Hide() end,
     })
+    -- 선입 보드 · 파티 찾기: 같은 목록에 따로 한 줄씩
+    local function Add(text, tex, tip, run)
+        pcall(AddonCompartmentFrame.RegisterAddon, AddonCompartmentFrame, {
+            text = text, icon = ns.MEDIA .. tex, notCheckable = true, registerForAnyClick = true,
+            func = function() run() end,
+            funcOnEnter = function(button)
+                GameTooltip:SetOwner(button, "ANCHOR_LEFT"); GameTooltip:SetText(text, 1, 1, 1)
+                GameTooltip:AddLine(tip, 0.8, 0.75, 0.73, true); GameTooltip:Show()
+            end,
+            funcOnLeave = function() GameTooltip:Hide() end,
+        })
+    end
+    local L = ns.L or function(s) return s end
+    -- 선입 보드는 주사위 메뉴에 있어서 여기선 빼요 (2026-12)
+    Add(L("르엘 파티 찾기"), "roll_sub_lfg", L("파티찾기 채널 + 블리자드 목록을 한곳에서"), function() if ns.LFGBoardToggle then ns.LFGBoardToggle() end end)
 end

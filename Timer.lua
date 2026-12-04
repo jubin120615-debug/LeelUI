@@ -106,6 +106,26 @@ local function ReadAura(unit, name, filter)
     return "ok", ex, du
 end
 
+-- 이름으로 못 찾으면 (버프 이름이 주문 이름과 다를 때) 주문 번호 · 아이콘으로 한 번 더
+local function FindAura(unit, id, name, icon, filter)
+    local st, ex, du = ReadAura(unit, name, filter)
+    if st == "ok" then return st, ex, du end
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return st end
+    for i = 1, 40 do
+        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
+        if not ok or a == nil then break end
+        if Secret(a) then return end
+        local sid, n, ic = a.spellId, a.name, a.icon
+        if not (Secret(sid) or Secret(n) or Secret(ic)) and (sid == id or n == name or (icon and ic == icon)) then
+            local ex2, du2 = a.expirationTime, a.duration
+            if Secret(ex2) or Secret(du2) then return end
+            if type(ex2) ~= "number" or ex2 == 0 then return "perm" end
+            return "ok", ex2, du2
+        end
+    end
+    return st or "none"
+end
+
 ----------------------------------------------------------------------
 -- 카드
 ----------------------------------------------------------------------
@@ -238,7 +258,7 @@ local function Items()
         if name then
             local unit, filter = "player", "HELPFUL"
             if e.kind == "debuff" then unit, filter = "target", "HARMFUL|PLAYER" end
-            local st, ex, du = ReadAura(unit, name, filter)
+            local st, ex, du = FindAura(unit, e.id, name, icon, filter)
             local rem, total
             if st == "ok" then
                 total = du
@@ -478,6 +498,27 @@ end)
 SLASH_LEELTIMER1 = "/르엘타이머"; SLASH_LEELTIMER2 = "/leeltimer"
 SlashCmdList.LEELTIMER = function(msg)
     msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if msg == "확인" or msg == "check" then
+        local d = DB()
+        local pr = function(t) print("|cfff2b3c2[르엘 타이머]|r " .. t) end
+        pr(("켜짐 %s · 카드 뜨는 때 %s · 빨강 %s초 · 소환물 %s"):format(tostring(d.on ~= false), d.warn == 0 and "전체" or (d.warn .. "초 남았을 때"), tostring(d.red), tostring(d.summon)))
+        local list = MyList()
+        if #list == 0 then pr("고른 주문이 없어요 · /르엘타이머 로 주문책에서 끌어다 놓아 주세요") end
+        for _, e in ipairs(list) do
+            local name, icon = SpellNI(e.id)
+            local unit, filter = "player", "HELPFUL"
+            if e.kind == "debuff" then unit, filter = "target", "HARMFUL|PLAYER" end
+            local st, ex, du = FindAura(unit, e.id, name or "", icon, filter)
+            local c = name and casts[name]
+            local state = st == "ok" and (("걸려 있음 · %.0f초 남음 / %.0f초"):format(ex - GetTime(), du or 0))
+                or st == "perm" and "걸려 있지만 끝나는 시간이 없는 버프예요 (카드가 안 떠요)"
+                or st == "none" and "지금 안 걸려 있어요"
+                or "게임이 값을 숨겨요 (전투 중) · 건 순간부터 세요"
+            pr(("%s [%s] 번호 %s · %s · 배운 길이 %s%s"):format(tostring(name), e.kind == "debuff" and "대상 디버프" or "내 버프", tostring(e.id), state,
+                tostring(DurOf(name) or "모름"), c and (" · 건 지 %.0f초"):format(GetTime() - c.start) or ""))
+        end
+        return
+    end
     if msg == "시험" or msg == "test" then ns.TimerPreview()
     else ns.TimerPick() end
 end

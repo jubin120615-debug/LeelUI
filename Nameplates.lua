@@ -1110,6 +1110,130 @@ local function FriendlyForced(unit)
     return Try(UnitIsUnit, unit, "softinteract") and true or false
 end
 
+----------------------------------------------------------------------
+-- 아군 플레이어 이름 (A안): 직업 색 이름 + 아래 작은 회색 <길드>
+--   필드 · 도시에서만 르엘이 그려요 · 던전 · 공격대 안은 게임이 아군 이름표를 잠가서
+--   게임 설정(이름만 · 직업 색)으로 보여요
+----------------------------------------------------------------------
+local fnPlates = {}
+local function FNOn() return ns.db and ns.db.npFriendNames ~= false end
+ns.NPFriendNamesOn = FNOn
+local function NotSecret(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
+local FN_CVARS = { nameplateShowFriends = "1", nameplateShowFriendlyNPCs = "0", nameplateShowOnlyNames = "1",
+    ShowClassColorInFriendlyNameplate = "1", UnitNameFriendlyPlayerName = "0" }
+local function InInst()
+    local ok, inst, typ = pcall(IsInInstance)
+    return ok and inst and (typ == "party" or typ == "raid" or typ == "scenario") and true or false
+end
+local function FNCVars(on)
+    local db = ns.db
+    if not db then return end
+    -- 던전 · 공격대 안에선 아군 이름표를 게임이 안 띄워서 게임 머리 위 이름을 다시 켜요
+    FN_CVARS.UnitNameFriendlyPlayerName = InInst() and "1" or "0"
+    if on then
+        db.npFNSaved = db.npFNSaved or {}
+        for k, v in pairs(FN_CVARS) do
+            local okG, cur = pcall(GetCVar, k)
+            if okG and cur ~= nil then
+                if db.npFNSaved[k] == nil then db.npFNSaved[k] = cur end
+                if cur ~= v then pcall(SetCVar, k, v) end
+            end
+        end
+    elseif db.npFNSaved then
+        for k, v in pairs(db.npFNSaved) do pcall(SetCVar, k, v) end
+        db.npFNSaved = nil
+    end
+end
+local function FNPaint(plate, unit)
+    local f = plate.leelFN
+    if not f then
+        f = CreateFrame("Frame", nil, plate); f.isLeel = true
+        f:SetSize(220, 20); f:SetPoint("BOTTOM", plate, "CENTER", 0, -6)
+        -- 또렷하게: 이름표의 거리 따라 줄어드는 크기 · 흐려지는 투명도를 안 따르고 화면 배율 그대로
+        pcall(f.SetIgnoreParentScale, f, true); pcall(f.SetIgnoreParentAlpha, f, true)
+        f.nm = f:CreateFontString(nil, "OVERLAY"); f.nm:SetPoint("TOP", 0, 0)
+        f.gd = f:CreateFontString(nil, "OVERLAY"); f.gd:SetPoint("TOP", f.nm, "BOTTOM", 0, -1)
+        plate.leelFN = f
+    end
+    -- 글씨는 화면 픽셀에 딱 맞는 크기 + 검은 외곽 + 1픽셀 그림자 (글꼴 · UI 배율이 바뀌어도 매번 맞춰요)
+    local us = UIParent:GetScale() or 1
+    f:SetScale(us)
+    local e = f:GetEffectiveScale(); if not e or e <= 0 then e = 1 end
+    if f.fontKey ~= (ns.FONT or "") .. e then
+        f.fontKey = (ns.FONT or "") .. e
+        local function px(sz) return math.max(10, math.floor(sz * e + 0.5)) / e end
+        f.nm:SetFont(ns.FONT, px(16), "OUTLINE"); f.nm:SetShadowOffset(1 / e, -1 / e); f.nm:SetShadowColor(0, 0, 0, 1)
+        f.gd:SetFont(ns.FONT, px(11.5), "OUTLINE"); f.gd:SetShadowOffset(1 / e, -1 / e); f.gd:SetShadowColor(0, 0, 0, 1)
+        f.gd:SetTextColor(0.93, 0.9, 0.88)
+    end
+    local okN, nm = pcall(UnitName, unit)
+    f.nm:SetText(okN and nm or "")
+    local r, g, b = 1, 1, 1
+    local okC, _, cls = pcall(UnitClass, unit)
+    if okC and NotSecret(cls) and type(cls) == "string" then
+        local c = (CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS)[cls]
+        if c then r, g, b = c.r, c.g, c.b end
+    end
+    f.nm:SetTextColor(r, g, b)
+    -- 길드 이름은 안 보여요 (머리 위는 이름 한 줄만 · 깔끔하게)
+    local hasG = true
+    f.gd:SetText("")
+    f:Show()
+    SetBlizzAlpha(plate, 0)   -- 칠할 때마다 게임 이름표는 다시 숨김 확인
+    return hasG
+end
+do   -- 전투가 끝나면 게임이 아군 이름표를 다시 그려요 → 르엘 이름이 붙은 것들 한 번 더 정리
+    local rg = CreateFrame("Frame")
+    rg:RegisterEvent("PLAYER_REGEN_ENABLED")
+    rg:SetScript("OnEvent", function()
+        C_Timer.After(0.1, function()
+            for u, plate in pairs(fnPlates) do
+                if C_NamePlate.GetNamePlateForUnit(u) == plate then FNPaint(plate, u) end
+            end
+        end)
+    end)
+end
+local function FNHide(plate)
+    if plate and plate.leelFN then plate.leelFN:Hide() end
+end
+local function FNAttach(plate, unit)
+    -- 블리자드 이름표는 통째로 숨기고 (체력바 · 레벨 · 이름 모두) 르엘 이름만
+    --   (게임에 따라 이름과 체력바가 한 묶음이라 조각만 숨기면 바가 남아요)
+    SetBlizzAlpha(plate, 0)
+    fnPlates[unit] = plate
+    if not FNPaint(plate, unit) then
+        -- 길드 이름은 조금 늦게 오기도 해요
+        C_Timer.After(0.6, function() if fnPlates[unit] == plate then FNPaint(plate, unit) end end)
+    end
+end
+do
+    local zw = CreateFrame("Frame")
+    -- 지역이 바뀌면 머리 위 이름 설정 하나만 (이름표 설정은 건드리지 않아요: 이름표 설정을 바꾸면
+    --   게임이 모든 이름표를 다시 그리는데, 그게 르엘 몫으로 계산돼 "실행 한도 넘음" 이 날 수 있어요) · 전투 중이면 끝나고
+    local want
+    local function Flip()
+        if not (FNOn() and ns.db and ns.db.nameplates and ns.db.npFNSaved) then return end
+        if InCombatLockdown() then want = true; zw:RegisterEvent("PLAYER_REGEN_ENABLED") return end
+        local v = InInst() and "1" or "0"
+        local ok, cur = pcall(GetCVar, "UnitNameFriendlyPlayerName")
+        if ok and cur ~= v then pcall(SetCVar, "UnitNameFriendlyPlayerName", v) end
+    end
+    zw:RegisterEvent("PLAYER_ENTERING_WORLD"); zw:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    zw:SetScript("OnEvent", function(_, ev)
+        if ev == "PLAYER_REGEN_ENABLED" then zw:UnregisterEvent("PLAYER_REGEN_ENABLED"); if want then want = nil; Flip() end return end
+        C_Timer.After(1, Flip)
+    end)
+end
+function ns.NPFriendNamesApply()
+    FNCVars(FNOn())
+    for unit, plate in pairs(fnPlates) do FNHide(plate) end
+    wipe(fnPlates)
+    for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
+        local u = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+        if u and ns.NPOnAdded then ns.NPOnAdded(u) end
+    end
+end
+
 local function OnAdded(unit)
     local plate = C_NamePlate.GetNamePlateForUnit(unit)
     if not plate then return end
@@ -1118,9 +1242,15 @@ local function OnAdded(unit)
         if plate.leel then plate.leel:Hide() end
         DetachAuras(plate)
         DetachCast(plate)
-        SetFriendlyBars(plate, FriendlyForced(unit))
+        if FNOn() and Try(UnitIsPlayer, unit) then   -- 나 자신도 같은 모양
+            FNAttach(plate, unit)
+            return
+        end
+        FNHide(plate); fnPlates[unit] = nil
+        SetFriendlyBars(plate, FNOn() or FriendlyForced(unit))
         return
     end
+    FNHide(plate); fnPlates[unit] = nil
 
     -- 우호 이름표로 쓰일 때 숨겨 둔 블리자드 조각(디버프 칸 포함)부터 되돌리기
     local uf0 = plate.UnitFrame
@@ -1153,6 +1283,7 @@ local function OnAdded(unit)
 end
 
 local function OnRemoved(unit)
+    if fnPlates[unit] then FNHide(fnPlates[unit]); fnPlates[unit] = nil end
     local f = active[unit]
     if f then
         StopCast(f)
@@ -1410,6 +1541,9 @@ function ns:EnableNameplates()
         pcall(ev.RegisterEvent, ev, e)
     end
 
+    ns.NPOnAdded = OnAdded
+    -- 처음 한 번만 (이미 맞춰 둔 뒤엔 다시 안 바꿔요)
+    if FNOn() and not ns.db.npFNSaved and not InCombatLockdown() then pcall(FNCVars, true) end
     local questPending = false
     ns.NPMarkScanOnly = function() if ns.MarkOrderScan then ns.MarkOrderScan(active) end end
     ns.NPMarkRescan = function()
@@ -1425,7 +1559,7 @@ function ns:EnableNameplates()
         elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
             for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
                 local u = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-                if u and not Try(UnitCanAttack, "player", u) then SetFriendlyBars(plate, FriendlyForced(u)) end
+                if u and fnPlates[u] ~= plate and not Try(UnitCanAttack, "player", u) then SetFriendlyBars(plate, FriendlyForced(u)) end   -- 르엘 아군 이름이 붙은 이름표는 건드리지 않아요 (전투 뒤 피통이 다시 보이던 원인)
             end
         elseif event == "RAID_TARGET_UPDATE" then
             ns.NPMarkRescan()
@@ -1444,6 +1578,7 @@ function ns:EnableNameplates()
                 for u, f in pairs(active) do UpdateQuest(f, u) end
             end)
         else
+            if unit and fnPlates[unit] and (event == "UNIT_NAME_UPDATE" or event == "UNIT_FACTION") then FNPaint(fnPlates[unit], unit) end
             local f = unit and active[unit]
             if not f then return end
             if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FLAGS" then
@@ -1718,18 +1853,4 @@ SlashCmdList.LEELNPMARK = function()
             tostring(f.markN), tostring(f.markMode), tostring(f.reallyDead), tostring(f:IsVisible())))
     end
     if n == 0 then P("르엘 이름표가 하나도 없어요 (르엘 이름표가 켜져 있어야 해요)") end
-end
-
--- 지운 기능 정리 (아군 이름 직업 색 · 2026-12): 그때 바꿔 둔 게임 설정을 원래 값으로 한 번 돌려놔요
-do
-    local fx = CreateFrame("Frame")
-    fx:RegisterEvent("PLAYER_LOGIN")
-    fx:SetScript("OnEvent", function()
-        local db = ns.db
-        if not db then return end
-        if type(db.npFNSaved) == "table" then
-            for k, v in pairs(db.npFNSaved) do pcall(SetCVar, k, v) end
-        end
-        db.npFNSaved, db.npFriendNames = nil, nil
-    end)
 end

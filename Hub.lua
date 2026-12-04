@@ -820,6 +820,9 @@ local MODULES = {
               options = { { "회색 + 줄", "grey" }, { "그대로", "keep" } },
               get = function() return ns.NPOpt and ns.NPOpt("tapped") end, set = function(v) if ns.SetNPOpt then ns.SetNPOpt("tapped", v) end end },
             -- ⑤ 더
+            { sec = 5, t = "toggle", label = "아군 이름 직업 색", hint = "다른 플레이어 이름을 직업 색 한 줄로 · 던전 · 공격대 안은 게임 이름표",
+              get = function() return ns.db.npFriendNames ~= false end,
+              set = function(v) ns.db.npFriendNames = v and true or false; if ns.NPFriendNamesApply then ns.NPFriendNamesApply() end end },
             { sec = 5, t = "seg", label = "체력 낮으면 강조", hl = "exec", hint = "처형 구간이면 바가 주황",
               options = { { "끔", "off" }, { "20%", "20" }, { "35%", "35" } },
               get = function() return ns.NPOpt and ns.NPOpt("exec") end, set = function(v) if ns.SetNPOpt then ns.SetNPOpt("exec", v) end end },
@@ -1254,6 +1257,20 @@ local MODULES = {
         },
     },
     {
+        key = "LeelUI_LFGBoard", builtin = true, cat = "party",
+        title = "파티 찾기 보드", sub = "채널 글 + 블리자드 목록 · 귓속말 대화", icon = "hb_search",
+        desc = "파티찾기 채널 글을 한국어로 읽어 던전별로 모아요 (던전 줄임말 · 구하는 역할 · 선입 / 차비 · 남은 템).\n블리자드 파티 찾기 목록도 같이 (파란 카드 = [신청]) · 채널 글 = 주황 말풍선 [귓속말] → 오른쪽 작은 대화창 (르엘 메신저 대화 그대로 · 빠른 답장).\n/파찾 · /파찾 시험",
+        onoff = { get = function() return not (ns.db.lfgb and ns.db.lfgb.on == false) end,
+                  set = function(v) ns.db.lfgb = ns.db.lfgb or {}; ns.db.lfgb.on = v and true or false end },
+        items = {
+            { t = "button", label = "파티 찾기 보드 열기 (/파찾)", run = function() if ns.LFGBoardOpen then ns.LFGBoardOpen() end end },
+            { t = "button", label = "시험 글 넣어 보기 (/파찾 시험)", run = function() if SlashCmdList.LEELLFGB then SlashCmdList.LEELLFGB("시험") end end },
+            { t = "seg", label = "내 역할", options = { { "자동", "auto" }, { "탱", "tank" }, { "힐", "healer" }, { "딜", "melee" } },
+              get = function() return (ns.db.lfgb and ns.db.lfgb.role) or "auto" end,
+              set = function(v) ns.db.lfgb = ns.db.lfgb or {}; ns.db.lfgb.role = (v ~= "auto") and v or nil end },
+        },
+    },
+    {
         key = "LeelUI_Sunip", builtin = true, cat = "party",
         title = "선입 보드", sub = "파티원마다 선입 1개 · 템이 뜨면 알림", icon = "hb_loot",
         desc = "파티원을 누르고 던전 → 우두머리 → 템 순서로 선입을 정해요 (1명 1개 · 한 템은 한 사람만).\n르엘 쓰는 파티원끼리 보드를 함께 봐요 · [파티에 알리기] = 파티 채팅으로 모두의 선입.\n선입 템이 주사위에 뜨면 파티 채팅 한 줄 + 르엘 주사위 카드에 \"○○ 님 선입 · 포기해요\" · 골드 없이 찜과 알림만 · /선입",
@@ -1268,9 +1285,6 @@ local MODULES = {
             { t = "toggle", label = "주사위 카드에 누구 선입인지", hint = "내 선입 = 입찰 ★ · 남의 선입 = 포기 ★",
               get = function() return not (ns.db.sunip and ns.db.sunip.rec == false) end,
               set = function(v) ns.db.sunip = ns.db.sunip or {}; ns.db.sunip.rec = v and true or false end },
-            { t = "toggle", label = "파티 창 옆 선입 단추", hint = "파티에 있을 때만 보여요",
-              get = function() return not (ns.db.sunip and ns.db.sunip.btn == false) end,
-              set = function(v) ns.db.sunip = ns.db.sunip or {}; ns.db.sunip.btn = v and true or false; if ns.SunipButtonUpdate then ns.SunipButtonUpdate() end end },
             { t = "button", label = "파티 채팅으로 지금 선입 알리기", run = function() if ns.SunipAnnounce then ns.SunipAnnounce() end end },
         },
     },
@@ -2045,6 +2059,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.75", "파티 찾기 보드 · 아군 이름 직업 색", "파티 찾기 보드 (/파찾) = 채널 글 + 블리자드 목록을 던전별로 · 시간 줄 · 같은 사람 한 덩어리 · 혼자 찾는 사람 · 모집 글 쓰기 (붙일 말 칩 · 블리자드에도 등록) · 귓속말 대화 · 던전 즐겨찾기 · 숨기기 · 주사위 토끼 단추 세로 줄 · 아군 이름 직업 색 · 전투 중 파티 칸 독 표시 · 혈투의 전장 날개 고르기 · 오류 고침 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.74", "선입 보드 · 개구리 변신 해제 표시", "선입 보드 (/선입) = 파티원마다 선입 1개 · 던전 → 우두머리 → 템 · 르엘끼리 공유 · 파티에 알리기 · 선입 템이 뜨면 채팅 + 주사위 카드에 누구 선입 · 주사위 토끼 단추에 선입 단추 · /선입 시험 · 파티 칸 사술 같은 마법 디버프도 표시 · /르엘파티 기록" },
     { "1.3.73", "르엘 타이머 · 채집 길잡이 · 파티 해제 표시", "르엘 타이머 = 고른 버프 · 디버프 · 소환물이 끝나 가면 카드 (허브 미리 보기 · 전체 시간 보기) · 채집 길잡이 = 가까운 약초 · 광맥부터 길 (자료: GatherLite · MIT · Wuild) · 파티 칸 해제할 디버프가 체력 줄 위에서 줄어들기 · BiS 던전 위치 칩 · 던전 경로 초기화 · 영어 번역" },
     { "1.3.72", "Questie 추적창이 안 보이던 것 고침", "Questie 설정에서 추적창을 켜면 르엘도 Questie 목록으로 (블리자드 목록 숨김) · 처음 설치 땐 Questie 설정 그대로 · 목록 바꿀 때 다시 불러오기 확인 창" },

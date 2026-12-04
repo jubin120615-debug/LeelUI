@@ -2365,6 +2365,21 @@ ns.BIS_ENTRANCE = {
     onyxia = { 1445, 52.6, 77.0 }, zulgurub = { 1434, 53.9, 17.6 },
     ruinsofahnqiraj = { 1451, 28.6, 92.4 }, templeofahnqiraj = { 1451, 28.6, 92.4 }, naxxramas = { 1423, 39.9, 25.8 },
 }
+-- 파티 찾기가 불러요: 내 BiS 목표 템 · 그 템이 나오는 던전 (30초 기억)
+function ns.BiSGoalInfo()
+    B = B or ns.BiSData
+    if not B then return {}, {} end
+    local now = GetTime()
+    if ns.bisGoalCache and now - ns.bisGoalCache.t < 30 then return ns.bisGoalCache.g, ns.bisGoalCache.d end
+    local okG, g = pcall(GoalSet)
+    g = okG and g or {}
+    local dset = {}
+    for key, list in pairs(DropIndex()) do
+        for _, e in ipairs(list) do if g[e.id] then dset[key] = true; break end end
+    end
+    ns.bisGoalCache = { t = now, g = g, d = dset }
+    return g, dset
+end
 -- 선입 보드가 불러요: 던전 그림 (경로 · 우리 그림인지 · 가로:세로)
 function ns.BiSDungeonArt(key)
     B = B or ns.BiSData
