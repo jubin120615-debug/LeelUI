@@ -3275,3 +3275,28 @@ do
         if now then want = 1 end
     end
 end
+
+-- 징표: 내 칸 · 대상 칸 초상화 위 가운데 (내 캐릭터 머리 위엔 게임이 이름표를 안 줘서 징을 못 띄워요 → 여기로)
+do
+    local function Paint(f)
+        if not (f and f.portrait) then return end
+        if not f.leelRI then
+            local t = f.portrait:CreateTexture(nil, "OVERLAY", nil, 7)
+            t:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons"); t:SetSize(26, 26)
+            t:SetPoint("CENTER", f.portrait, "TOP", 0, 2); t:Hide()
+            f.leelRI = t
+        end
+        local ok, i = pcall(GetRaidTargetIndex, f.unit)
+        if ok and not (issecretvalue and issecretvalue(i)) and type(i) == "number" and i >= 1 and i <= 8 then
+            SetRaidTargetIconTexture(f.leelRI, i); f.leelRI:Show()
+        else
+            local mem = (not ok or (issecretvalue and issecretvalue(i))) and ns.MarkMemory and ns.MarkMemory(f.unit)
+            if mem then SetRaidTargetIconTexture(f.leelRI, mem); f.leelRI:Show() else f.leelRI:Hide() end
+        end
+    end
+    local function All() Paint(_G.LeelUI_player); Paint(_G.LeelUI_target) end
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("RAID_TARGET_UPDATE"); ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+    ev:RegisterEvent("PLAYER_ENTERING_WORLD"); ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+    ev:SetScript("OnEvent", function() C_Timer.After(0, All) end)
+end

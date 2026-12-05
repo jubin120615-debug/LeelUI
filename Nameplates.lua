@@ -1105,21 +1105,27 @@ local function SetFriendlyBars(plate, hide)
     if name and name.SetAlpha then HideFrame(name, false) end
 end
 
+-- 아군 플레이어 이름표 설정 이름: 새 게임은 nameplateShowFriendlyPlayers · 예전 게임은 nameplateShowFriends
+local function FriendsCVar()
+    local ok, v = pcall(GetCVar, "nameplateShowFriendlyPlayers")
+    if ok and v ~= nil then return "nameplateShowFriendlyPlayers" end
+    return "nameplateShowFriends"
+end
 local function FriendlyForced(unit)
-    if GetCVar("nameplateShowFriends") == "1" then return false end
+    if GetCVar(FriendsCVar()) == "1" then return false end
     return Try(UnitIsUnit, unit, "softinteract") and true or false
 end
 
 ----------------------------------------------------------------------
 -- 아군 플레이어 이름 (A안): 직업 색 이름 + 아래 작은 회색 <길드>
 --   필드 · 도시에서만 르엘이 그려요 · 던전 · 공격대 안은 게임이 아군 이름표를 잠가서
---   게임 설정(이름만 · 직업 색)으로 보여요
+--   아군 이름표를 끄고 게임 머리 위 이름 한 줄로 보여요
 ----------------------------------------------------------------------
 local fnPlates = {}
 local function FNOn() return ns.db and ns.db.npFriendNames ~= false end
 ns.NPFriendNamesOn = FNOn
 local function NotSecret(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
-local FN_CVARS = { nameplateShowFriends = "1", nameplateShowFriendlyNPCs = "0", nameplateShowOnlyNames = "1",
+local FN_CVARS = { nameplateShowFriendlyNPCs = "0", nameplateShowOnlyNames = "1",
     ShowClassColorInFriendlyNameplate = "1", UnitNameFriendlyPlayerName = "0" }
 local function InInst()
     local ok, inst, typ = pcall(IsInInstance)
@@ -1130,6 +1136,9 @@ local function FNCVars(on)
     if not db then return end
     -- 던전 · 공격대 안에선 아군 이름표를 게임이 안 띄워서 게임 머리 위 이름을 다시 켜요
     FN_CVARS.UnitNameFriendlyPlayerName = InInst() and "1" or "0"
+    -- 던전 안 아군 이름표는 게임이 잠가서 못 바꿔요 → 아예 끄고 머리 위 이름 한 줄만 (필드와 가장 비슷하게)
+    FN_CVARS.nameplateShowFriends = nil; FN_CVARS.nameplateShowFriendlyPlayers = nil
+    FN_CVARS[FriendsCVar()] = InInst() and "0" or "1"
     if on then
         db.npFNSaved = db.npFNSaved or {}
         for k, v in pairs(FN_CVARS) do
@@ -1144,6 +1153,41 @@ local function FNCVars(on)
         db.npFNSaved = nil
     end
 end
+-- 게임 이름표의 징 그림 (값이 숨겨져 르엘이 무슨 징인지 모를 때 게임 그림을 그대로 빌려 와요)
+local function FNBlizzRaid(f, on)
+    local plate = f:GetParent()
+    local uf = plate and plate.UnitFrame
+    local rf = uf and (uf.RaidTargetFrame or uf.raidTargetFrame)
+    if not rf then return false end
+    if on then
+        pcall(rf.SetIgnoreParentAlpha, rf, true); pcall(rf.SetIgnoreParentScale, rf, true)
+        if rf.leelHidden then HideFrame(rf, false) end
+        pcall(rf.SetAlpha, rf, 1)
+        pcall(function() rf:ClearAllPoints(); rf:SetPoint("CENTER", f.ri, "CENTER", 0, 0) end)
+        rf.leelFN = true
+    elseif rf.leelFN then
+        rf.leelFN = nil
+        pcall(rf.SetIgnoreParentAlpha, rf, false); pcall(rf.SetIgnoreParentScale, rf, false)
+        -- 게임 징 칸은 자리를 잴 수 없게 잠겨 있어 원래 자리를 기억 못 해요 → 체력바 왼쪽 (게임 기본 자리 근처)으로
+        local hb = plate.UnitFrame and plate.UnitFrame.healthBar
+        if hb and not rf.leelOn then pcall(function() rf:ClearAllPoints(); rf:SetPoint("RIGHT", hb, "LEFT", -4, 0) end) end
+    end
+    return true
+end
+local function FNRaid(f, unit)
+    if not f.ri then return end
+    local ok, i = pcall(GetRaidTargetIndex, unit)
+    if ok and NotSecret(i) and type(i) == "number" and i >= 1 and i <= 8 then
+        FNBlizzRaid(f, false)
+        SetRaidTargetIconTexture(f.ri, i); f.ri:Show(); return
+    end
+    if ok and NotSecret(i) then FNBlizzRaid(f, false); f.ri:Hide(); return end   -- 징 없음
+    -- 게임이 징 번호를 숨겼어요 (전투 · 이름표 값 숨김) → Leel Mark 기억 → 아니면 게임 징 그림을 이름 위로
+    local mem = ns.MarkMemory and ns.MarkMemory(unit)
+    if mem then FNBlizzRaid(f, false); SetRaidTargetIconTexture(f.ri, mem); f.ri:Show(); return end
+    f.ri:Hide()
+    FNBlizzRaid(f, true)
+end
 local function FNPaint(plate, unit)
     local f = plate.leelFN
     if not f then
@@ -1153,6 +1197,9 @@ local function FNPaint(plate, unit)
         pcall(f.SetIgnoreParentScale, f, true); pcall(f.SetIgnoreParentAlpha, f, true)
         f.nm = f:CreateFontString(nil, "OVERLAY"); f.nm:SetPoint("TOP", 0, 0)
         f.gd = f:CreateFontString(nil, "OVERLAY"); f.gd:SetPoint("TOP", f.nm, "BOTTOM", 0, -1)
+        -- 징표: 이름 위 (게임 이름표를 통째로 숨겨서 징도 같이 사라지니 르엘이 다시 그려요)
+        f.ri = f:CreateTexture(nil, "OVERLAY"); f.ri:SetSize(26, 26); f.ri:SetPoint("BOTTOM", f.nm, "TOP", 0, 3)
+        f.ri:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons"); f.ri:Hide()
         plate.leelFN = f
     end
     -- 글씨는 화면 픽셀에 딱 맞는 크기 + 검은 외곽 + 1픽셀 그림자 (글꼴 · UI 배율이 바뀌어도 매번 맞춰요)
@@ -1178,6 +1225,7 @@ local function FNPaint(plate, unit)
     -- 길드 이름은 안 보여요 (머리 위는 이름 한 줄만 · 깔끔하게)
     local hasG = true
     f.gd:SetText("")
+    FNRaid(f, unit)
     f:Show()
     SetBlizzAlpha(plate, 0)   -- 칠할 때마다 게임 이름표는 다시 숨김 확인
     return hasG
@@ -1194,7 +1242,7 @@ do   -- 전투가 끝나면 게임이 아군 이름표를 다시 그려요 → �
     end)
 end
 local function FNHide(plate)
-    if plate and plate.leelFN then plate.leelFN:Hide() end
+    if plate and plate.leelFN then FNBlizzRaid(plate.leelFN, false); plate.leelFN:Hide() end
 end
 local function FNAttach(plate, unit)
     -- 블리자드 이름표는 통째로 숨기고 (체력바 · 레벨 · 이름 모두) 르엘 이름만
@@ -1214,9 +1262,16 @@ do
     local function Flip()
         if not (FNOn() and ns.db and ns.db.nameplates and ns.db.npFNSaved) then return end
         if InCombatLockdown() then want = true; zw:RegisterEvent("PLAYER_REGEN_ENABLED") return end
-        local v = InInst() and "1" or "0"
+        local inst = InInst()
+        local v = inst and "1" or "0"
         local ok, cur = pcall(GetCVar, "UnitNameFriendlyPlayerName")
         if ok and cur ~= v then pcall(SetCVar, "UnitNameFriendlyPlayerName", v) end
+        -- 아군 이름표: 던전 안은 끄고 (게임이 잠근 체력바 대신 머리 위 이름) · 밖에선 켜서 르엘 직업 색 이름
+        --   (지역이 바뀔 때 한 번만 · 1초 뒤 따로 바꿔서 게임이 이름표를 다시 그려도 르엘 몫이 크지 않게)
+        local f = inst and "0" or "1"
+        local fk = FriendsCVar()
+        local okF, curF = pcall(GetCVar, fk)
+        if okF and curF ~= nil and curF ~= f then C_Timer.After(0.2, function() if not InCombatLockdown() then pcall(SetCVar, fk, f) end end) end
     end
     zw:RegisterEvent("PLAYER_ENTERING_WORLD"); zw:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     zw:SetScript("OnEvent", function(_, ev)
@@ -1563,6 +1618,7 @@ function ns:EnableNameplates()
             end
         elseif event == "RAID_TARGET_UPDATE" then
             ns.NPMarkRescan()
+            for u, plate in pairs(fnPlates) do if plate.leelFN then FNRaid(plate.leelFN, u) end end
         elseif event == "PLAYER_TARGET_CHANGED" then
             for u, f in pairs(active) do UpdateBorder(f, u); UpdateCombo(f, u) end
         elseif event == "UNIT_POWER_FREQUENT" then
@@ -1853,4 +1909,25 @@ SlashCmdList.LEELNPMARK = function()
             tostring(f.markN), tostring(f.markMode), tostring(f.reallyDead), tostring(f:IsVisible())))
     end
     if n == 0 then P("르엘 이름표가 하나도 없어요 (르엘 이름표가 켜져 있어야 해요)") end
+end
+
+-- 이름표 설정 확인 (/leelnp): 이 게임에 있는 아군 이름표 설정과 값
+SLASH_LEELNPCHK1 = "/leelnp"
+SlashCmdList.LEELNPCHK = function()
+    local L = { "nameplateShowFriendlyPlayers", "nameplateShowFriends", "nameplateShowFriendlyNPCs", "nameplateShowOnlyNames",
+        "nameplateShowFriendlyPlayersInInstances", "nameplateShowFriendsInInstances", "nameplateShowOnlyNameForFriendlyPlayerUnits",
+        "nameplateUseClassColorForFriendlyPlayerUnitNames", "nameplateShowFriendlyMinions", "nameplateShowFriendlyPets",
+        "nameplateShowFriendlyGuardians", "nameplateShowFriendlyTotems", "nameplateShowFriendlyNpcs", "nameplateHideHealthAndPower",
+        "nameplateShowAll", "nameplateShowEnemies", "UnitNameFriendlyPlayerName", "ShowClassColorInFriendlyNameplate",
+        "nameplateShowFriendlyBuffs", "nameplateStyle", "nameplateOtherAtBase" }
+    local inst = select(2, IsInInstance())
+    print("|cfff2b3c2[LEEL np]|r inst=" .. tostring(inst) .. " · FN=" .. tostring(ns.db and ns.db.npFriendNames))
+    for _, k in ipairs(L) do
+        local ok, v = pcall(GetCVar, k)
+        if ok and v ~= nil then print("  " .. k .. " = " .. tostring(v)) end
+    end
+    if C_CVar and C_CVar.GetCVarInfo then print("  C_CVar ok") end
+    if C_NamePlate then
+        local n = 0; for k in pairs(C_NamePlate) do if tostring(k):find("Friend") or tostring(k):find("Instance") then n = n + 1; print("  C_NamePlate." .. k) end end
+    end
 end

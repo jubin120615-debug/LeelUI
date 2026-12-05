@@ -1376,6 +1376,7 @@ function R.OpenBlizz(key, text)
         local okA, acts = pcall(C_LFGList.GetAvailableActivities, cid)
         if okA and type(acts) == "table" then for _, a in ipairs(acts) do if KeyOfAct(a) == key then aid = a; break end end end
     end
+    R.SetRoles()
     if PVEFrame_ShowFrame then pcall(PVEFrame_ShowFrame, "GroupFinderFrame", LFGListPVEStub) end
     local LF = _G.LFGListFrame
     local ec = LF and LF.EntryCreation
@@ -1419,11 +1420,23 @@ function R.Active()
     local ok, v = pcall(C_LFGList.HasActiveEntryInfo)
     return ok and v == true
 end
+-- 블리자드 목록에 내 역할 (안 정하면 게임이 "공격"으로 올려요) · 허브 "내 역할" / 장비로 고른 역할
+function R.SetRoles()
+    local r = MyRole()
+    local t, h, d = r == "T", r == "H", r == "D"
+    if C_LFGList and C_LFGList.SetRoles then pcall(C_LFGList.SetRoles, { tank = t, healer = h, dps = d }) end
+    -- 새 게임은 파티 찾기 역할을 여기에 저장해요 (lfgSelectedRoles)
+    if SetLFGRoles then
+        local okL, leader = pcall(GetLFGRoles); if not okL then leader = false end
+        pcall(SetLFGRoles, leader and true or false, t, h, d)
+    end
+end
 function R.ListBlizz(key, text)
     local aid = R.ActOf(key)
     if not aid then P(L("블리자드 목록에서 이 던전을 못 찾았어요 · 등록 창을 열게요")); R.OpenBlizz(key, text); return end
     local fn = R.Active() and C_LFGList.UpdateListing or C_LFGList.CreateListing
     if not fn then R.OpenBlizz(key, text); return end
+    R.SetRoles()
     -- 판마다 받는 모양이 달라요: { activityIDs = {...} } 또는 {...}
     local ok, res = pcall(fn, { activityIDs = { aid } })
     if not ok or res == false then ok, res = pcall(fn, { aid }) end
@@ -1734,12 +1747,26 @@ local function Bubble(i)
 end
 local function HideBubble(b) b:Hide(); b.av:Hide(); b.ini:Hide(); b.time:Hide(); b.lab:Hide() end
 -- 대화 상대의 르엘 메신저 기록 · 안 읽은 말 수
-function R.Conv(who)
+function R.Cv(who)
     local p = posts[who]
     local key = ns.MsgrKeyOf and ns.MsgrKeyOf(p and p.full or who)
-    local cv = key and ns.MsgrDB and ns.MsgrDB().convs[key]
+    return key and ns.MsgrDB and ns.MsgrDB().convs[key] or nil
+end
+function R.Conv(who)
+    local cv = R.Cv(who)
     return cv and cv.lines or {}
 end
+-- 대화 상대 직업: 글 → 귓속말 GUID → 메신저 대화에 남은 직업 순서로
+local wcls = {}
+function R.Cls(who)
+    if not who then return nil end
+    local p = posts[who]
+    if p and p.class then return p.class end
+    if wcls[who] then return wcls[who] end
+    local cv = R.Cv(who)
+    return cv and cv.cls or nil
+end
+R.wcls = wcls
 function R.Unread(who)
     local lines = R.Conv(who)
     local n = 0
@@ -1802,8 +1829,7 @@ function PaintChat()
         if i > 8 then break end
         local a = R.Av(i)
         a.who = w
-        local pp = posts[w]
-        local cr, cg, cb = ClassRGB(pp and pp.class)
+        local cr, cg, cb = ClassRGB(R.Cls(w))
         a.c:SetVertexColor(cr, cg, cb, 1)
         a.ini:SetText(R.Initial(w))
         local on = w == chatWith
@@ -1816,7 +1842,7 @@ function PaintChat()
         a:Show()
     end
     -- 머리
-    local r, g, bb = ClassRGB(p and p.class)
+    local r, g, bb = ClassRGB(R.Cls(chatWith))
     M.who:SetText(chatWith); M.who:SetTextColor(r, g, bb)
     M.who:SetWidth(math.min(M.who:GetStringWidth() or 80, 110))
     M.sub:SetText(p and R.ShortD(p.key) or L("귓속말"))
@@ -1867,7 +1893,10 @@ function PaintChat()
         b.t:SetWidth(uw)
         local th = b.t:GetStringHeight() or 14
         b:SetSize(uw + 20, th + 16)
-        local h = b:GetHeight() + (it.post and 15 or 0)
+        -- 받은 말이 이어지는 묶음의 맨 위 말풍선에 이름 (누구 말인지 바로 보이게)
+        local prev = items[k - 1]
+        local nameTop = (not it.me) and not it.post and (not prev or prev.me or prev.post)
+        local h = b:GetHeight() + ((it.post or nameTop) and 15 or 0)
         if y + h > maxH and n > 1 then HideBubble(b) break end
         b:ClearAllPoints(); b.time:ClearAllPoints(); b.av:ClearAllPoints()
         b.time:SetText(it.t and date("%H:%M", it.t) or "")
@@ -1884,6 +1913,9 @@ function PaintChat()
             if it.post then
                 b.lab:ClearAllPoints(); b.lab:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 2, 3)
                 b.lab:SetText("|cff" .. string.format("%02x%02x%02x", r * 255, g * 255, bb * 255) .. chatWith .. "|r  " .. L("채널 글")); b.lab:Show()
+            elseif nameTop then
+                b.lab:ClearAllPoints(); b.lab:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 2, 3)
+                b.lab:SetText("|cff" .. string.format("%02x%02x%02x", r * 255, g * 255, bb * 255) .. chatWith .. "|r"); b.lab:Show()
             end
         end
         b:Show(); b.time:Show()
@@ -2012,6 +2044,15 @@ ev:SetScript("OnEvent", function(_, e, ...)
     elseif e == "CHAT_MSG_WHISPER" or e == "CHAT_MSG_WHISPER_INFORM" then
         local my = DB().my
         if e == "CHAT_MSG_WHISPER" and my and time() - my.t < 1800 then my.wh = (my.wh or 0) + 1; if F and F:IsShown() then Refresh() end end
+        do   -- 귓속말 GUID로 직업 기억 (글 없이 귓속말만 온 사람도 직업 색으로)
+            local _, from = ...
+            local guid = select(12, ...)
+            local w = (type(from) == "string" and not Secret(from)) and Short(from) or nil
+            if w and type(guid) == "string" and not Secret(guid) and GetPlayerInfoByGUID then
+                local ok, _, c = pcall(GetPlayerInfoByGUID, guid)
+                if ok and type(c) == "string" and not Secret(c) and c ~= "" then R.wcls[w] = c end
+            end
+        end
         if e == "CHAT_MSG_WHISPER" then
             local _, from = ...
             local w = (type(from) == "string" and not Secret(from)) and Short(from) or nil

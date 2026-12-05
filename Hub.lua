@@ -820,7 +820,7 @@ local MODULES = {
               options = { { "회색 + 줄", "grey" }, { "그대로", "keep" } },
               get = function() return ns.NPOpt and ns.NPOpt("tapped") end, set = function(v) if ns.SetNPOpt then ns.SetNPOpt("tapped", v) end end },
             -- ⑤ 더
-            { sec = 5, t = "toggle", label = "아군 이름 직업 색", hint = "다른 플레이어 이름을 직업 색 한 줄로 · 던전 · 공격대 안은 게임 이름표",
+            { sec = 5, t = "toggle", label = "아군 이름 직업 색", hint = "다른 플레이어 이름을 직업 색 한 줄로 · 던전 · 공격대 안은 게임 머리 위 이름 한 줄",
               get = function() return ns.db.npFriendNames ~= false end,
               set = function(v) ns.db.npFriendNames = v and true or false; if ns.NPFriendNamesApply then ns.NPFriendNamesApply() end end },
             { sec = 5, t = "seg", label = "체력 낮으면 강조", hl = "exec", hint = "처형 구간이면 바가 주황",
@@ -2059,6 +2059,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.76", "아군 이름 징표 · 던전 안 이름", "아군 이름 위 징표 (르엘 직업 색 이름 위) · 내 칸 · 대상 칸 초상화 위 징표 · 던전 · 공격대 안은 체력바 없이 게임 이름 한 줄 · 파티 찾기: 귓속말 상대 직업 색 · 말풍선 위 이름 · 블리자드 목록에 내 역할로 · 영어 번역 채움 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.75", "파티 찾기 보드 · 아군 이름 직업 색", "파티 찾기 보드 (/파찾) = 채널 글 + 블리자드 목록을 던전별로 · 시간 줄 · 같은 사람 한 덩어리 · 혼자 찾는 사람 · 모집 글 쓰기 (붙일 말 칩 · 블리자드에도 등록) · 귓속말 대화 · 던전 즐겨찾기 · 숨기기 · 주사위 토끼 단추 세로 줄 · 아군 이름 직업 색 · 전투 중 파티 칸 독 표시 · 혈투의 전장 날개 고르기 · 오류 고침 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.74", "선입 보드 · 개구리 변신 해제 표시", "선입 보드 (/선입) = 파티원마다 선입 1개 · 던전 → 우두머리 → 템 · 르엘끼리 공유 · 파티에 알리기 · 선입 템이 뜨면 채팅 + 주사위 카드에 누구 선입 · 주사위 토끼 단추에 선입 단추 · /선입 시험 · 파티 칸 사술 같은 마법 디버프도 표시 · /르엘파티 기록" },
     { "1.3.73", "르엘 타이머 · 채집 길잡이 · 파티 해제 표시", "르엘 타이머 = 고른 버프 · 디버프 · 소환물이 끝나 가면 카드 (허브 미리 보기 · 전체 시간 보기) · 채집 길잡이 = 가까운 약초 · 광맥부터 길 (자료: GatherLite · MIT · Wuild) · 파티 칸 해제할 디버프가 체력 줄 위에서 줄어들기 · BiS 던전 위치 칩 · 던전 경로 초기화 · 영어 번역" },

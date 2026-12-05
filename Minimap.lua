@@ -25,6 +25,21 @@ local function Tooltip(tt)
     if not ns.db.minimap.lock then
         tt:AddDoubleLine("|cffffe08a드래그|r", "아이콘 옮기기", 1, 1, 1, 1, 1, 1)
     end
+    -- 르엘 단독 애드온 (Leel Spot 등): 르엘 UI가 켜져 있으면 따로 단추를 안 만들고 여기 · 허브에 들어와요
+    local LL = LibStub and LibStub("LeelLauncher-1.0", true)
+    if LL and type(LL.entries) == "table" and #LL.entries > 0 then
+        tt:AddLine(" ")
+        ns.TAdd(tt, "단독 애드온 · 허브에서 설정", C.tx2[1], C.tx2[2], C.tx2[3])
+        for _, e in ipairs(LL.entries) do
+            local st
+            if type(e.state) == "function" then
+                local ok, v = pcall(e.state)
+                if ok then st = v end
+            end
+            local right = (st == nil) and "" or (st and "|cff8fe0a0켜짐|r" or "|cff9c8e8a꺼짐|r")
+            ns.TDbl(tt, "  " .. tostring(e.title or e.id), right, C.acc[1], C.acc[2], C.acc[3], 1, 1, 1)
+        end
+    end
     if InCombatLockdown() then
         tt:AddLine(" ")
         tt:AddLine("전투 중에는 이동할 수 없어요", C.tx2[1], C.tx2[2], C.tx2[3])

@@ -500,22 +500,22 @@ SlashCmdList.LEELTIMER = function(msg)
     msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if msg == "확인" or msg == "check" then
         local d = DB()
-        local pr = function(t) print("|cfff2b3c2[르엘 타이머]|r " .. t) end
-        pr(("켜짐 %s · 카드 뜨는 때 %s · 빨강 %s초 · 소환물 %s"):format(tostring(d.on ~= false), d.warn == 0 and "전체" or (d.warn .. "초 남았을 때"), tostring(d.red), tostring(d.summon)))
+        local pr = function(t) print(L("|cfff2b3c2[르엘 타이머]|r ") .. t) end
+        pr(L("켜짐 %s · 카드 뜨는 때 %s · 빨강 %s초 · 소환물 %s"):format(tostring(d.on ~= false), d.warn == 0 and L("전체") or (d.warn .. L("초 남았을 때")), tostring(d.red), tostring(d.summon)))
         local list = MyList()
-        if #list == 0 then pr("고른 주문이 없어요 · /르엘타이머 로 주문책에서 끌어다 놓아 주세요") end
+        if #list == 0 then pr(L("고른 주문이 없어요 · /르엘타이머 로 주문책에서 끌어다 놓아 주세요")) end
         for _, e in ipairs(list) do
             local name, icon = SpellNI(e.id)
             local unit, filter = "player", "HELPFUL"
             if e.kind == "debuff" then unit, filter = "target", "HARMFUL|PLAYER" end
             local st, ex, du = FindAura(unit, e.id, name or "", icon, filter)
             local c = name and casts[name]
-            local state = st == "ok" and (("걸려 있음 · %.0f초 남음 / %.0f초"):format(ex - GetTime(), du or 0))
-                or st == "perm" and "걸려 있지만 끝나는 시간이 없는 버프예요 (카드가 안 떠요)"
-                or st == "none" and "지금 안 걸려 있어요"
-                or "게임이 값을 숨겨요 (전투 중) · 건 순간부터 세요"
-            pr(("%s [%s] 번호 %s · %s · 배운 길이 %s%s"):format(tostring(name), e.kind == "debuff" and "대상 디버프" or "내 버프", tostring(e.id), state,
-                tostring(DurOf(name) or "모름"), c and (" · 건 지 %.0f초"):format(GetTime() - c.start) or ""))
+            local state = st == "ok" and (L("걸려 있음 · %.0f초 남음 / %.0f초"):format(ex - GetTime(), du or 0))
+                or st == "perm" and L("걸려 있지만 끝나는 시간이 없는 버프예요 (카드가 안 떠요)")
+                or st == "none" and L("지금 안 걸려 있어요")
+                or L("게임이 값을 숨겨요 (전투 중) · 건 순간부터 세요")
+            pr(L("%s [%s] 번호 %s · %s · 배운 길이 %s%s"):format(tostring(name), e.kind == "debuff" and L("대상 디버프") or L("내 버프"), tostring(e.id), state,
+                tostring(DurOf(name) or L("모름")), c and L(" · 건 지 %.0f초"):format(GetTime() - c.start) or ""))
         end
         return
     end
