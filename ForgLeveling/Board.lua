@@ -373,6 +373,17 @@ local function ReadLog()
     if n == 0 and not GetNumQuestLogEntries and C_QuestLog and C_QuestLog.GetNumQuestLogEntries then
         n = C_QuestLog.GetNumQuestLogEntries() or 0
     end
+    -- 시간 제한 퀘: 게임 퀘스트 창의 "남은 시간" (끝나는 때를 GetTime 기준으로 기억 · 화면에선 1초마다 다시 셈)
+    local timerAt = {}
+    if GetQuestTimers and GetQuestIndexForTimer then
+        local ok, t = pcall(function() return { GetQuestTimers() } end)
+        if ok and t then
+            for ti, left in ipairs(t) do
+                local okI, qi = pcall(GetQuestIndexForTimer, ti)
+                if okI and type(qi) == "number" and type(left) == "number" then timerAt[qi] = GetTime() + left end
+            end
+        end
+    end
     for i = 1, n do
         local title, level, group, isHeader, _, isComplete, _, id = Title(i)
         if title then
@@ -392,12 +403,32 @@ local function ReadLog()
                 list[#list + 1] = {
                     id = id, title = title, key = Norm(title), level = level or 0, group = tonumber(group) or 0, tag = QuestTag(id, type(group) == "string" and group or nil),
                     zone = header, done = done and not failed, failed = failed, objs = objs, xp = RewardXP(id), index = i,
+                    timeExp = timerAt[i],
                 }
+                local le = list[#list]
+                if not le.timeExp and id and C_QuestLog and C_QuestLog.GetTimeAllowed then
+                    local okT, total, elapsed = pcall(C_QuestLog.GetTimeAllowed, id)
+                    if okT and type(total) == "number" and type(elapsed) == "number" and total > 0 and total > elapsed then
+                        le.timeExp = GetTime() + (total - elapsed)
+                    end
+                end
             end
         end
     end
     log, byId = list, {}
     for _, e in ipairs(list) do if e.id then byId[e.id] = e end end
+end
+-- "남은 시간 56분 38초" (게임 퀘스트 창과 같은 말) · 끝났으면 nil
+ns.LQTimeLeftText = function(exp)
+    if not exp then return nil end
+    local left = math.floor(exp - GetTime())
+    if left <= 0 then return "|cffff6b6b" .. ns.T("시간 끝") .. "|r" end
+    local h, m, sec = math.floor(left / 3600), math.floor(left % 3600 / 60), left % 60
+    local t
+    if h > 0 then t = ns.T("%d시간 %d분"):format(h, m)
+    elseif m > 0 then t = ns.T("%d분 %d초"):format(m, sec)
+    else t = ns.T("%d초"):format(sec) end
+    return (left < 300 and "|cffff6b6b" or "|cffffc27a") .. ns.T("남은 시간") .. " " .. t .. "|r"
 end
 
 -- 목표 숫자가 오를 때 서 있던 곳 기억 (예전 길잡이 기록과 같은 모양: 이름 기준)
@@ -2010,7 +2041,22 @@ PaintDetail = function(d, e, w)
         lines[#lines + 1] = o.done and ("|cff8fdc9b(완료) " .. t .. "|r") or ("· " .. t)
     end
     if #lines == 0 then lines[1] = e.done and "|cff8fdc9b완료 · 반납하러 가요|r" or "· (목표 정보 없음)" end
-    d.obj:SetText(table.concat(lines, "\n"))
+    d.objRest, d.timeExp = table.concat(lines, "\n"), (not e.done) and e.timeExp or nil
+    if d.timeExp then
+        d.obj:SetText(ns.LQTimeLeftText(d.timeExp) .. "\n" .. d.objRest)
+        if not d.timeTick then
+            d.timeTick = 0
+            d:HookScript("OnUpdate", function(self, el)
+                if not self.timeExp then return end
+                self.timeTick = self.timeTick + el
+                if self.timeTick < 1 then return end
+                self.timeTick = 0
+                self.obj:SetText(ns.LQTimeLeftText(self.timeExp) .. "\n" .. (self.objRest or ""))
+            end)
+        end
+    else
+        d.obj:SetText(d.objRest)
+    end
     -- 가는 길
     local z = ZoneKey(e)
     local way = z
@@ -5351,6 +5397,7 @@ RefreshTracker = function()
             end
         else
             local nextMarked = false
+            if e.timeExp then lines[#lines + 1] = { ns.LQTimeLeftText(e.timeExp), false, "timer", e.timeExp } end
             for _, o in ipairs(e.objs) do
                 local t = (o.have and o.need) and ("%s %d/%d"):format(o.text, o.have, o.need) or o.text
                 if live and o.done then
@@ -5362,7 +5409,7 @@ RefreshTracker = function()
                     lines[#lines + 1] = { "· " .. t, o.done }
                 end
             end
-            if #lines == 0 then lines[1] = { "· " .. Progress(e), false } end
+            if #lines == 0 or (#lines == 1 and lines[1][3] == "timer") then lines[#lines + 1] = { "· " .. Progress(e), false } end
         end
         -- 목표 줄: 길면 다음 줄로 넘겨요 (잘리지 않게)
         local oy = 20
@@ -5370,6 +5417,7 @@ RefreshTracker = function()
             local fs = ObjLine(r, j)
             fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", r, "TOPLEFT", 30, -oy); fs:SetWidth(W - 34)
             fs:SetText(l[1])
+            fs.timeExp = (l[3] == "timer") and l[4] or nil
             if l[3] == "strike" then fs:SetTextColor(0.56, 0.86, 0.61)
             elseif l[3] == "next" then fs:SetTextColor(P.accHi[1], P.accHi[2], P.accHi[3])
             elseif l[2] then fs:SetTextColor(0.54, 0.48, 0.46) else fs:SetTextColor(0.9, 0.84, 0.82) end
@@ -5385,7 +5433,7 @@ RefreshTracker = function()
             end
             oy = oy + math.max(15, math.ceil(fs:GetStringHeight() or 13) + 3)
         end
-        for j = #lines + 1, #r.objs do r.objs[j]:Hide(); r.objs[j].strike:Hide() end
+        for j = #lines + 1, #r.objs do r.objs[j]:Hide(); r.objs[j].strike:Hide(); r.objs[j].timeExp = nil end
         local h = oy + 8
         -- 실제 높이로 다시 확인: 공간을 넘으면 이 퀘는 "+ N개 더"로
         if shown > 1 and (-y + h + 22) > room then
@@ -5425,6 +5473,25 @@ RefreshTracker = function()
         ns.TrkH(-y + 4)
     end
     trk.grip:ClearAllPoints(); trk.grip:SetPoint("BOTTOMRIGHT", trk, "BOTTOMRIGHT", 4, -4); trk.grip:Show()
+end
+
+-- 시간 제한 퀘: 추적창 "남은 시간" 줄을 1초마다 다시 셈
+do
+    local tick = CreateFrame("Frame")
+    local acc = 0
+    tick:SetScript("OnUpdate", function(_, el)
+        acc = acc + el
+        if acc < 1 then return end
+        acc = 0
+        if not (trk and trk.rows and trk:IsVisible()) then return end
+        for _, r in ipairs(trk.rows) do
+            if r:IsShown() and r.objs then
+                for _, fs in ipairs(r.objs) do
+                    if fs.timeExp and fs:IsShown() then fs:SetText(ns.LQTimeLeftText(fs.timeExp)) end
+                end
+            end
+        end
+    end)
 end
 
 ----------------------------------------------------------------------
