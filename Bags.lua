@@ -582,6 +582,70 @@ end
 SLASH_LEELBAGDBG1 = "/르엘가방검사"
 SlashCmdList.LEELBAGDBG = DumpSlot
 
+-- 더 큰 가방 알림 (2-B): 가방 안에 지금 낀 일반 가방보다 큰 일반 가방이 있으면 아래에 한 줄 · [바꾸기]
+--   빈 가방 자리가 있으면 거기에, 없으면 제일 작은 일반 가방과 바꿔요 (전문 기술 가방은 건드리지 않아요)
+local upDismiss = {}
+local function BagSlotsOf(bag, slot)
+    local pat = (CONTAINER_SLOTS or "%d칸 %s"):gsub("%%d", "(%%d+)"):gsub("%%s", ".+")
+    if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return nil end
+    local ok, tip = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+    if not ok or not tip or not tip.lines then return nil end
+    for _, l in ipairs(tip.lines) do
+        local t = l.leftText
+        if type(t) == "string" and not (issecretvalue and issecretvalue(t)) then
+            local n = t:match(pat)
+            if n then return tonumber(n) end
+        end
+    end
+end
+local function IsGeneralBag(itemID)
+    if not itemID then return false end
+    local ok, _, _, _, _, _, classID, subID = pcall(C_Item.GetItemInfoInstant, itemID)
+    return ok and classID == 1 and subID == 0
+end
+local function FindBagUpgrade()
+    if not (C_Container and C_Container.ContainerIDToInventoryID) then return end
+    -- 낀 가방 1~4: 빈 자리면 0칸, 일반 가방만 비교
+    local target, tSlots
+    for i = 1, NUM_BAG_SLOTS or 4 do
+        local inv = C_Container.ContainerIDToInventoryID(i)
+        local id = inv and GetInventoryItemID("player", inv)
+        local n = (C_Container.GetContainerNumSlots(i)) or 0
+        if not id then target, tSlots = i, 0; break end
+        if IsGeneralBag(id) and (not tSlots or n < tSlots) then target, tSlots = i, n end
+    end
+    if not target then return end
+    local best
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+            local info = GetInfo(bag, slot)
+            local id = info and info.itemID
+            if id and not upDismiss[id] and IsGeneralBag(id) then
+                local n = BagSlotsOf(bag, slot)
+                if n and n > tSlots and (not best or n > best.n) then best = { bag = bag, slot = slot, n = n, id = id, link = info.hyperlink, icon = info.iconFileID } end
+            end
+        end
+    end
+    if best then best.target, best.tSlots = target, tSlots end
+    return best
+end
+local function PlaceBagUpgrade(y)
+    local bar = win and win.up
+    if not bar then return y end
+    local u = FindBagUpgrade()
+    bar.u = u
+    if not u then bar:Hide() return y end
+    bar.ic:SetTexture(u.icon)
+    local nm = u.link or ("|cffffffff" .. (C_Item.GetItemNameByID(u.id) or "?") .. "|r")
+    if u.tSlots == 0 then bar.t:SetText(nm .. "  " .. ns.L("%d칸 · 빈 가방 자리에 끼울 수 있어요"):format(u.n))
+    else bar.t:SetText(nm .. "  " .. ns.L("%d칸 · 지금 낀 %d칸 가방보다 %d칸 커요"):format(u.n, u.tSlots, u.n - u.tSlots)) end
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPLEFT", win, "TOPLEFT", PAD, -(y + 8))
+    bar:SetPoint("RIGHT", win, "RIGHT", -PAD, 0)
+    bar:Show()
+    return y + 8 + 32
+end
+
 Layout = function()
     if not win then return end
     if InCombatLockdown() then win.needLayout = true return end
@@ -622,6 +686,7 @@ Layout = function()
         win.newLabel:Hide(); win.newHint:Hide(); win.restLabel:Hide()
     end
     Place(rest)
+    y = PlaceBagUpgrade(y)
     win:SetSize(math.max(MINW, PAD * 2 + 4 + COLS * (SZ + GAP) - GAP), y + 10 + FOOT)
     win.needLayout = false
 end
@@ -800,6 +865,31 @@ local function BuildWindow()
         if Sort then Sort() end
     end)
     sort:SetShown(Sort ~= nil)
+
+    -- 더 큰 가방 알림 줄 (자리는 Layout 이 잡아요)
+    local up = CreateFrame("Frame", nil, win)
+    up:SetHeight(32)
+    up.bg = ns.RoundRect(up, 9, { 0.14, 0.098, 0.09 }, "BACKGROUND", 0, 0); up.bg:SetColor({ 0.14, 0.098, 0.09 }, 0.97)
+    up.rim = ns.RoundRect(up, 9, C.acc, "BORDER", 0, 0); up.rim:SetColor(C.acc, 0.0)
+    up.ic = up:CreateTexture(nil, "ARTWORK"); up.ic:SetSize(22, 22); up.ic:SetPoint("LEFT", 6, 0)
+    up.x = CreateFrame("Button", nil, up); up.x:SetSize(18, 18); up.x:SetPoint("RIGHT", -6, 0)
+    up.x.fs = ns.Font(up.x, 14, { 0.6, 0.54, 0.52 }); up.x.fs:SetPoint("CENTER"); up.x.fs:SetText("×")
+    up.x:SetScript("OnClick", function() if up.u then upDismiss[up.u.id] = true end; if Layout then Layout() end end)
+    up.go = Pill(up, "바꿔 끼우기", true, 80); up.go:SetPoint("RIGHT", up.x, "LEFT", -4, 0)
+    up.t = ns.Font(up, 12, C.tx); up.t:SetPoint("LEFT", up.ic, "RIGHT", 8, 0); up.t:SetPoint("RIGHT", up.go, "LEFT", -8, 0)
+    up.t:SetJustifyH("LEFT"); up.t:SetWordWrap(false)
+    up.go:SetScript("OnClick", function()
+        local u = up.u
+        if not u then return end
+        if InCombatLockdown() then ns.Print("전투 중에는 가방을 바꿀 수 없어요.") return end
+        if CursorHasItem and CursorHasItem() then ClearCursor() end
+        C_Container.PickupContainerItem(u.bag, u.slot)
+        local inv = C_Container.ContainerIDToInventoryID(u.target)
+        if PutItemInBag and inv then PutItemInBag(inv) end
+        if CursorHasItem and CursorHasItem() then ClearCursor() end
+    end)
+    up:Hide()
+    win.up = up
 
     local box = CreateFrame("EditBox", "LeelUI_BagSearch", win)
     box:SetSize(150, 24)
@@ -1025,6 +1115,11 @@ ev:SetScript("OnEvent", function(_, event)
                 if have ~= n then need = true end
             end
             if need then Layout() end
+        end
+        -- 더 큰 가방 알림: 가방을 얻거나 끼우면 다시 보기
+        if event == "BAG_UPDATE_DELAYED" and win and win:IsShown() and not InCombatLockdown() and win.up then
+            local u, o = FindBagUpgrade(), win.up.u
+            if (u and (u.id .. ":" .. u.target)) ~= (o and (o.id .. ":" .. o.target)) then Layout() end
         end
         Soon()
     end

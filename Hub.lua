@@ -820,9 +820,10 @@ local MODULES = {
               options = { { "회색 + 줄", "grey" }, { "그대로", "keep" } },
               get = function() return ns.NPOpt and ns.NPOpt("tapped") end, set = function(v) if ns.SetNPOpt then ns.SetNPOpt("tapped", v) end end },
             -- ⑤ 더
-            { sec = 5, t = "toggle", label = "아군 이름 직업 색", hint = "다른 플레이어 이름을 직업 색 한 줄로 · 던전 · 공격대 안도 (게임이 같은 모양으로 그려요)",
-              get = function() return ns.db.npFriendNames ~= false end,
-              set = function(v) ns.db.npFriendNames = v and true or false; if ns.NPFriendNamesApply then ns.NPFriendNamesApply() end end },
+            { sec = 5, t = "seg", label = "아군 이름", hint = "르엘 직업 색: 체력바 없이 직업 색 이름 한 줄 · 던전 안도 / 게임 그대로: 르엘이 아군 이름표 설정을 안 건드려요 / 끄기: 아군 이름표 없음 (Shift+V 와 같아요)",
+              options = { { "르엘 직업 색", "leel" }, { "게임 그대로", "game" }, { "아군 이름표 끄기", "off" } },
+              get = function() return ns.NPFriendMode and ns.NPFriendMode() or "game" end,
+              set = function(v) if ns.SetNPFriendMode then ns.SetNPFriendMode(v) end end },
             { sec = 5, t = "seg", label = "체력 낮으면 강조", hl = "exec", hint = "처형 구간이면 바가 주황",
               options = { { "끔", "off" }, { "20%", "20" }, { "35%", "35" } },
               get = function() return ns.NPOpt and ns.NPOpt("exec") end, set = function(v) if ns.SetNPOpt then ns.SetNPOpt("exec", v) end end },
@@ -2059,6 +2060,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.78", "아군 이름 고르기 · 더 큰 가방 알림", "아군 이름: 르엘 직업 색 · 게임 그대로 · 끄기 중 고르기 (처음은 게임 그대로 · 직업 색 이름을 쓰려면 허브 > 이름표 > 더 에서 \"르엘 직업 색\") · 르엘 가방: 더 큰 가방이 있으면 [바꿔 끼우기] (자료: GatherLite · MIT · Wuild)" },
     { "1.3.77", "던전 안 직업 색 이름 · 진영 문장 · 파티 찾기 알약", "던전 · 공격대 안도 직업 색 이름 한 줄 (징표도) · 필드 이름에 성까지 · 상대 진영 플레이어 진영 문장 · 장비 비교 · 주사위 무게 12월 기준 (WoWSims) · 파티 찾기 내려놓기 알약 · 혼자 찾는 사람 역할 · 퀘 공유 전투 오류 · LeelMap 실행 한도 오류 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.76", "아군 이름 징표 · 던전 안 이름", "아군 이름 위 징표 (르엘 직업 색 이름 위) · 내 칸 · 대상 칸 초상화 위 징표 · 던전 · 공격대 안은 체력바 없이 게임 이름 한 줄 · 파티 찾기: 귓속말 상대 직업 색 · 말풍선 위 이름 · 블리자드 목록에 내 역할로 · 영어 번역 채움 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.75", "파티 찾기 보드 · 아군 이름 직업 색", "파티 찾기 보드 (/파찾) = 채널 글 + 블리자드 목록을 던전별로 · 시간 줄 · 같은 사람 한 덩어리 · 혼자 찾는 사람 · 모집 글 쓰기 (붙일 말 칩 · 블리자드에도 등록) · 귓속말 대화 · 던전 즐겨찾기 · 숨기기 · 주사위 토끼 단추 세로 줄 · 아군 이름 직업 색 · 전투 중 파티 칸 독 표시 · 혈투의 전장 날개 고르기 · 오류 고침 (자료: GatherLite · MIT · Wuild)" },

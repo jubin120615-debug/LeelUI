@@ -1162,7 +1162,16 @@ end
 --   아군 이름표를 끄고 게임 머리 위 이름 한 줄로 보여요
 ----------------------------------------------------------------------
 local fnPlates = {}
-local function FNOn() return ns.db and ns.db.npFriendNames ~= false end
+-- 아군 이름: "leel" 르엘 직업 색 · "game" 게임 그대로 (르엘이 설정을 안 건드려요) · "off" 아군 이름표 끄기
+--   처음 깐 사람은 "game" (꺼 둔 아군 이름표를 르엘이 다시 켠다는 제보) · 예전에 직접 켠 사람(npFriendNames = true)은 "leel"
+local function FriendMode()
+    local d = ns.db
+    if not d then return "game" end
+    if d.npFriendMode == nil then d.npFriendMode = (d.npFriendNames == true) and "leel" or "game" end
+    return d.npFriendMode
+end
+ns.NPFriendMode = FriendMode
+local function FNOn() return FriendMode() == "leel" end
 ns.NPFriendNamesOn = FNOn
 local function NotSecret(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
 -- 아군 이름: 필드는 르엘이 직접 그리고, 던전 · 공격대 안(게임이 이름표를 잠가요)은 게임 설정으로 같은 모양을 만들어요
@@ -1311,15 +1320,35 @@ do
     --   게임이 모든 이름표를 다시 그리는데, 그게 르엘 몫으로 계산돼 "실행 한도 넘음" 이 날 수 있어요) · 전투 중이면 끝나고
     local want
     local function Flip()
-        if not (FNOn() and ns.db and ns.db.nameplates) then return end
+        if not (ns.db and ns.db.nameplates) then return end
+        local on = FNOn()
+        -- 르엘 직업 색이 아니면: 예전에 르엘이 바꿔 둔 설정이 남아 있을 때 한 번만 원래대로 되돌려요 (그 뒤론 안 건드려요)
+        if not on and not ns.db.npFNSaved then return end
         if InCombatLockdown() then want = true; zw:RegisterEvent("PLAYER_REGEN_ENABLED") return end
-        FNCVars(true)   -- 바뀐 것만 고쳐요 (같으면 아무것도 안 해서 게임이 이름표를 다시 그리지 않아요)
+        FNCVars(on)   -- 바뀐 것만 고쳐요 (같으면 아무것도 안 해서 게임이 이름표를 다시 그리지 않아요)
     end
     zw:RegisterEvent("PLAYER_ENTERING_WORLD"); zw:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     zw:SetScript("OnEvent", function(_, ev)
         if ev == "PLAYER_REGEN_ENABLED" then zw:UnregisterEvent("PLAYER_REGEN_ENABLED"); if want then want = nil; Flip() end return end
         C_Timer.After(1, Flip)
     end)
+end
+function ns.SetNPFriendMode(v)
+    if v ~= "leel" and v ~= "game" and v ~= "off" then return end
+    ns.db.npFriendMode = v
+    ns.db.npFriendNames = (v == "leel")
+    ns.NPFriendNamesApply()
+    if v == "off" then
+        -- 끄기는 고른 그 순간에만 (나중에 Shift+V 로 다시 켜면 그대로 둬요)
+        local function Off()
+            local fk = (pcall(GetCVar, "nameplateShowFriendlyPlayers") and GetCVar("nameplateShowFriendlyPlayers") ~= nil) and "nameplateShowFriendlyPlayers" or "nameplateShowFriends"
+            pcall(SetCVar, fk, "0")
+        end
+        if InCombatLockdown() then
+            local w = CreateFrame("Frame"); w:RegisterEvent("PLAYER_REGEN_ENABLED")
+            w:SetScript("OnEvent", function(self) self:UnregisterAllEvents(); Off() end)
+        else Off() end
+    end
 end
 function ns.NPFriendNamesApply()
     FNCVars(FNOn())
