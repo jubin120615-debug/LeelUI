@@ -187,7 +187,7 @@ loader:SetScript("OnEvent", function(_, event, arg1)
         ns:CreateHUD()
         if ns.debuffNote then Print(ns.debuffNote) end
         if ns.db.hideBlizzard then ns:HideBlizzard() end
-        if ns.db.nameplates then
+        if ns.db.nameplates or (ns.NPFriendMode and ns.NPFriendMode() == "leel") then   -- 아군 이름표는 적 이름표와 따로
             local ok, err = pcall(ns.EnableNameplates, ns)
             if not ok then Print("이름표 적용 실패: " .. tostring(err)) end
         end

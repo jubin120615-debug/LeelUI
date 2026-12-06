@@ -1233,6 +1233,7 @@ local function FNBlizzRaid(f, on)
 end
 local function FNRaid(f, unit)
     if not f.ri then return end
+    if ns.db and ns.db.npFNRaid == false then FNBlizzRaid(f, false); f.ri:Hide(); return end   -- 허브 [아군 이름표] "징표 같이" 끔
     local ok, i = pcall(GetRaidTargetIndex, unit)
     if ok and NotSecret(i) and type(i) == "number" and i >= 1 and i <= 8 then
         FNBlizzRaid(f, false)
@@ -1272,7 +1273,8 @@ local function FNPaint(plate, unit)
     end
     -- 포에버는 성(뒷이름)이 따로 와요: UnitName = 이름, 성 → 게임과 같은 "이름 성" 으로 (값이 숨겨져 있으면 이름만)
     local okF, full = false, nil
-    if NameUtil and NameUtil.FormatUnitNameForDisplay then okF, full = pcall(NameUtil.FormatUnitNameForDisplay, unit) end
+    -- 허브 [아군 이름표] "풀네임" 을 끄면 앞 이름만
+    if ns.db.npFNFull ~= false and NameUtil and NameUtil.FormatUnitNameForDisplay then okF, full = pcall(NameUtil.FormatUnitNameForDisplay, unit) end
     if not okF or full == nil then local okN, nm = pcall(UnitName, unit); full = okN and nm or "" end
     f.nm:SetText(full)
     local r, g, b = 1, 1, 1
@@ -1320,7 +1322,7 @@ do
     --   게임이 모든 이름표를 다시 그리는데, 그게 르엘 몫으로 계산돼 "실행 한도 넘음" 이 날 수 있어요) · 전투 중이면 끝나고
     local want
     local function Flip()
-        if not (ns.db and ns.db.nameplates) then return end
+        if not ns.db then return end   -- 적 이름표를 꺼도 아군 이름은 따로 (허브 [아군 이름표])
         local on = FNOn()
         -- 르엘 직업 색이 아니면: 예전에 르엘이 바꿔 둔 설정이 남아 있을 때 한 번만 원래대로 되돌려요 (그 뒤론 안 건드려요)
         if not on and not ns.db.npFNSaved then return end
@@ -1337,6 +1339,8 @@ function ns.SetNPFriendMode(v)
     if v ~= "leel" and v ~= "game" and v ~= "off" then return end
     ns.db.npFriendMode = v
     ns.db.npFriendNames = (v == "leel")
+    -- 적 이름표가 꺼져 있어도 아군 이름만은 돌아가게 이름표 이벤트를 켜요 (적 몹은 게임 이름표 그대로)
+    if v == "leel" and not ns.npEvents and ns.EnableNameplates then pcall(ns.EnableNameplates, ns) end
     ns.NPFriendNamesApply()
     if v == "off" then
         -- 끄기는 고른 그 순간에만 (나중에 Shift+V 로 다시 켜면 그대로 둬요)
@@ -1373,10 +1377,11 @@ local function OnAdded(unit)
             return
         end
         FNHide(plate); fnPlates[unit] = nil
-        SetFriendlyBars(plate, FNOn() or FriendlyForced(unit))
+        if ns.db.nameplates then SetFriendlyBars(plate, FNOn() or FriendlyForced(unit)) end
         return
     end
     FNHide(plate); fnPlates[unit] = nil
+    if not ns.db.nameplates then return end   -- 적 이름표 꺼짐: 아군 이름만 르엘 · 적은 게임 이름표 그대로
 
     -- 우호 이름표로 쓰일 때 숨겨 둔 블리자드 조각(디버프 칸 포함)부터 되돌리기
     local uf0 = plate.UnitFrame
@@ -1683,6 +1688,7 @@ function ns:EnableNameplates()
             OnRemoved(unit)
             if ns.MarkOrderScan then C_Timer.After(0, function() ns.MarkOrderScan(active) end) end
         elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
+            if not ns.db.nameplates then return end
             for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
                 local u = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
                 if u and fnPlates[u] ~= plate and not Try(UnitCanAttack, "player", u) then SetFriendlyBars(plate, FriendlyForced(u)) end   -- 르엘 아군 이름이 붙은 이름표는 건드리지 않아요 (전투 뒤 피통이 다시 보이던 원인)

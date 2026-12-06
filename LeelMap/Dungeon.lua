@@ -564,17 +564,16 @@ function Paint()
     end
     -- 여기 (게임이 알려주는 방)
     local here = RoomHere(cur.key)
+    V.here:Hide()
     if here and here.floor == cur.floor then
-        local b = Pin(16)
-        Place(b, here.u, here.v)
-        b.bg:SetVertexColor(1, 0.84, 0.36, 1); b.ring:SetVertexColor(INK[1], INK[2], INK[3], 1)
-        b.glow:SetVertexColor(1, 0.84, 0.36, 0.5); b.glow:Show()
-        b.fs:SetText("")
-        b.name = here.name
-        b:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetText(T("여기 (대략)"), 1, 0.84, 0.36)
-            GameTooltip:AddLine(self.name, 1, 1, 1); GameTooltip:Show()
-        end)
+        local hr = V.here
+        hr:ClearAllPoints(); Place(hr, here.u, here.v)
+        hr.name = here.name
+        hr.tag.fs:SetText(T("여기쯤") .. " · " .. tostring(here.name))
+        hr.tag:SetWidth(hr.tag.fs:GetStringWidth() + 20)
+        hr.tag:ClearAllPoints()
+        if here.u > 0.72 then hr.tag:SetPoint("RIGHT", hr, "LEFT", -6, 0) else hr.tag:SetPoint("LEFT", hr, "RIGHT", 6, 0) end
+        hr:Show()
     end
     -- C안: 다음 우두머리 옆에 분홍 꼬리표 · 입구에 "출발" · 왼쪽 위 작은 진행 칩
     V.tag:Hide(); V.start:Hide()
@@ -778,6 +777,38 @@ local function Build()
     start.fs:SetTextColor(1, 1, 1); start.fs:SetText(T("출발"))
     start:SetWidth(start.fs:GetStringWidth() + 20)
     V.start = start
+    -- 여기쯤: 게임이 던전 안 좌표를 안 줘서 방 이름으로 짚어요 · 퍼지는 고리 + 꼬리표
+    local hr = CreateFrame("Frame", nil, V.pinLayer)
+    hr:SetSize(22, 22); hr:SetFrameLevel(V.pinLayer:GetFrameLevel() + 30)
+    hr.wave = hr:CreateTexture(nil, "BACKGROUND"); hr.wave:SetTexture(MEDIA .. "circle"); hr.wave:SetPoint("CENTER")
+    hr.wave:SetVertexColor(1, 0.84, 0.36, 0.6)
+    hr.wave2 = hr:CreateTexture(nil, "BACKGROUND"); hr.wave2:SetTexture(MEDIA .. "circle"); hr.wave2:SetPoint("CENTER")
+    hr.wave2:SetVertexColor(1, 0.84, 0.36, 0.6)
+    hr.ring = hr:CreateTexture(nil, "ARTWORK"); hr.ring:SetTexture(MEDIA .. "circle"); hr.ring:SetSize(22, 22); hr.ring:SetPoint("CENTER")
+    hr.ring:SetVertexColor(INK[1], INK[2], INK[3], 1)
+    hr.dot = hr:CreateTexture(nil, "OVERLAY"); hr.dot:SetTexture(MEDIA .. "circle"); hr.dot:SetSize(16, 16); hr.dot:SetPoint("CENTER")
+    hr.dot:SetVertexColor(1, 0.84, 0.36, 1)
+    hr.tag = CreateFrame("Frame", nil, hr); hr.tag:SetHeight(22)
+    hr.tag.bg = hr.tag:CreateTexture(nil, "BACKGROUND"); hr.tag.bg:SetAllPoints(); hr.tag.bg:SetTexture(MEDIA .. "pill22")
+    hr.tag.bg:SetVertexColor(1, 0.84, 0.36, 1)
+    hr.tag.fs = hr.tag:CreateFontString(nil, "OVERLAY"); hr.tag.fs:SetFont(FontOf(), 13, ""); hr.tag.fs:SetPoint("CENTER")
+    hr.tag.fs:SetTextColor(INK[1], INK[2], INK[3])
+    hr:EnableMouse(true)
+    hr:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetText(T("여기 (대략)"), 1, 0.84, 0.36)
+        GameTooltip:AddLine(self.name or "", 1, 1, 1)
+        GameTooltip:AddLine(T("게임이 던전 안 내 자리를 안 알려줘서 지금 있는 구역으로 짚어요"), 0.55, 0.55, 0.55, true); GameTooltip:Show()
+    end)
+    hr:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    hr:SetScript("OnUpdate", function(self)
+        local t = GetTime()
+        for k, w in ipairs({ self.wave, self.wave2 }) do
+            local p = ((t + (k - 1) * 0.8) % 1.6) / 1.6
+            w:SetSize(22 + 40 * p, 22 + 40 * p); w:SetAlpha((1 - p) * 0.7)
+        end
+    end)
+    hr:Hide()
+    V.here = hr
     -- 아래 가운데 범례 한 줄
     local lg = CreateFrame("Frame", nil, V)
     lg:SetHeight(24); lg:SetPoint("BOTTOM", V, "BOTTOM", 0, 10); lg:SetFrameLevel(V:GetFrameLevel() + 20)

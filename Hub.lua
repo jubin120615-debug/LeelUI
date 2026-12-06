@@ -820,10 +820,6 @@ local MODULES = {
               options = { { "회색 + 줄", "grey" }, { "그대로", "keep" } },
               get = function() return ns.NPOpt and ns.NPOpt("tapped") end, set = function(v) if ns.SetNPOpt then ns.SetNPOpt("tapped", v) end end },
             -- ⑤ 더
-            { sec = 5, t = "seg", label = "아군 이름", hint = "르엘 직업 색: 체력바 없이 직업 색 이름 한 줄 · 던전 안도 / 게임 그대로: 르엘이 아군 이름표 설정을 안 건드려요 / 끄기: 아군 이름표 없음 (Shift+V 와 같아요)",
-              options = { { "르엘 직업 색", "leel" }, { "게임 그대로", "game" }, { "아군 이름표 끄기", "off" } },
-              get = function() return ns.NPFriendMode and ns.NPFriendMode() or "game" end,
-              set = function(v) if ns.SetNPFriendMode then ns.SetNPFriendMode(v) end end },
             { sec = 5, t = "seg", label = "체력 낮으면 강조", hl = "exec", hint = "처형 구간이면 바가 주황",
               options = { { "끔", "off" }, { "20%", "20" }, { "35%", "35" } },
               get = function() return ns.NPOpt and ns.NPOpt("exec") end, set = function(v) if ns.SetNPOpt then ns.SetNPOpt("exec", v) end end },
@@ -832,6 +828,23 @@ local MODULES = {
             { sec = 5, t = "seg", label = "징표 자리", hl = "raid", hint = "해골 · 별 등",
               options = { { "바 왼쪽", "left" }, { "이름 위", "top" } },
               get = function() return ns.NPOpt and ns.NPOpt("raid") end, set = function(v) if ns.SetNPOpt then ns.SetNPOpt("raid", v) end end },
+        },
+    },
+    {
+        key = "LeelUI_FriendPlates", builtin = true, always = true, cat = "view",
+        title = "아군 이름표", sub = "파티원 · 직업 색 이름", icon = "hb_party",
+        desc = "같은 편 머리 위 이름.\n르엘 직업 색이면 체력바 없이 직업 색 이름 한 줄 (던전 안도).\n적 이름표를 꺼도 따로 돼요.",
+        items = {
+            { sec = 2, t = "seg", label = "보이는 모양", hint = "르엘 직업 색: 체력바 없이 직업 색 이름 한 줄 · 던전 안도 / 게임 그대로: 르엘이 아군 이름표 설정을 안 건드려요 / 끄기: 아군 이름표 없음 (Shift+V 와 같아요)",
+              options = { { "르엘 직업 색", "leel" }, { "게임 그대로", "game" }, { "아군 이름표 끄기", "off" } },
+              get = function() return ns.NPFriendMode and ns.NPFriendMode() or "game" end,
+              set = function(v) if ns.SetNPFriendMode then ns.SetNPFriendMode(v) end end },
+            { sec = 5, t = "toggle", label = "풀네임", hint = "\"슈엘 성기사\"처럼 뒷이름까지 · 끄면 앞 이름만 · 르엘 직업 색일 때",
+              get = function() return ns.db.npFNFull ~= false end,
+              set = function(v) ns.db.npFNFull = v and true or false; if ns.NPFriendNamesApply then ns.NPFriendNamesApply() end end },
+            { sec = 5, t = "toggle", label = "징표 같이", hint = "이름 위에 해골 · 별 등 · 르엘 직업 색일 때",
+              get = function() return ns.db.npFNRaid ~= false end,
+              set = function(v) ns.db.npFNRaid = v and true or false; if ns.NPFriendNamesApply then ns.NPFriendNamesApply() end end },
         },
     },
     {
@@ -1993,7 +2006,7 @@ local MOD_CAT = {
 }
 local MOD_ORDER = {}
 do
-    local order = { "_news", "LeelUI_Profile", "LeelUI_Err", "LeelUI_Veil", "LeelUI", "LeelUI_Cast", "LeelUI_Plates", "LeelUI_Tip", "LeelUI_Mouse", "LeelUI_BuffRing", "LeelUI_Chat", "LeelUI_Msgr", "LeelUI_Font", "LeelUI_RankUp", "LeelUI_ABar",
+    local order = { "_news", "LeelUI_Profile", "LeelUI_Err", "LeelUI_Veil", "LeelUI", "LeelUI_Cast", "LeelUI_Plates", "LeelUI_FriendPlates", "LeelUI_Tip", "LeelUI_Mouse", "LeelUI_BuffRing", "LeelUI_Chat", "LeelUI_Msgr", "LeelUI_Font", "LeelUI_RankUp", "LeelUI_ABar",
         "ForgLeveling", "LeelUI_QTracker", "LeelUI_Quest", "LeelUI_QItem", "LeelSpot",
         "LeelMap", "LeelUI_Minimap", "LeelUI_Party", "LeelUI_LFG", "LeelMark", "LeelUI_TotemSet", "LeelUI_Roll",
         "LeelUI_Bags", "LeelUI_Stash", "LeelUI_AH", "LeelUI_LootWin", "LeelUI_Loot", "LeelUI_Shop", "LeelUI_Gear", "LeelUI_Profile" }
@@ -2060,6 +2073,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.79", "아군 이름표 카드 · 사냥꾼 장비 비교", "허브 보기에 [아군 이름표] 카드 따로 (보이는 모양 · 풀네임 · 징표 · 미리 보기 · 적 이름표를 꺼도 따로) · 사냥꾼 지능 무게 낮춤 · 60레벨 전 체력 더 · LeelMap 던전 \"여기쯤\" 반짝 + 구역 이름 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.78", "아군 이름 고르기 · 더 큰 가방 알림", "아군 이름: 르엘 직업 색 · 게임 그대로 · 끄기 중 고르기 (처음은 게임 그대로 · 직업 색 이름을 쓰려면 허브 > 이름표 > 더 에서 \"르엘 직업 색\") · 르엘 가방: 더 큰 가방이 있으면 [바꿔 끼우기] (자료: GatherLite · MIT · Wuild)" },
     { "1.3.77", "던전 안 직업 색 이름 · 진영 문장 · 파티 찾기 알약", "던전 · 공격대 안도 직업 색 이름 한 줄 (징표도) · 필드 이름에 성까지 · 상대 진영 플레이어 진영 문장 · 장비 비교 · 주사위 무게 12월 기준 (WoWSims) · 파티 찾기 내려놓기 알약 · 혼자 찾는 사람 역할 · 퀘 공유 전투 오류 · LeelMap 실행 한도 오류 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.76", "아군 이름 징표 · 던전 안 이름", "아군 이름 위 징표 (르엘 직업 색 이름 위) · 내 칸 · 대상 칸 초상화 위 징표 · 던전 · 공격대 안은 체력바 없이 게임 이름 한 줄 · 파티 찾기: 귓속말 상대 직업 색 · 말풍선 위 이름 · 블리자드 목록에 내 역할로 · 영어 번역 채움 (자료: GatherLite · MIT · Wuild)" },
@@ -4676,6 +4690,60 @@ PV.LeelUI_Plates = function(st)
         self.np:Apply()
         local sw, sh = st:GetWidth() or 600, st:GetHeight() or 160
         self:SetScale(math.max(0.8, math.min(2.0, (sw * 0.6) / self:GetWidth(), (sh * 0.92) / self:GetHeight())))
+    end
+    return v
+end
+
+-- 아군 이름표: 파티원 셋 머리 위 이름 · 고른 모양(르엘 직업 색 / 게임 그대로 / 끄기) · 풀네임 · 징표 그대로 따라 바뀌어요
+PV.LeelUI_FriendPlates = function(st)
+    local v = CreateFrame("Frame", nil, st); v:SetSize(520, 130); v:SetPoint("CENTER")
+    local PEOPLE = {
+        { "슈엘", "성기사", "PALADIN", 1 },
+        { "레오", "전사", "WARRIOR" },
+        { "미아", "마법사", "MAGE", 2 },
+    }
+    v.u = {}
+    for i, p in ipairs(PEOPLE) do
+        local u = CreateFrame("Frame", nil, v); u:SetSize(160, 120)
+        u:SetPoint("CENTER", v, "CENTER", (i - 2) * 170, 0)
+        -- 캐릭터 자리: 바닥 그림자 + 흐린 몸
+        u.sh = u:CreateTexture(nil, "BACKGROUND"); u.sh:SetTexture(ns.MEDIA .. "circle"); u.sh:SetSize(70, 18)
+        u.sh:SetPoint("BOTTOM", 0, 4); u.sh:SetVertexColor(0, 0, 0, 0.45)
+        u.body = u:CreateTexture(nil, "BORDER"); u.body:SetTexture(ns.MEDIA .. "circle"); u.body:SetSize(34, 58)
+        u.body:SetPoint("BOTTOM", u.sh, "CENTER", 0, -2); u.body:SetVertexColor(0.32, 0.24, 0.22, 0.9)
+        u.head = u:CreateTexture(nil, "BORDER"); u.head:SetTexture(ns.MEDIA .. "circle"); u.head:SetSize(24, 24)
+        u.head:SetPoint("BOTTOM", u.body, "TOP", 0, -4); u.head:SetVertexColor(0.38, 0.29, 0.26, 0.95)
+        -- 르엘 직업 색 이름
+        u.nm = u:CreateFontString(nil, "OVERLAY"); u.nm:SetFont(ns.FONT, 16, "OUTLINE"); u.nm:SetPoint("BOTTOM", u.head, "TOP", 0, 8)
+        u.ri = u:CreateTexture(nil, "OVERLAY"); u.ri:SetSize(24, 24); u.ri:SetPoint("BOTTOM", u.nm, "TOP", 0, 3)
+        u.ri:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+        -- 게임 그대로: 초록 체력바 + 흰 이름
+        u.gb = CreateFrame("Frame", nil, u); u.gb:SetSize(96, 9); u.gb:SetPoint("BOTTOM", u.head, "TOP", 0, 10)
+        u.gb.bg = u.gb:CreateTexture(nil, "BACKGROUND"); u.gb.bg:SetAllPoints(); u.gb.bg:SetColorTexture(0, 0, 0, 0.8)
+        u.gb.fill = u.gb:CreateTexture(nil, "ARTWORK"); u.gb.fill:SetPoint("TOPLEFT", 1, -1); u.gb.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+        u.gb.fill:SetColorTexture(0.1, 0.75, 0.15, 1)
+        u.gb.nm = u.gb:CreateFontString(nil, "OVERLAY"); u.gb.nm:SetFont(ns.FONT, 12, "OUTLINE"); u.gb.nm:SetPoint("BOTTOM", u.gb, "TOP", 0, 2)
+        u.p = p
+        v.u[i] = u
+    end
+    v.off = ns.Font(v, 13, C.mute or { 0.6, 0.55, 0.53 }); v.off:SetPoint("TOP", v, "BOTTOM", 0, -4)
+    function v:Update()
+        local mode = ns.NPFriendMode and ns.NPFriendMode() or "game"
+        local full = ns.db.npFNFull ~= false
+        local raid = ns.db.npFNRaid ~= false
+        for _, u in ipairs(self.u) do
+            local p = u.p
+            local nm = full and (p[1] .. " " .. p[2]) or p[1]
+            local c = (CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS)[p[3]]
+            u.nm:SetText(nm); if c then u.nm:SetTextColor(c.r, c.g, c.b) end
+            u.gb.nm:SetText(p[1] .. " " .. p[2])
+            local leel = mode == "leel"
+            u.nm:SetShown(leel)
+            u.gb:SetShown(mode == "game")
+            local showRi = leel and raid and p[4]
+            if showRi then SetRaidTargetIconTexture(u.ri, p[4]); u.ri:Show() else u.ri:Hide() end
+        end
+        self.off:SetText(mode == "off" and ns.L("아군 이름표 없음 (Shift+V 로 다시 켜요)") or "")
     end
     return v
 end

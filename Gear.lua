@@ -215,8 +215,8 @@ Def("SHAMAN",  "melee", { STR = 1.0, AGI = 0.7, AP = 0.45, INT = 1.0, SPI = 0.13
 Def("ROGUE",   "melee", { AGI = 1.0, STR = 0.56, AP = 0.51, CRIT = 0.87, HIT = 1.23, EXP = 1.3, HASTE = 0.88, DPS = 5.4, STA = 0.2, ARMOR = 0.004 })
 Def("DRUID",   "melee", { AGI = 1.0, STR = 0.88, AP = 0.36, INT = 0.08, CRIT = 0.78, HIT = 0.85, EXP = 0.81, HASTE = 0.31, MP5 = 0.1, DPS = 3.2, STA = 0.2, ARMOR = 0.006 })
 Def("HUNTER",  "melee", { AGI = 1.0, STR = 0.38, AP = 0.34, RAP = 0.14, INT = 0.69, CRIT = 1.13, HIT = 2.32, EXP = 1.84, HASTE = 0.83, MP5 = 0.22, DPS = 4.5, RDPS = 0.23, STA = 0.2, ARMOR = 0.004 })
--- 원거리 (사냥꾼) · 시뮬: 붙박이 사격 (Turret)
-Def("HUNTER",  "ranged", { AGI = 1.0, RAP = 0.34, AP = 0.1, INT = 0.81, SPI = 0.21, CRIT = 0.87, HIT = 1.32, HASTE = 0.71, MP5 = 0.66, RDPS = 3.3, DPS = 0.5, STA = 0.2, ARMOR = 0.004 })
+-- 원거리 (사냥꾼) · 시뮬: 기본 사격 (붙박이 사격 프리셋은 마나를 아주 많이 써서 지능 · 마나 회복이 너무 컸어요)
+Def("HUNTER",  "ranged", { AGI = 1.0, RAP = 0.34, AP = 0.1, INT = 0.44, SPI = 0.03, CRIT = 0.87, HIT = 1.32, HASTE = 0.71, MP5 = 0.1, RDPS = 3.3, DPS = 0.5, STA = 0.2, ARMOR = 0.004 })
 -- 탱커 · 시뮬: 방어 전사(균형) · 수호 곰 · 적중은 시뮬 장비가 이미 상한이라 예전 값
 local TANK = { STA = 1.0, ARMOR = 0.061, DEF = 0.5, DODGE = 0.15, PARRY = 0.15, BLOCK = 0.1, BLOCKVAL = 0.7, STR = 0.55, AGI = 0.5, AP = 0.23, CRIT = 0.37, HASTE = 0.23, HIT = 0.6, EXP = 1.79, DPS = 1.2 }
 Def("WARRIOR", "tank", TANK)
@@ -284,12 +284,22 @@ local function Weights()
     local as = ns.GearAs
     local r, cls = (as and as.role) or Role(), (as and as.cls) or ClassTag()
     local hf = as and 1 or HitFactor(r)
-    local key = (cls or "") .. r .. hf
+    -- 레벨업 중(60 아래): 시뮬은 60레벨 공대 기준이라 혼자 사냥할 땐 체력이 더 중요하고,
+    --   사냥꾼은 마나(지능 · 정신력 · 마나 회복)가 덜 중요해요 (펫 · 자동 사격으로 마나를 적게 써요)
+    local lv = (not as) and UnitLevel and UnitLevel("player") or 60
+    local lvUp = type(lv) == "number" and lv < 60
+    local key = (cls or "") .. r .. hf .. (lvUp and "L" or "")
     if wCache and wKey == key then return wCache end
     local base = (W[cls] and W[cls][r]) or ROLE_FALLBACK[r](cls)
     local w = {}
     for k, v in pairs(base) do w[k] = v end
     w.HIT = (w.HIT or 0) * hf
+    if lvUp then
+        if r ~= "tank" then w.STA = math.max(w.STA or 0, 0.35) end
+        if cls == "HUNTER" then
+            for _, k in ipairs({ "INT", "SPI", "MP5" }) do if w[k] then w[k] = w[k] * 0.5 end end
+        end
+    end
     -- 주문 공격력(피해만): 힐러에겐 거의 쓸모없고, 나머지는 주문력과 같아요
     if w.SPD == nil then w.SPD = (r == "healer") and 0.1 or (w.SP or 0) end
     wCache, wKey = w, key
