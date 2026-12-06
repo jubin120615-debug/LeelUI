@@ -361,19 +361,27 @@ local function inCombat()
     return Safe(InCombatLockdown and InCombatLockdown()) == true
         or Safe(UnitAffectingCombat and UnitAffectingCombat("player")) == true
 end
+local whyNot = "아직"
+local noNavKey = {}   -- [던전 키] = 거리를 못 받은 던전 (이번 접속만)
 local function Wanted()
-    if blocked or not supported() or type(L.want) ~= "function" then return end
-    if LeelMapDB and LeelMapDB.dpos == false then return end
+    if LeelMapDB then LeelMapDB.dposNoNav = nil end   -- 예전 판에서 남은 표시 지우기
+    if blocked or not supported() or type(L.want) ~= "function" then whyNot = "꺼짐/지원 안 됨"; return end
+    if LeelMapDB and LeelMapDB.dpos == false then whyNot = "꺼 둠"; return end
     local key, floors = L.want()
-    if not key then return end
-    if Safe(IsInInstance()) ~= true then return end
+    if not key then whyNot = "지도에 지금 던전이 안 떠 있음"; return end
+    if noNavKey[key] then whyNot = "이 던전은 게임이 거리를 안 알려줘요 (이번 접속 동안 쉬어요)"; return end
+    if Safe(IsInInstance()) ~= true then whyNot = "던전 밖"; return end
     local x, y = UnitPosition("player")
-    if type(Safe(x)) == "number" and type(Safe(y)) == "number" then return end
-    if inCombat() or Safe(UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) == true then return end
+    if type(Safe(x)) == "number" and type(Safe(y)) == "number" then whyNot = "게임 좌표가 있음"; return end
+    if inCombat() or Safe(UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) == true then whyNot = "전투 중"; return end
+    whyNot = "재는 중"
     return key, floors
 end
+local diag = { secret = 0, nilD = 0, notTracked = 0, tried = 0 }
 local function distanceNow()
-    local d = Safe(call(C_Navigation.GetDistance))
+    local raw = call(C_Navigation.GetDistance)
+    if issecretvalue and issecretvalue(raw) then diag.secret = diag.secret + 1 elseif raw == nil then diag.nilD = diag.nilD + 1 end
+    local d = Safe(raw)
     if type(d) == "number" and d > 0 and d < 1e6 then return d end
 end
 local function trackedIs(id)
@@ -382,6 +390,7 @@ local function trackedIs(id)
 end
 local function track(id)
     round.frames = 0
+    diag.tried = diag.tried + 1
     call(C_SuperTrack.SetSuperTrackedMapPin, TAXI, id)
 end
 local function nextAnchor()
@@ -397,7 +406,15 @@ local function finish(why)
     restoreTracking(r.saved)
     waitUntil = now() + PAUSE
     local n = #r.readings
-    if n == 0 then silent = silent + 1; if silent >= GIVE_UP then blocked = "응답 없음" end
+    if n == 0 then
+        silent = silent + 1
+        -- 길 안내는 받아 주는데 거리가 계속 비어 오면 = 이 게임은 던전 안 거리를 안 알려줘요 → 두 번 만에 멈추고
+        --   게임 판(빌드)이 같으면 다음 접속에도 다시 안 해요 (그동안 내 퀘스트 길 안내를 자꾸 바꾸지 않게)
+        if silent >= 3 and diag.nilD > 0 and diag.secret == 0 then
+            -- 이 던전에서만 이번 접속 동안 멈춰요 (다른 던전에선 될 수 있어요)
+            noNavKey[r.key or "?"] = true
+            silent = 0
+        elseif silent >= GIVE_UP then blocked = "응답 없음" end
     else silent = 0 end
     local x, y, z, res = L.Solve(r.readings, r.mx, r.my)
     local good = x and res <= MAX_RESIDUAL
@@ -421,15 +438,15 @@ local function step()
         return
     end
     if r.frames >= WAIT_FRAMES then
-        if not trackedIs(id) then refused[id] = true end
+        if not trackedIs(id) then refused[id] = true; diag.notTracked = diag.notTracked + 1 end
         if not nextAnchor() then finish() end
     end
 end
 local function start(key, floors)
     local anchors = PickAnchors(key, floors)
-    if not anchors or #anchors < MIN_READINGS then waitUntil = now() + BACK_OFF; return end
+    if not anchors or #anchors < MIN_READINGS then whyNot = "가까운 조련사 부족 (" .. (anchors and #anchors or 0) .. ")"; waitUntil = now() + BACK_OFF; return end
     local saved = noteTracking()
-    if not saved then waitUntil = now() + BACK_OFF; return end
+    if not saved then whyNot = "길 안내 상태를 못 읽음 (숨김)"; waitUntil = now() + BACK_OFF; return end
     local mx, my = Middle(floors)
     round = { anchors = anchors, i = 0, readings = {}, saved = saved, key = key, mx = mx, my = my, previous = distanceNow() }
     if not nextAnchor() then round = nil end
@@ -487,10 +504,16 @@ function L.Describe()
     local t = round and "재는 중" or "켜짐"
     if fix then t = t .. (" · %.1f초 전 · 오차 %.1f야드 · 거리 %d개"):format(now() - fix.t, fix.res, fix.n) end
     if last then t = t .. (" · 마지막: %s (%d개)"):format(tostring(last.why), last.n) end
+    -- 원인 찾기용: 조련사 몇 곳 시도 · 게임이 길 안내를 거절 · 거리값이 숨겨짐 · 거리값 없음
+    t = t .. (" · 시도 %d · 거절 %d · 숨김 %d · 없음 %d"):format(diag.tried, diag.notTracked, diag.secret, diag.nilD)
+    local x = UnitPosition and UnitPosition("player")
+    t = t .. " · 좌표 " .. ((issecretvalue and issecretvalue(x)) and "숨김" or (x == nil and "없음" or "있음")) .. " · 상태: " .. whyNot
     return t
 end
 function L.Reset()
     if round then finish("reset") end
     fix, blocked, silent, waitUntil, last = nil, nil, 0, 0, nil
     holding, holdUntil, anchorsFor, refused = false, 0, {}, {}
+    diag.secret, diag.nilD, diag.notTracked, diag.tried = 0, 0, 0, 0
+    wipe(noNavKey)   -- /르엘던전위치 켜기 = 다시 시도
 end

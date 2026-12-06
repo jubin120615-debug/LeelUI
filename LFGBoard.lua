@@ -300,6 +300,15 @@ local function ReadBlzRaw()
                             if not base.who and type(pi.name) == "string" and not Secret(pi.name) then base.who = Short(pi.name) end
                             local ar = pi.assignedRole
                             if type(ar) == "string" and not Secret(ar) then soloRole = ROLE_OF[ar] end
+                            -- 혼자 등록한 사람은 고른 역할이 lfgRoles 에 있어요 (assignedRole 은 늘 딜로 와요 · 블리자드 창과 같게)
+                            local lr = pi.lfgRoles
+                            if type(lr) == "table" then
+                                local set = {}
+                                if lr.tank == true then set.T = 1 end
+                                if lr.healer == true then set.H = 1 end
+                                if lr.dps == true then set.D = 1 end
+                                if next(set) then base.offerSet = set end
+                            end
                             local lv = pi.level
                             if type(lv) == "number" and not Secret(lv) then base.lv = lv end
                         end
@@ -636,7 +645,7 @@ end
 local function PaintBlz(r, e, pairWith)
     if e.solo then
         RowCommon(r, e.who, e.members[1] ~= "?" and e.members[1] or nil, L("혼자") .. (e.lv and (", Lv " .. e.lv) or ""))
-        NeedSet(r.need, e.offer and { [e.offer] = 1 } or {}, true)
+        NeedSet(r.need, e.offerSet or (e.offer and { [e.offer] = 1 }) or {}, true)
         r.src:SetText(e.lv and ("Lv " .. e.lv) or "")
         OneLine(r)
         Act(r, L("초대"), function() Invite(e.who) end)
@@ -648,6 +657,9 @@ local function PaintBlz(r, e, pairWith)
         r.pIco.head:SetVertexColor(cr, cg, cb, 1); r.pIco.body:SetColor({ cr, cg, cb }, 1)
         r.pIco:ClearAllPoints(); r.pIco:SetPoint("LEFT", 8, 0); r.pIco:Show()
         r.name:ClearAllPoints(); r.name:SetPoint("LEFT", 26, 0); r.name:SetTextColor(C.tx[1], C.tx[2], C.tx[3])
+        -- 레벨 칸은 글자 길이 그대로 (Act 가 이름이 길 때 좁혀서 "Lv..."로 잘리던 것)
+        local lw = r.src.GetUnboundedStringWidth and r.src:GetUnboundedStringWidth() or r.src:GetStringWidth() or 36
+        r.src:SetWidth(math.max(44, math.ceil(lw) + 4))
         r.need:ClearAllPoints(); r.need:SetPoint("LEFT", r.src, "RIGHT", 8, 0)
         r.btn:ClearAllPoints(); r.btn:SetPoint("RIGHT", -10, 0)
         return
@@ -1028,8 +1040,8 @@ local function Build()
     F.status = Font(F, 10.5, C.tx3); F.status:SetPoint("BOTTOMLEFT", LW + 18, 11)
     F.when = Font(F, 10.5, C.tx3); F.when:SetPoint("BOTTOMRIGHT", -(CW + 1 + 14), 11)
     tinsert(UISpecialFrames, "LeelUI_LFGBoard")
-    F:SetScript("OnShow", function() F.Snap(); ReadBlz(); Refresh(); if M then M:Show(); PaintRight() end end)
-    F:SetScript("OnHide", function() if M then M:Hide() end end)
+    F:SetScript("OnShow", function() F.Snap(); ReadBlz(); Refresh(); if M then M:Show(); PaintRight() end; if ns.LFGPillUpdate then ns.LFGPillUpdate() end end)
+    F:SetScript("OnHide", function() if M then M:Hide() end; if ns.LFGPillUpdate then ns.LFGPillUpdate() end end)
     -- 블리자드 검색 기억 ([새로 찾기]로 다시)
     if C_LFGList and C_LFGList.Search then
         hooksecurefunc(C_LFGList, "Search", function(...) F.lastSearch = { ... } end)
@@ -1597,6 +1609,16 @@ local function BuildChat()
     M.mt[2]:SetPoint("LEFT", M.mt[1], "RIGHT", 18, 0)
     local x = TextBtn(M, "×", 16, C.tx3); x:SetPoint("TOPRIGHT", -10, -10)
     x:SetScript("OnClick", function() F:Hide() end)
+    -- 내려놓기: 보드를 접고 화면 위 작은 알약으로 (모집 글이 있을 때만 보여요)
+    local dn = TextBtn(M, L("내려놓기"), 11, C.tx3); dn:SetPoint("RIGHT", x, "LEFT", -6, 0)
+    dn:SetScript("OnClick", function() F:Hide() end)
+    dn:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText(L("내려놓기"), 1, 1, 1)
+        GameTooltip:AddLine(L("모집은 그대로 두고 보드만 접어요 · 화면 위 알약에서 인원 · 시간 · 귓속말을 봐요"), 0.8, 0.75, 0.73, true)
+        GameTooltip:Show()
+    end)
+    dn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    M.down = dn
     -- 대화 쪽 (A안: 왼쪽 동그라미 기둥 + 채팅앱 말풍선)
     local ch = CreateFrame("Frame", nil, M); ch:SetPoint("TOPLEFT", 0, -40); ch:SetPoint("BOTTOMRIGHT")
     M.chat = ch
@@ -1953,6 +1975,7 @@ end
 
 function PaintRight()
     if not M then return end
+    if M.down then local my = DB().my; M.down:SetShown(my and (time() - my.t) < 1800 or false) end
     local mode = M.mode or "post"
     for _, b in ipairs(M.mt) do
         local on = b.mode == mode
@@ -2069,6 +2092,123 @@ ev:SetScript("OnEvent", function(_, e, ...)
         if F and F:IsShown() then Refresh() end
     end
 end)
+
+----------------------------------------------------------------------
+-- 내려놓기 알약 (A안): 보드를 닫아도 내 모집 글이 살아 있으면 화면 위 가운데에 작은 알약
+--   토끼 · 모집 중 · 던전 n/5 · 파티 점 · 다시 올리기 시간 · 귓속말 수 · [펼치기]  · 끌어서 옮겨요
+----------------------------------------------------------------------
+local Pill
+local function MyLive()
+    local my = DB().my
+    return my and (time() - my.t) < 1800 and my or nil
+end
+local function PillBuild()
+    local p = CreateFrame("Button", "LeelUI_LFGPill", UIParent)
+    p:SetHeight(30); p:SetFrameStrata("MEDIUM"); p:SetClampedToScreen(true)
+    local pt = DB().pillPt
+    if pt then p:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4]) else p:SetPoint("TOP", UIParent, "TOP", 0, -14) end
+    p:SetMovable(true); p:RegisterForDrag("LeftButton"); p:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    p:SetScript("OnDragStart", p.StartMoving)
+    p:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local a, _, b, x, y = self:GetPoint(1)
+        DB().pillPt = { a, b, math.floor(x + 0.5), math.floor(y + 0.5) }
+    end)
+    p.edge = Rect(p, 15, C.acc, 0.55, "BACKGROUND", 1)
+    p.fill = RR2(p, 14, { C.bg[1], C.bg[2], C.bg[3] }, "BACKGROUND", 2, 1)
+    p.fill:SetColor({ C.bg[1], C.bg[2], C.bg[3] }, 0.92)
+    p.ic = p:CreateTexture(nil, "ARTWORK"); p.ic:SetTexture(MEDIA .. "roll_sub_lfg"); p.ic:SetSize(18, 18); p.ic:SetPoint("LEFT", 10, 0)
+    p.t = Font(p, 12); p.t:SetPoint("LEFT", p.ic, "RIGHT", 6, 0)
+    p.dots = {}
+    for k = 1, 5 do
+        local d = p:CreateTexture(nil, "ARTWORK"); d:SetTexture(MEDIA .. "circle"); d:SetSize(8, 8)
+        p.dots[k] = d
+    end
+    p.tm = Font(p, 11.5, C.tx3)
+    p.wb = CreateFrame("Frame", nil, p); p.wb:SetHeight(20)
+    p.wb.bg = Rect(p.wb, 10, { 0.23, 0.13, 0.16 }, 1, "ARTWORK", 0)
+    p.wb.t = Font(p.wb, 11, C.acc); p.wb.t:SetPoint("CENTER")
+    p.open = Font(p, 11.5, C.acc); p.open:SetText(L("펼치기"))
+    p:SetScript("OnClick", function(self, btn)
+        if btn == "RightButton" then
+            -- 오른쪽 클릭: 다시 올리기 (기다릴 시간이 끝났을 때만)
+            local my = MyLive(); if my and time() - my.t >= 120 and ns.LFGRight then ns.LFGRight.Repost(); self:Paint() end
+            return
+        end
+        if ns.LFGBoardOpen then ns.LFGBoardOpen() end
+    end)
+    p:SetScript("OnEnter", function(self)
+        self.edge:SetColor(C.acc, 0.95)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        local my = MyLive()
+        GameTooltip:SetText(L("르엘 파티 찾기"), 1, 0.56, 0.64)
+        if my then GameTooltip:AddLine(my.text, 0.9, 0.85, 0.83, true) end
+        GameTooltip:AddLine(L("클릭: 보드 펼치기 · 오른쪽 클릭: 다시 올리기 · 끌어서 옮기기"), 0.7, 0.64, 0.62, true)
+        GameTooltip:Show()
+    end)
+    p:SetScript("OnLeave", function(self) self.edge:SetColor(C.acc, 0.55); GameTooltip:Hide() end)
+    -- 귓속말이 새로 오면 테두리 반짝
+    p.ag = p:CreateAnimationGroup(); p.ag:SetLooping("BOUNCE")
+    local a = p.ag:CreateAnimation("Alpha"); a:SetFromAlpha(1); a:SetToAlpha(0.55); a:SetDuration(0.45)
+    p.seenWh = 0
+    function p:Paint()
+        local my = MyLive()
+        if not my then self:Hide(); return end
+        local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+        if n < 1 then n = 1 end
+        self.t:SetText("|cffff8fa3" .. L("모집 중") .. "|r  " .. tostring(DName(my.key)) .. "  |cffffffff" .. math.min(n, 5) .. "/5|r")
+        local x = 10 + 18 + 6 + math.ceil(self.t:GetStringWidth() or 100) + 8
+        local units = { "player", "party1", "party2", "party3", "party4" }
+        for k = 1, 5 do
+            local d = self.dots[k]
+            d:ClearAllPoints(); d:SetPoint("LEFT", self, "LEFT", x + (k - 1) * 11, 0)
+            local u = units[k]
+            if UnitExists(u) then
+                local _, c = UnitClass(u)
+                local cr, cg, cb = ClassRGB(c)
+                d:SetVertexColor(cr, cg, cb, 1)
+            else d:SetVertexColor(0.3, 0.25, 0.26, 1) end
+        end
+        x = x + 5 * 11 + 6
+        local wait = 120 - (time() - my.t)
+        self.tm:ClearAllPoints(); self.tm:SetPoint("LEFT", self, "LEFT", x, 0)
+        if wait > 0 then self.tm:SetText((L("%d:%02d 뒤")):format(math.floor(wait / 60), wait % 60)); self.tm:SetTextColor(C.tx3[1], C.tx3[2], C.tx3[3])
+        else self.tm:SetText(L("다시 올리기")); self.tm:SetTextColor(1, 0.82, 0.4) end
+        x = x + math.ceil(self.tm:GetStringWidth() or 30) + 10
+        local wh = my.wh or 0
+        if wh > 0 then
+            self.wb.t:SetText((L("귓속말 %d")):format(wh))
+            self.wb:SetWidth(math.ceil(self.wb.t:GetStringWidth() or 40) + 16)
+            self.wb:ClearAllPoints(); self.wb:SetPoint("LEFT", self, "LEFT", x, 0); self.wb:Show()
+            x = x + self.wb:GetWidth() + 8
+            if wh > self.seenWh and not self.ag:IsPlaying() then self.ag:Play() end
+        else self.wb:Hide() end
+        self.open:ClearAllPoints(); self.open:SetPoint("LEFT", self, "LEFT", x, 0)
+        x = x + math.ceil(self.open:GetStringWidth() or 30) + 12
+        self:SetWidth(x)
+        self:Show()
+    end
+    p.acc = 0
+    p:SetScript("OnUpdate", function(self, el)
+        self.acc = self.acc + el
+        if self.acc < 0.5 then return end
+        self.acc = 0
+        if F and F:IsShown() then self:Hide() return end
+        self:Paint()
+    end)
+    Pill = p
+end
+function ns.LFGPillUpdate()
+    if F and F:IsShown() then if Pill then Pill.ag:Stop(); Pill.seenWh = (MyLive() or {}).wh or 0; Pill:Hide() end return end
+    if not MyLive() then if Pill then Pill:Hide() end return end
+    if not Pill then PillBuild() end
+    Pill:Paint()
+end
+do
+    local pe = CreateFrame("Frame")
+    pe:RegisterEvent("PLAYER_ENTERING_WORLD"); pe:RegisterEvent("GROUP_ROSTER_UPDATE"); pe:RegisterEvent("CHAT_MSG_WHISPER")
+    pe:SetScript("OnEvent", function() C_Timer.After(0.2, ns.LFGPillUpdate) end)
+end
 
 SLASH_LEELLFGB1 = "/파찾"
 SLASH_LEELLFGB2 = "/lfgb"

@@ -1841,10 +1841,26 @@ local function QuestDetailText(e)
     if desc == false then return false, nil, {} end   -- 다른 퀘가 골라져 있었어요: 보상 그림도 그 퀘 것이라 버려요
     return desc, money, rewards
 end
-local function ShareQuest(e)
+local ShareQuest
+-- 전투 중엔 게임이 퀘 공유를 막아요 → 기억해 뒀다가 전투가 끝나면 공유
+local shareWait = {}
+local shareEv = CreateFrame("Frame")
+shareEv:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    local list = shareWait; shareWait = {}
+    for i, e in ipairs(list) do C_Timer.After(0.3 * i, function() if not InCombatLockdown() then ShareQuest(e) end end) end
+end)
+function ShareQuest(e)
     -- 파티 공유: 목록을 만든 뒤 퀘 순서가 바뀌었을 수 있어서, 퀘 번호(id)로 지금 자리를 다시 찾아요
     if not (IsInGroup and IsInGroup()) and not (GetNumGroupMembers and GetNumGroupMembers() > 0) then
         Print("파티에 있어야 공유할 수 있어요"); return
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        for _, w in ipairs(shareWait) do if w.id and w.id == e.id then Print(ns.T("전투가 끝나면 %s 퀘를 공유할게요"):format(e.title or "?")) return end end
+        shareWait[#shareWait + 1] = e
+        shareEv:RegisterEvent("PLAYER_REGEN_ENABLED")
+        Print(ns.T("전투 중엔 퀘 공유가 막혀 있어요 · 전투가 끝나면 %s 퀘를 공유할게요"):format(e.title or "?"))
+        return
     end
     local id, idx = e.id, nil
     if id then

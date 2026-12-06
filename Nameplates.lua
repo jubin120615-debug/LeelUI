@@ -211,6 +211,12 @@ local function Build(plate)
     f.title = CreateFrame("Frame", nil, f)
     f.title:SetSize(1, 18)
     f.title:SetPoint("BOTTOM", f.hp, "TOP", 0, 3)
+    -- 상대 진영 플레이어 표시 (A안): 이름 줄 앞 작은 진영 문장 · 몹엔 없음
+    --   진영 색 동그라미 바탕 + 게임의 색 있는 진영 문장 (회색 작은 문장은 잘 안 보였어요)
+    f.facBg = f:CreateTexture(nil, "ARTWORK"); f.facBg:SetTexture(ns.MEDIA .. "circle"); f.facBg:SetSize(20, 20)
+    f.facBg:SetPoint("RIGHT", f.title, "LEFT", -3, 0); f.facBg:Hide()
+    f.fac = f:CreateTexture(nil, "OVERLAY"); f.fac:SetSize(22, 22)
+    f.fac:SetPoint("CENTER", f.facBg, "CENTER", 0, 0); f.fac:Hide()
     f.head = CreateFrame("Frame", nil, f.title)
     f.head:SetSize(1, 15)
     f.head:SetPoint("LEFT", f.title, "LEFT", 0, 0)
@@ -404,6 +410,7 @@ local function FindCooldown(item)
     end
 end
 
+local AuraScale
 local function StyleAuraItems(list)
     for _, item in ipairs({ list:GetChildren() }) do
         if not item.leelStyled then
@@ -471,8 +478,22 @@ local function StyleAuraItems(list)
     end
 end
 
+-- 디버프 아이콘 크기: 게임이 "이름표 크기"만큼 아이콘을 키워요(scaleFromSize) → 그만큼 나눠서 늘 같은 크기
+function AuraScale(list)
+    local af = list.leelAF
+    local k
+    if af and af.GetScaleFromSize then local ok, v = pcall(af.GetScaleFromSize, af); if ok and tonumber(v) then k = v end end
+    if not k then
+        local okS, sz = pcall(GetCVar, "nameplateSize")
+        k = ({ 0.75, 1.0, 1.25, 1.4, 1.6 })[okS and tonumber(sz) or 2] or 1
+    end
+    local want = 1.3 / k
+    if math.abs((list:GetScale() or 1) - want) > 0.001 then list:SetScale(want) end
+end
 local function PinAuras(af)
     local list = af.DebuffListFrame or af
+    list.leelAF = list.leelAF or af
+    AuraScale(list)
     PinFrame(list)
     if af.DebuffListFrame then StyleAuraItems(af.DebuffListFrame) end
 end
@@ -726,6 +747,20 @@ local function UpdateInfo(f, unit)
     if f.trivial then f.lv:SetTextColor(0.60, 0.63, 0.67) end
     ApplyTitle(f)
     FitTitle(f)
+    -- 상대 진영 플레이어면 진영 문장 (호드 빨강 · 얼라이언스 파랑) · 문장 + 이름 줄을 같이 가운데로
+    local fac
+    if Try(UnitIsPlayer, unit) then
+        local okF, ff = pcall(UnitFactionGroup, unit)
+        local okM, mf = pcall(UnitFactionGroup, "player")
+        if okF and okM and not ns.IsSecret(ff) and not ns.IsSecret(mf) and (ff == "Horde" or ff == "Alliance") and ff ~= mf then fac = ff end
+    end
+    if fac then
+        f.fac:SetTexture(fac == "Horde" and "Interface\\TargetingFrame\\UI-PVP-Horde" or "Interface\\TargetingFrame\\UI-PVP-Alliance")
+        f.fac:SetTexCoord(0.04, 0.62, 0.02, 0.60)
+        if fac == "Horde" then f.facBg:SetVertexColor(0.55, 0.08, 0.06, 0.95) else f.facBg:SetVertexColor(0.08, 0.22, 0.6, 0.95) end
+        f.fac:Show(); f.facBg:Show()
+    else f.fac:Hide(); f.facBg:Hide() end
+    f.title:ClearAllPoints(); f.title:SetPoint("BOTTOM", f.hp, "TOP", fac and 12 or 0, 3)
     f.tapped = nil
 end
 RefreshInfo = UpdateInfo
@@ -838,7 +873,10 @@ local function AttachAuras(f, plate)
     pcall(af.SetIgnoreParentAlpha, af, true)   -- 숨긴 블리자드 이름표와 달리 보이게
     local list = af.DebuffListFrame or af
     list.leelAnchor = f.debRow
-    list:SetScale(1.3)   -- 블리자드 기본(0.75배)보다 크게 → 남은 시간 숫자가 안 잘리게
+    -- 블리자드 기본(0.75배)보다 크게 → 남은 시간 숫자가 안 잘리게
+    --   게임 "이름표 크기"를 키우면 아이콘도 같이 커져서(1.25배 등) 그만큼 나눠 늘 같은 크기로
+    list.leelAF = af
+    AuraScale(list)
     if not list.leelHooked then
         list.leelHooked = true
         hooksecurefunc(list, "SetPoint", PinFrame)
@@ -868,6 +906,8 @@ local function PinCast(cb)
         cb.Text:ClearAllPoints()
         cb.Text:SetPoint("TOPLEFT", f.cast, "BOTTOMLEFT", 2, -2)
         cb.Text:SetPoint("RIGHT", f.cast, "RIGHT", -64, 0)
+        -- 게임 "이름표 크기"를 키우면 게임이 주문 이름 글씨 높이도 키워서(1.25배 …) "..."로 잘려요 → 보통 크기(10)로 되돌려요
+        if cb.Text.SetTextHeight then pcall(cb.Text.SetTextHeight, cb.Text, 10) end
     end
     cb.leelMoving = false
 end
@@ -1125,8 +1165,12 @@ local fnPlates = {}
 local function FNOn() return ns.db and ns.db.npFriendNames ~= false end
 ns.NPFriendNamesOn = FNOn
 local function NotSecret(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
+-- 아군 이름: 필드는 르엘이 직접 그리고, 던전 · 공격대 안(게임이 이름표를 잠가요)은 게임 설정으로 같은 모양을 만들어요
+--   nameplateShowOnlyNameForFriendlyPlayerUnits = 체력바 없이 이름만 · nameplateUseClassColorForFriendlyPlayerUnitNames = 직업 색
+--   (이 게임에 없는 설정은 건너뛰어요)
 local FN_CVARS = { nameplateShowFriendlyNPCs = "0", nameplateShowOnlyNames = "1",
-    ShowClassColorInFriendlyNameplate = "1", UnitNameFriendlyPlayerName = "0" }
+    ShowClassColorInFriendlyNameplate = "1", UnitNameFriendlyPlayerName = "0",
+    nameplateShowOnlyNameForFriendlyPlayerUnits = "1", nameplateUseClassColorForFriendlyPlayerUnitNames = "1" }
 local function InInst()
     local ok, inst, typ = pcall(IsInInstance)
     return ok and inst and (typ == "party" or typ == "raid" or typ == "scenario") and true or false
@@ -1134,11 +1178,15 @@ end
 local function FNCVars(on)
     local db = ns.db
     if not db then return end
-    -- 던전 · 공격대 안에선 아군 이름표를 게임이 안 띄워서 게임 머리 위 이름을 다시 켜요
-    FN_CVARS.UnitNameFriendlyPlayerName = InInst() and "1" or "0"
-    -- 던전 안 아군 이름표는 게임이 잠가서 못 바꿔요 → 아예 끄고 머리 위 이름 한 줄만 (필드와 가장 비슷하게)
+    -- 아군 이름표는 어디서나 켜 둬요 (던전 안은 게임이 이름만 · 직업 색으로 그려요)
     FN_CVARS.nameplateShowFriends = nil; FN_CVARS.nameplateShowFriendlyPlayers = nil
-    FN_CVARS[FriendsCVar()] = InInst() and "0" or "1"
+    FN_CVARS[FriendsCVar()] = "1"
+    -- 게임에 "이름만" 설정이 없는 판이면 예전처럼: 던전 안은 머리 위 이름을 다시 켜요
+    local okN, hasN = pcall(GetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits")
+    FN_CVARS.UnitNameFriendlyPlayerName = (not (okN and hasN ~= nil) and InInst()) and "1" or "0"
+    -- 던전 안 이름 글씨는 게임 "이름표 크기"(nameplateSize 1~5)를 따라가요 → 적어도 "크게"(3 · 1.25배) · 더 크게 해 뒀으면 그대로
+    local okS, curS = pcall(GetCVar, "nameplateSize")
+    FN_CVARS.nameplateSize = (okS and tonumber(curS) and tonumber(curS) >= 3) and curS or "3"
     if on then
         db.npFNSaved = db.npFNSaved or {}
         for k, v in pairs(FN_CVARS) do
@@ -1213,8 +1261,11 @@ local function FNPaint(plate, unit)
         f.gd:SetFont(ns.FONT, px(11.5), "OUTLINE"); f.gd:SetShadowOffset(1 / e, -1 / e); f.gd:SetShadowColor(0, 0, 0, 1)
         f.gd:SetTextColor(0.93, 0.9, 0.88)
     end
-    local okN, nm = pcall(UnitName, unit)
-    f.nm:SetText(okN and nm or "")
+    -- 포에버는 성(뒷이름)이 따로 와요: UnitName = 이름, 성 → 게임과 같은 "이름 성" 으로 (값이 숨겨져 있으면 이름만)
+    local okF, full = false, nil
+    if NameUtil and NameUtil.FormatUnitNameForDisplay then okF, full = pcall(NameUtil.FormatUnitNameForDisplay, unit) end
+    if not okF or full == nil then local okN, nm = pcall(UnitName, unit); full = okN and nm or "" end
+    f.nm:SetText(full)
     local r, g, b = 1, 1, 1
     local okC, _, cls = pcall(UnitClass, unit)
     if okC and NotSecret(cls) and type(cls) == "string" then
@@ -1260,18 +1311,9 @@ do
     --   게임이 모든 이름표를 다시 그리는데, 그게 르엘 몫으로 계산돼 "실행 한도 넘음" 이 날 수 있어요) · 전투 중이면 끝나고
     local want
     local function Flip()
-        if not (FNOn() and ns.db and ns.db.nameplates and ns.db.npFNSaved) then return end
+        if not (FNOn() and ns.db and ns.db.nameplates) then return end
         if InCombatLockdown() then want = true; zw:RegisterEvent("PLAYER_REGEN_ENABLED") return end
-        local inst = InInst()
-        local v = inst and "1" or "0"
-        local ok, cur = pcall(GetCVar, "UnitNameFriendlyPlayerName")
-        if ok and cur ~= v then pcall(SetCVar, "UnitNameFriendlyPlayerName", v) end
-        -- 아군 이름표: 던전 안은 끄고 (게임이 잠근 체력바 대신 머리 위 이름) · 밖에선 켜서 르엘 직업 색 이름
-        --   (지역이 바뀔 때 한 번만 · 1초 뒤 따로 바꿔서 게임이 이름표를 다시 그려도 르엘 몫이 크지 않게)
-        local f = inst and "0" or "1"
-        local fk = FriendsCVar()
-        local okF, curF = pcall(GetCVar, fk)
-        if okF and curF ~= nil and curF ~= f then C_Timer.After(0.2, function() if not InCombatLockdown() then pcall(SetCVar, fk, f) end end) end
+        FNCVars(true)   -- 바뀐 것만 고쳐요 (같으면 아무것도 안 해서 게임이 이름표를 다시 그리지 않아요)
     end
     zw:RegisterEvent("PLAYER_ENTERING_WORLD"); zw:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     zw:SetScript("OnEvent", function(_, ev)
@@ -1911,23 +1953,3 @@ SlashCmdList.LEELNPMARK = function()
     if n == 0 then P("르엘 이름표가 하나도 없어요 (르엘 이름표가 켜져 있어야 해요)") end
 end
 
--- 이름표 설정 확인 (/leelnp): 이 게임에 있는 아군 이름표 설정과 값
-SLASH_LEELNPCHK1 = "/leelnp"
-SlashCmdList.LEELNPCHK = function()
-    local L = { "nameplateShowFriendlyPlayers", "nameplateShowFriends", "nameplateShowFriendlyNPCs", "nameplateShowOnlyNames",
-        "nameplateShowFriendlyPlayersInInstances", "nameplateShowFriendsInInstances", "nameplateShowOnlyNameForFriendlyPlayerUnits",
-        "nameplateUseClassColorForFriendlyPlayerUnitNames", "nameplateShowFriendlyMinions", "nameplateShowFriendlyPets",
-        "nameplateShowFriendlyGuardians", "nameplateShowFriendlyTotems", "nameplateShowFriendlyNpcs", "nameplateHideHealthAndPower",
-        "nameplateShowAll", "nameplateShowEnemies", "UnitNameFriendlyPlayerName", "ShowClassColorInFriendlyNameplate",
-        "nameplateShowFriendlyBuffs", "nameplateStyle", "nameplateOtherAtBase" }
-    local inst = select(2, IsInInstance())
-    print("|cfff2b3c2[LEEL np]|r inst=" .. tostring(inst) .. " · FN=" .. tostring(ns.db and ns.db.npFriendNames))
-    for _, k in ipairs(L) do
-        local ok, v = pcall(GetCVar, k)
-        if ok and v ~= nil then print("  " .. k .. " = " .. tostring(v)) end
-    end
-    if C_CVar and C_CVar.GetCVarInfo then print("  C_CVar ok") end
-    if C_NamePlate then
-        local n = 0; for k in pairs(C_NamePlate) do if tostring(k):find("Friend") or tostring(k):find("Instance") then n = n + 1; print("  C_NamePlate." .. k) end end
-    end
-end

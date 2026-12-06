@@ -45,10 +45,13 @@ local function RoomHere(key)
     local rooms = Data() and D.rooms[key]
     if not rooms then return end
     local names = { GetSubZoneText and GetSubZoneText(), GetMinimapZoneText and GetMinimapZoneText() }
+    -- 띄어쓰기 · 대소문자 · 숫자 앞 공백이 자료와 달라도 맞춰요 ("메아리동굴" = "메아리 동굴", "제3 발굴지" = "제 3 발굴지")
+    local function K(t) return (t:gsub("%s+", ""):lower()) end
     for _, nm in ipairs(names) do
         if type(nm) == "string" and nm ~= "" and not (issecretvalue and issecretvalue(nm)) then
+            local kn = K(nm)
             for _, r in ipairs(rooms) do
-                if r[1] == nm or r[2] == nm then return { floor = r[3], u = r[4], v = r[5], name = r[1] } end
+                if r[1] == nm or r[2] == nm or K(r[1]) == kn or K(r[2]) == kn then return { floor = r[3], u = r[4], v = r[5], name = r[1] } end
             end
         end
     end
@@ -942,12 +945,39 @@ local function UpdateMe()
     m.glow:SetSize(30 + 34 * p, 30 + 34 * p); m.glow:SetAlpha((1 - p) * (held and 0.2 or 0.6))
     m:Show()
 end
+-- 게임이 직접 그리는 내 화살표 · 파티원 점 (UnitPositionFrame): 좌표를 애드온에 안 주고 게임이 그려 줘서 던전 안에서도 돼요
+--   경로 지도 그림(cv)과 같은 칸에 그 층 지도 번호를 주면, 내가 그 층에 있을 때 화살표가 떠요
+local upf, upfFloor
+local function UpdateUPF()
+    local show = V and V:IsVisible() and cur.key and cur.floor and cur.key == CurrentKey() and not (LeelMapDB and LeelMapDB.dpos == false)
+    if not show then if upf then upf:Hide() end return end
+    if not upf then
+        local ok, f = pcall(CreateFrame, "UnitPositionFrame", nil, V.pinLayer, "UnitPositionFrameTemplate")
+        if not ok or not f then upf = false return end
+        f:SetAllPoints(cv)
+        pcall(f.SetPinTexture, f, "player", "Interface\\WorldMap\\WorldMapArrow")
+        pcall(f.SetPinSize, f, "player", 30)
+        pcall(f.SetPinSize, f, "party", 14)
+        pcall(f.SetPinSize, f, "raid", 12)
+        upf = f
+    end
+    if upf == false then return end
+    upf:SetFrameLevel(V.pinLayer:GetFrameLevel() + 31)
+    if upfFloor ~= cur.floor then
+        upfFloor = cur.floor
+        pcall(upf.SetUiMapID, upf, cur.floor)
+        if upf.SetNeedsFullUpdate then pcall(upf.SetNeedsFullUpdate, upf) end
+    end
+    upf:Show()
+    if upf.UpdatePlayerPins then pcall(upf.UpdatePlayerPins, upf) end
+end
 local meFrame = CreateFrame("Frame")
 meFrame:SetScript("OnUpdate", function(_, el)
     meT = meT + el
     if meT < 0.15 then return end
     meT = 0
     UpdateMe()
+    UpdateUPF()
 end)
 
 SLASH_LEELDPOS1 = "/르엘던전위치"
@@ -956,7 +986,10 @@ SlashCmdList.LEELDPOS = function(msg)
     msg = (msg or ""):lower()
     if msg == "끄기" or msg == "off" then LeelMapDB = LeelMapDB or {}; LeelMapDB.dpos = false; print("|cfff2b3c2[르엘 지도]|r " .. T("던전 내 위치: 꺼짐"))
     elseif msg == "켜기" or msg == "on" then LeelMapDB = LeelMapDB or {}; LeelMapDB.dpos = nil; LOC.Reset(); print("|cfff2b3c2[르엘 지도]|r " .. T("던전 내 위치: 켜짐"))
-    else print("|cfff2b3c2[르엘 지도]|r " .. T("던전 내 위치") .. ": " .. LOC.Describe()) end
+    else
+        local u = (upf == nil and "아직") or (upf == false and "못 만듦") or ((upf:IsShown() and "보임" or "숨김") .. " · 층 " .. tostring(upfFloor) .. " · 지도 " .. tostring(cur.key) .. "/" .. tostring(CurrentKey()))
+        print("|cfff2b3c2[르엘 지도]|r " .. T("던전 내 위치") .. ": " .. LOC.Describe() .. " · 게임 화살표: " .. u)
+    end
 end
 
 -- 던전 밖에서 던전 지도를 볼 때: 게임 지도가 던전 층으로 바뀌었거나 OpenMap 이 던전 지도를 띄우면 → 그 던전 경로

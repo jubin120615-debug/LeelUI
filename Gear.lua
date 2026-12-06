@@ -196,45 +196,45 @@ ns.GearRole = Role
 ----------------------------------------------------------------------
 -- 무게 (대략): 이 숫자만 고치면 판정이 바뀌어요
 ----------------------------------------------------------------------
--- 와우 포에버 기준 무게 (2026-11 조사)
---   * 아이템 능력치는 등급으로 붙어요: 적중도 10 = 1%, 치명타 등급 14 = 1% (근접 · 원거리 · 주문 공통)
---   * 근접 힘 1 = 전투력 2, 민첩 1 = 전투력 1(+치명), 무기 초당 공격력 1 ≈ 전투력 14 (야성 드루이드 포함)
---   * 치유량은 주문 피해에도 1/3 들어가요, 지능 1 = 마나 15, 정신력 = 전투 밖 마나 회복
---   * 우선순위: neverff · undying · MythicSim(시뮬) · chaosboost · world-of-warcraft-forever.wiki 를 맞춰 본 값
---   * 레벨업 중이라 체력은 모두 조금씩 (탱커는 크게)
+-- 와우 포에버 기준 무게 (2026-12-05 갱신)
+--   * WoWSims forever 의 60레벨 시뮬 무게(EP, MIT 라이선스 · LICENSE-WoWSims.txt)를 그 역할의 주 능력치 1 = 1.0 으로 나눈 값
+--     (wowsims/forever acf2abe · 2026-12-05) · 시뮬이 없는 특성(법사 · 흑마 · 신성 · 보호 성기사 · 복원 주술 · 회복 드루)은 예전 값
+--   * 적중은 "8% (주문 17%) 아래일 때" 값이에요 · 넘으면 HitFactor 가 줄여요 (쌍수 흰 공격은 27%까지 절반)
+--   * 12월 1일 핫픽스: 체력 1 = 생명력 15 (전엔 10) → 딜러 · 힐러 체력 무게를 올렸어요
+--   * 아이템 능력치는 등급으로 붙어요: 적중도 10 = 1%, 치명타 등급 14 = 1%
 -- 단위: 그 직업 · 역할의 제일 중요한 능력치 1점 = 1.0
 local W = {}
 local function Def(cls, role, t) W[cls] = W[cls] or {}; W[cls][role] = t end
 
--- 근접 (힘 직업): 힘 > 적중 > 치명 > 민첩
-local STR_MELEE = { STR = 1.0, AGI = 0.5, AP = 0.5, CRIT = 0.8, HIT = 1.1, EXP = 1.0, HASTE = 0.7, DPS = 7, STA = 0.15, ARMOR = 0.004 }
+-- 근접 (힘 직업) · 시뮬: 분노 전사 · 징벌 성기사(봉인 해제) · 고양 주술사
+local STR_MELEE = { STR = 1.0, AGI = 0.77, AP = 0.45, CRIT = 1.03, HIT = 2.29, EXP = 1.07, HASTE = 0.8, DPS = 5.7, STA = 0.2, ARMOR = 0.004 }
 Def("WARRIOR", "melee", STR_MELEE)
-Def("PALADIN", "melee", { STR = 1.0, AGI = 0.45, AP = 0.5, CRIT = 0.8, HIT = 1.1, EXP = 1.0, HASTE = 0.7, INT = 0.3, SP = 0.4, DPS = 7, STA = 0.15, ARMOR = 0.004 })
-Def("SHAMAN",  "melee", { STR = 1.0, AGI = 0.6, AP = 0.5, INT = 0.55, CRIT = 0.8, HIT = 1.1, EXP = 1.0, HASTE = 0.7, DPS = 7, STA = 0.15, ARMOR = 0.004 })
--- 근접 (민첩 직업): 민첩 > 적중 > 치명 > 전투력
-Def("ROGUE",   "melee", { AGI = 1.0, STR = 0.55, AP = 0.55, CRIT = 0.9, HIT = 1.2, EXP = 1.1, HASTE = 0.75, DPS = 7.7, STA = 0.15, ARMOR = 0.004 })
-Def("DRUID",   "melee", { AGI = 1.0, STR = 0.9, AP = 0.45, CRIT = 0.85, HIT = 1.0, EXP = 0.9, HASTE = 0.6, DPS = 6.3, STA = 0.15, ARMOR = 0.006 })
-Def("HUNTER",  "melee", { AGI = 1.0, AP = 0.4, RAP = 0.4, INT = 0.35, CRIT = 0.7, HIT = 1.0, HASTE = 0.6, RDPS = 5.6, DPS = 2, STA = 0.15, ARMOR = 0.004 })
--- 원거리 (사냥꾼): 민첩 > 적중 > 치명 > 전투력 > 지능
-Def("HUNTER",  "ranged", { AGI = 1.0, RAP = 0.4, AP = 0.4, INT = 0.35, CRIT = 0.7, HIT = 1.0, EXP = 0.3, HASTE = 0.6, RDPS = 5.6, DPS = 1, STA = 0.15, ARMOR = 0.004 })
--- 탱커: 체력 · 방어 · 회피 > 방어도 > 힘/민첩 > 적중
-local TANK = { STA = 1.0, ARMOR = 0.05, DEF = 1.0, DODGE = 1.0, PARRY = 0.9, BLOCK = 0.6, BLOCKVAL = 0.3, STR = 0.5, AGI = 0.55, AP = 0.2, HIT = 0.6, EXP = 0.7, DPS = 2.5 }
+Def("PALADIN", "melee", { STR = 1.0, AGI = 0.8, AP = 0.42, CRIT = 1.14, HIT = 3.23, EXP = 2.27, HASTE = 1.47, INT = 0.62, SP = 0.81, DPS = 5.9, STA = 0.2, ARMOR = 0.004 })
+Def("SHAMAN",  "melee", { STR = 1.0, AGI = 0.7, AP = 0.45, INT = 1.0, SPI = 0.13, SP = 0.63, CRIT = 1.32, HIT = 3.5, EXP = 2.28, HASTE = 1.15, DPS = 6.6, STA = 0.2, ARMOR = 0.004 })
+-- 근접 (민첩 직업) · 시뮬: 전투 도적(사악한 일격) · 야성 고양이 · 생존 근접 사냥꾼
+Def("ROGUE",   "melee", { AGI = 1.0, STR = 0.56, AP = 0.51, CRIT = 0.87, HIT = 1.23, EXP = 1.3, HASTE = 0.88, DPS = 5.4, STA = 0.2, ARMOR = 0.004 })
+Def("DRUID",   "melee", { AGI = 1.0, STR = 0.88, AP = 0.36, INT = 0.08, CRIT = 0.78, HIT = 0.85, EXP = 0.81, HASTE = 0.31, MP5 = 0.1, DPS = 3.2, STA = 0.2, ARMOR = 0.006 })
+Def("HUNTER",  "melee", { AGI = 1.0, STR = 0.38, AP = 0.34, RAP = 0.14, INT = 0.69, CRIT = 1.13, HIT = 2.32, EXP = 1.84, HASTE = 0.83, MP5 = 0.22, DPS = 4.5, RDPS = 0.23, STA = 0.2, ARMOR = 0.004 })
+-- 원거리 (사냥꾼) · 시뮬: 붙박이 사격 (Turret)
+Def("HUNTER",  "ranged", { AGI = 1.0, RAP = 0.34, AP = 0.1, INT = 0.81, SPI = 0.21, CRIT = 0.87, HIT = 1.32, HASTE = 0.71, MP5 = 0.66, RDPS = 3.3, DPS = 0.5, STA = 0.2, ARMOR = 0.004 })
+-- 탱커 · 시뮬: 방어 전사(균형) · 수호 곰 · 적중은 시뮬 장비가 이미 상한이라 예전 값
+local TANK = { STA = 1.0, ARMOR = 0.061, DEF = 0.5, DODGE = 0.15, PARRY = 0.15, BLOCK = 0.1, BLOCKVAL = 0.7, STR = 0.55, AGI = 0.5, AP = 0.23, CRIT = 0.37, HASTE = 0.23, HIT = 0.6, EXP = 1.79, DPS = 1.2 }
 Def("WARRIOR", "tank", TANK)
-Def("PALADIN", "tank", { STA = 1.0, ARMOR = 0.05, DEF = 1.0, DODGE = 0.9, PARRY = 0.8, BLOCK = 0.7, BLOCKVAL = 0.4, STR = 0.45, AGI = 0.45, SP = 0.45, HIT = 0.6, EXP = 0.7, DPS = 2.5 })
-Def("DRUID",   "tank", { STA = 1.0, ARMOR = 0.07, AGI = 0.8, DEF = 0.9, DODGE = 1.0, STR = 0.5, AP = 0.2, CRIT = 0.3, HIT = 0.5, EXP = 0.6, DPS = 3 })
--- 주문 딜: 주문력 > 적중 > 치명 > 지능 (흑마는 체력 · 정신력도)
-local CASTER = { SP = 1.0, HEAL = 0.33, HIT = 1.1, CRIT = 0.7, HASTE = 0.7, INT = 0.35, SPI = 0.1, MP5 = 0.4, STA = 0.12, ARMOR = 0.002 }
+Def("PALADIN", "tank", { STA = 1.0, ARMOR = 0.06, DEF = 0.6, DODGE = 0.2, PARRY = 0.2, BLOCK = 0.2, BLOCKVAL = 0.6, STR = 0.45, AGI = 0.4, SP = 0.45, CRIT = 0.3, HIT = 0.6, EXP = 1.5, DPS = 1.2 })
+Def("DRUID",   "tank", { STA = 1.0, ARMOR = 0.198, AGI = 0.34, STR = 0.41, AP = 0.19, DEF = 0.44, DODGE = 0.3, CRIT = 0.32, HASTE = 0.28, HIT = 0.75, EXP = 1.46, DPS = 2.6 })
+-- 주문 딜 · 시뮬: 암흑 사제 · 정기 주술사 · 조화 드루이드 (법사 · 흑마는 시뮬 무게가 없어 예전 값)
+local CASTER = { SP = 1.0, HEAL = 0.33, HIT = 1.1, CRIT = 0.7, HASTE = 0.7, INT = 0.35, SPI = 0.1, MP5 = 0.4, STA = 0.18, ARMOR = 0.002 }
 Def("MAGE", "caster", CASTER)
-Def("WARLOCK", "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.1, CRIT = 0.6, HASTE = 0.7, INT = 0.3, SPI = 0.3, MP5 = 0.3, STA = 0.3, ARMOR = 0.002 })
-Def("PRIEST", "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.1, CRIT = 0.6, HASTE = 0.6, INT = 0.35, SPI = 0.3, MP5 = 0.4, STA = 0.12, ARMOR = 0.002 })
-Def("SHAMAN", "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.0, CRIT = 0.8, HASTE = 0.6, INT = 0.35, SPI = 0.1, MP5 = 0.5, STA = 0.12, ARMOR = 0.002 })
-Def("DRUID",  "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.0, CRIT = 0.75, HASTE = 0.6, INT = 0.35, SPI = 0.2, MP5 = 0.5, STA = 0.12, ARMOR = 0.002 })
-Def("PALADIN","caster", { SP = 1.0, HEAL = 0.33, HIT = 1.0, CRIT = 0.7, HASTE = 0.6, INT = 0.4, SPI = 0.1, MP5 = 0.5, STR = 0.2, STA = 0.15, ARMOR = 0.002 })
--- 힐러: 주문력/치유량 > 지능 > 마나 회복(정신력 · 5초당 마나) > 치명
-Def("PRIEST",  "healer", { SP = 1.0, HEAL = 1.0, INT = 0.55, MP5 = 1.0, SPI = 0.5, CRIT = 0.5, HASTE = 0.5, STA = 0.12, ARMOR = 0.002 })
-Def("DRUID",   "healer", { SP = 1.0, HEAL = 1.0, SPI = 0.6, INT = 0.5, MP5 = 1.0, CRIT = 0.55, HASTE = 0.5, STA = 0.12, ARMOR = 0.002 })
-Def("SHAMAN",  "healer", { SP = 1.0, HEAL = 1.0, INT = 0.55, SPI = 0.5, MP5 = 1.0, CRIT = 0.6, HASTE = 0.5, STA = 0.12, ARMOR = 0.002 })
-Def("PALADIN", "healer", { SP = 1.0, HEAL = 1.0, INT = 0.65, CRIT = 0.75, MP5 = 1.0, SPI = 0.3, HASTE = 0.5, STA = 0.12, ARMOR = 0.002 })
+Def("WARLOCK", "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.1, CRIT = 0.6, HASTE = 0.7, INT = 0.3, SPI = 0.3, MP5 = 0.3, STA = 0.4, ARMOR = 0.002 })
+Def("PRIEST", "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.2, CRIT = 0.99, HASTE = 0.05, INT = 0.26, SPI = 0.1, MP5 = 0.05, STA = 0.18, ARMOR = 0.002 })
+Def("SHAMAN", "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.18, CRIT = 0.61, HASTE = 1.23, INT = 0.19, SPI = 0.02, MP5 = 0.05, STA = 0.18, ARMOR = 0.002 })
+Def("DRUID",  "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.15, CRIT = 0.72, HASTE = 1.0, INT = 0.23, SPI = 0.02, MP5 = 0.08, STA = 0.18, ARMOR = 0.002 })
+Def("PALADIN","caster", { SP = 1.0, HEAL = 0.33, HIT = 1.0, CRIT = 0.7, HASTE = 0.6, INT = 0.4, SPI = 0.1, MP5 = 0.5, STR = 0.2, STA = 0.2, ARMOR = 0.002 })
+-- 힐러 · 시뮬: 신성 사제 (단일 대상) · 나머지 힐러는 시뮬이 없어 예전 값
+Def("PRIEST",  "healer", { SP = 1.0, HEAL = 1.0, INT = 0.35, MP5 = 0.6, SPI = 0.3, CRIT = 0.3, HASTE = 0.5, STA = 0.18, ARMOR = 0.002 })
+Def("DRUID",   "healer", { SP = 1.0, HEAL = 1.0, SPI = 0.6, INT = 0.5, MP5 = 1.0, CRIT = 0.55, HASTE = 0.5, STA = 0.18, ARMOR = 0.002 })
+Def("SHAMAN",  "healer", { SP = 1.0, HEAL = 1.0, INT = 0.55, SPI = 0.5, MP5 = 1.0, CRIT = 0.6, HASTE = 0.5, STA = 0.18, ARMOR = 0.002 })
+Def("PALADIN", "healer", { SP = 1.0, HEAL = 1.0, INT = 0.65, CRIT = 0.75, MP5 = 1.0, SPI = 0.3, HASTE = 0.5, STA = 0.18, ARMOR = 0.002 })
 
 -- 그 직업에 없는 역할을 고르면 가까운 것으로
 local ROLE_FALLBACK = {

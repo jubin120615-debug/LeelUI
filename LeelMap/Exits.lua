@@ -161,10 +161,8 @@ local function IsZone(m)
     end
     return zoneType[m]
 end
-local function Borders(z)
-    if cache[z] then return cache[z] end
+local function BordersBuild(z)
     local out = {}
-    cache[z] = out
     local cont = Continent(z)
     if not (cont and C_Map.GetMapInfoAtPosition) then return out end
     local grid = {}
@@ -180,6 +178,7 @@ local function Borders(z)
             end
             row[i] = who or 0
         end
+        coroutine.yield()   -- 한 줄(64칸)마다 쉬어요 · 한 번에 다 하면 "실행 한도 넘음" (지도 처음 열 때)
     end
     local acc = {}
     local D = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
@@ -225,6 +224,24 @@ local function Borders(z)
         end
     end
     return out
+end
+-- 경계 읽기는 여러 번에 나눠서: 한 번 그릴 때 4ms 까지만 쓰고, 다 읽은 지역만 출구를 보여요 (그동안은 빈 목록)
+local jobs, budgetT, budgetUsed = {}, 0, 0
+local function Borders(z)
+    if cache[z] then return cache[z] end
+    local now = GetTime()
+    if now ~= budgetT then budgetT, budgetUsed = now, 0 end
+    if budgetUsed >= 4 or not debugprofilestop then return {} end
+    local co = jobs[z]
+    if not co then co = coroutine.create(BordersBuild); jobs[z] = co end
+    local t0 = debugprofilestop()
+    while coroutine.status(co) ~= "dead" and (debugprofilestop() - t0) + budgetUsed < 4 do
+        local ok, res = coroutine.resume(co, z)
+        if not ok then jobs[z] = nil; cache[z] = {}; break end
+        if coroutine.status(co) == "dead" then jobs[z] = nil; cache[z] = res or {}; break end
+    end
+    budgetUsed = budgetUsed + (debugprofilestop() - t0)
+    return cache[z] or {}
 end
 
 -- 이 지역에서 보여 줄 출구들: 다녀 본 자리 > 경계 가운데
@@ -274,6 +291,7 @@ local prev = {}
 local function Learn()
     local m = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     if not m then return end
+    if IsZone(m) then Borders(m) end   -- 지금 지역 경계를 조금씩 미리 읽어 둬요 (지역을 넘을 때 바로 쓰게)
     local ok, p = pcall(C_Map.GetPlayerMapPosition, m, "player")
     if not (ok and p) then prev = {} return end
     local x, y = p:GetXY()
