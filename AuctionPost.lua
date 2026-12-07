@@ -1,4 +1,4 @@
--- 르엘 UI · 경매장 일괄 등록 (B안: 경매장 오른쪽에 붙는 날개)
+-- 르엘 UI · 경매장 일괄 등록 (경매장 오른쪽에 붙는 날개 · 처음엔 아래 탭만 → 누르면 펼쳐서 찾기)
 -- 가방에서 팔 수 있는 템을 모아 → 템마다 지금 최저가를 찾아 → 최저가보다 1동 싸게
 -- 게임 규칙: 등록은 "누를 때마다 하나" → [다음 올리기] 단추(또는 스페이스)를 연타하면 끝까지
 -- 안전장치: 7일 평균의 40% 아래면 빼기 · 상점이 더 나으면 빼기 · 내가 이미 최저면 건너뛰기 · 시세 없으면 평균가/빼기
@@ -336,7 +336,7 @@ ns.AHPost = Post
 ----------------------------------------------------------------------
 -- 날개 (경매장 오른쪽에 딱 붙어요)
 ----------------------------------------------------------------------
-local W, ROWH, MAXROWS = 380, 46, 9
+local W, ROWH, MAXROWS = 400, 30, 13   -- P3: 블리자드 경매장 창 모양 (한 줄 = 이름 · 수량 · 개당 가격 · 상태)
 local P, rows, off = nil, {}, 0
 local ACC = C and C.acc or { 0.949, 0.702, 0.761 }
 local DOT = { done = { 0.62, 0.89, 0.75 }, ready = ACC, posting = ACC, find = { 1, 0.82, 0.35 }, wait = { 0.44, 0.38, 0.37 }, skip = { 0.95, 0.6, 0.6 } }
@@ -349,27 +349,36 @@ local function Font(parent, size, col)
     return f
 end
 
+local GOLD = { 1, 0.82, 0 }
 local function Row(i)
     local r = rows[i]
     if r then return r end
-    r = CreateFrame("Button", nil, P)
-    r:SetHeight(ROWH - 2)
-    r:SetPoint("TOPLEFT", P, "TOPLEFT", 10, -48 - (i - 1) * ROWH)
-    r:SetPoint("RIGHT", P, "RIGHT", -10, 0)
-    r.hi = r:CreateTexture(nil, "BACKGROUND"); r.hi:SetAllPoints(); r.hi:SetColorTexture(ACC[1], ACC[2], ACC[3], 0.13)
-    r.dot = r:CreateTexture(nil, "ARTWORK"); r.dot:SetTexture(ns.MEDIA .. "circle"); r.dot:SetSize(8, 8); r.dot:SetPoint("LEFT", 4, 0)
-    r.ic = r:CreateTexture(nil, "ARTWORK"); r.ic:SetSize(32, 32); r.ic:SetPoint("LEFT", r.dot, "RIGHT", 8, 0); r.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    r.name = Font(r, 13.5, { 0.94, 0.89, 0.87 }); r.name:SetPoint("TOPLEFT", r.ic, "TOPRIGHT", 9, -1); r.name:SetWidth(170)
-    r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
-    r.st = Font(r, 11, { 0.66, 0.59, 0.57 }); r.st:SetPoint("BOTTOMLEFT", r.ic, "BOTTOMRIGHT", 9, 1)
-    r.price = Font(r, 14, { 1, 1, 1 }); r.price:SetPoint("TOPRIGHT", -4, -4); r.price:SetJustifyH("RIGHT")   -- 숫자 글꼴엔 금 · 은 · 동 글자가 없어요
-    r.low = Font(r, 10.5, { 0.56, 0.5, 0.48 }); r.low:SetPoint("BOTTOMRIGHT", -4, 3)
+    r = CreateFrame("Button", nil, P.list)
+    r:SetHeight(ROWH - 1)
+    r:SetPoint("TOPLEFT", P.list, "TOPLEFT", 3, -3 - (i - 1) * ROWH)
+    r:SetPoint("RIGHT", P.list, "RIGHT", -3, 0)
+    -- 지금 올릴 줄: 르엘 분홍 한 방울 (나머지는 블리자드 모양)
+    r.hi = r:CreateTexture(nil, "BACKGROUND"); r.hi:SetAllPoints(); r.hi:SetColorTexture(ACC[1], ACC[2], ACC[3], 0.18)
+    r.hiL = r:CreateTexture(nil, "BORDER"); r.hiL:SetColorTexture(ACC[1], ACC[2], ACC[3], 0.8); r.hiL:SetPoint("TOPLEFT"); r.hiL:SetPoint("BOTTOMLEFT"); r.hiL:SetWidth(2)
+    r.line = r:CreateTexture(nil, "BACKGROUND", nil, -1); r.line:SetColorTexture(1, 1, 1, 0.04); r.line:SetPoint("BOTTOMLEFT"); r.line:SetPoint("BOTTOMRIGHT"); r.line:SetHeight(1)
+    r.mo = r:CreateTexture(nil, "HIGHLIGHT"); r.mo:SetAllPoints(); r.mo:SetColorTexture(1, 0.82, 0, 0.08)
+    r.dot = r:CreateTexture(nil, "ARTWORK"); r.dot:Hide()
+    r.ic = r:CreateTexture(nil, "ARTWORK"); r.ic:SetSize(22, 22); r.ic:SetPoint("LEFT", 6, 0); r.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.icb = r:CreateTexture(nil, "BORDER"); r.icb:SetColorTexture(0.42, 0.33, 0.2, 1); r.icb:SetPoint("TOPLEFT", r.ic, -1, 1); r.icb:SetPoint("BOTTOMRIGHT", r.ic, 1, -1)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r.name:SetPoint("LEFT", r.ic, "RIGHT", 7, 0)
+    r.name:SetPoint("RIGHT", r, "RIGHT", -206, 0); r.name:SetJustifyH("LEFT"); r.name:SetWordWrap(false)
+    r.qty = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r.qty:SetPoint("RIGHT", r, "RIGHT", -176, 0); r.qty:SetJustifyH("RIGHT")
+    r.price = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r.price:SetPoint("RIGHT", r, "RIGHT", -66, 0); r.price:SetJustifyH("RIGHT")
+    r.low = r:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); r.low:Hide()
+    r.st = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); r.st:SetPoint("RIGHT", r, "RIGHT", -6, 0); r.st:SetWidth(58); r.st:SetJustifyH("RIGHT"); r.st:SetWordWrap(false)
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     r:SetScript("OnEnter", function(self)
         if not self.e then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if self.e.link then GameTooltip:SetHyperlink(self.e.link) else GameTooltip:SetItemByID(self.e.id) end
         GameTooltip:AddLine(" ")
+        if self.e.low and self.e.low ~= false then GameTooltip:AddDoubleLine(L("지금 최저"), Money(self.e.low), 1, 0.82, 0, 1, 1, 1)
+        elseif self.e.low == false then GameTooltip:AddLine(L("매물 없음"), 0.6, 0.6, 0.6) end
         GameTooltip:AddLine(L("오른쪽 클릭: 이 템은 늘 빼기 / 다시 넣기"), 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
@@ -414,24 +423,26 @@ function Paint()
             r.dot:SetVertexColor(col[1], col[2], col[3], 1)
             r.ic:SetTexture(e.icon or 134400)
             local qc = e.q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[e.q]
-            r.name:SetText(e.name .. (e.qty > 1 and ("  |cffa99692×" .. e.qty .. "|r") or ""))
-            if qc and e.q ~= 1 then r.name:SetTextColor(qc.r, qc.g, qc.b) else r.name:SetTextColor(0.94, 0.89, 0.87) end
+            r.name:SetText(e.name)
+            r.qty:SetText(e.qty or 1)
+            if qc and e.q ~= 1 then r.name:SetTextColor(qc.r, qc.g, qc.b) else r.name:SetTextColor(1, 1, 1) end
             r.st:SetText(L(e.state == "skip" and (e.why or "빠짐") or LAB[e.state] or ""))
             r.st:SetTextColor(col[1], col[2], col[3])
             if e.price and e.state ~= "skip" then r.price:SetText(Money(e.price)); r.price:SetAlpha(1)
             else r.price:SetText("|cff8f7f7b—|r") end
             if e.low and e.low ~= false then r.low:SetText(L("최저") .. " " .. Money(e.low))
             elseif e.low == false then r.low:SetText(L("매물 없음")) else r.low:SetText("") end
-            r.hi:SetShown(e == Next() or e.state == "posting")
+            local cur = (e == Next() or e.state == "posting")
+            r.hi:SetShown(cur); r.hiL:SetShown(cur)
             r:SetAlpha(e.state == "skip" and 0.55 or 1)
             r:Show()
         else r:Hide() end
     end
     P.empty:SetShown(#list == 0)
     P.prog:SetWidth(math.max(1, (P.track:GetWidth() or 300) * (total > 0 and done / total or 0)))
-    P.est:SetText(L("예상") .. "\n" .. Money(est))
+    P.est:SetText(L("예상") .. "  " .. Money(est))
     local nx = Next()
-    if nx then P.Go(nx.confirm and L("확인하고 올리기 · Space") or L("다음 올리기 · Space"), true)
+    if nx then P.Go(nx.confirm and L("확인하고 올리기 (Space)") or L("다음 올리기 (Space)"), true)
     elseif finding then P.Go(L("최저가 찾는 중 …"), false)
     else P.Go(L(done > 0 and "다 올렸어요" or "올릴 템이 없어요"), false) end
 end
@@ -439,46 +450,74 @@ end
 local function Build()
     local host = _G.AuctionHouseFrame
     if P or not host then return end
-    P = CreateFrame("Frame", "LeelUI_AHPost", host)
+    -- P3: 블리자드 창 틀 그대로 (금테 · 머리 줄 · 닫기 단추) + 르엘 분홍은 진행 줄 · 지금 올릴 줄만
+    local ok, f = pcall(CreateFrame, "Frame", "LeelUI_AHPost", host, "ButtonFrameTemplate")
+    P = ok and f or CreateFrame("Frame", "LeelUI_AHPost", host, "BackdropTemplate")
+    P.blizz = ok
+    if ok then
+        if ButtonFrameTemplate_HidePortrait then pcall(ButtonFrameTemplate_HidePortrait, P) end
+        if ButtonFrameTemplate_HideButtonBar then pcall(ButtonFrameTemplate_HideButtonBar, P) end
+        if P.SetTitle then pcall(P.SetTitle, P, L("일괄 등록")) end
+    else
+        P:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", edgeSize = 24, insets = { left = 6, right = 6, top = 6, bottom = 6 } })
+    end
     P:SetWidth(W)
-    P:SetPoint("TOPLEFT", host, "TOPRIGHT", -2, -2)
-    P:SetPoint("BOTTOMLEFT", host, "BOTTOMRIGHT", -2, 2)
+    P:SetPoint("TOPLEFT", host, "TOPRIGHT", 2, 0)
+    P:SetPoint("BOTTOMLEFT", host, "BOTTOMRIGHT", 2, 0)
     P:SetFrameLevel(host:GetFrameLevel() + 5)
     P:EnableMouse(true)
-    P.bg = P:CreateTexture(nil, "BACKGROUND"); P.bg:SetAllPoints(); P.bg:SetColorTexture(0.078, 0.063, 0.063, 0.97)
-    if ns.RoundRect then
-        pcall(function() P.bg:Hide(); P.rr = ns.RoundRect(P, 18, { 0.078, 0.063, 0.063 }, "BACKGROUND", 0, 0) end)
+    -- 제목 (템플릿 제목 칸이 있으면 그걸 쓰고, 없으면 직접)
+    P.title = P:CreateFontString(nil, "OVERLAY", "GameFontNormal"); P.title:SetPoint("TOP", 0, -5); P.title:SetText(ok and "" or L("일괄 등록"))
+    -- 닫기 = 접기 (아래 탭으로)
+    local function Collapse() P:Hide(); P.closed = true; if ns.AHPostHandle then ns.AHPostHandle() end end
+    if P.CloseButton then
+        P.CloseButton:SetScript("OnClick", Collapse)
+    else
+        local x = CreateFrame("Button", nil, P, "UIPanelCloseButton"); x:SetPoint("TOPRIGHT", -2, -2); x:SetScript("OnClick", Collapse)
     end
-    -- 왼쪽 분홍 줄 (경매장과 이어 보이게)
-    P.edge = P:CreateTexture(nil, "ARTWORK"); P.edge:SetColorTexture(ACC[1], ACC[2], ACC[3], 1); P.edge:SetWidth(3)
-    P.edge:SetPoint("TOPLEFT", 0, -10); P.edge:SetPoint("BOTTOMLEFT", 0, 10)
-    P.title = Font(P, 17, { 0.96, 0.92, 0.91 }); P.title:SetPoint("TOPLEFT", 16, -14); P.title:SetText(L("일괄 등록"))
-    P.sub = Font(P, 11.5, { 0.66, 0.59, 0.57 }); P.sub:SetPoint("BOTTOMLEFT", P.title, "BOTTOMRIGHT", 8, 1)
-    P.count = P:CreateFontString(nil, "OVERLAY"); P.count:SetFont(ns.NUM or ns.FONT, 17, ""); P.count:SetTextColor(ACC[1], ACC[2], ACC[3])
-    P.count:SetPoint("TOPRIGHT", -40, -14)
-    local x = CreateFrame("Button", nil, P); x:SetSize(20, 20); x:SetPoint("TOPRIGHT", -12, -12)
-    x.t = x:CreateTexture(nil, "ARTWORK"); x.t:SetAllPoints(); x.t:SetTexture(ns.MEDIA .. "hb_x"); x.t:SetVertexColor(0.66, 0.59, 0.57)
-    if not x.t:GetTexture() then x.t:SetColorTexture(0.5, 0.4, 0.4, 1) end
-    x:SetScript("OnClick", function() P:Hide(); P.closed = true end)
-    x:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetText(L("이번엔 닫기")); GameTooltip:AddLine(L("경매장을 다시 열면 또 떠요 · 아예 끄기는 허브 > 경매장 시세"), 0.7, 0.7, 0.7, true); GameTooltip:Show() end)
-    x:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    P.empty = Font(P, 13, { 0.56, 0.5, 0.48 }); P.empty:SetPoint("TOP", 0, -90); P.empty:SetText(L("가방에 팔 수 있는 템이 없어요"))
+    -- 위: 설정 한 줄 (회색) + 진행 숫자 (분홍)
+    P.sub = P:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); P.sub:SetPoint("TOPLEFT", 14, -32); P.sub:SetTextColor(0.75, 0.7, 0.62)
+    P.count = P:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); P.count:SetPoint("TOPRIGHT", -14, -32); P.count:SetTextColor(ACC[1], ACC[2], ACC[3])
+    -- 진행 줄 (르엘 분홍)
+    P.track = P:CreateTexture(nil, "ARTWORK"); P.track:SetColorTexture(0.04, 0.03, 0.02, 1); P.track:SetHeight(6)
+    P.track:SetPoint("TOPLEFT", 12, -48); P.track:SetPoint("TOPRIGHT", -12, -48)
+    P.trackB = P:CreateTexture(nil, "BORDER"); P.trackB:SetColorTexture(0.29, 0.23, 0.16, 1)
+    P.trackB:SetPoint("TOPLEFT", P.track, -1, 1); P.trackB:SetPoint("BOTTOMRIGHT", P.track, 1, -1)
+    P.prog = P:CreateTexture(nil, "OVERLAY"); P.prog:SetColorTexture(ACC[1], ACC[2], ACC[3], 1); P.prog:SetHeight(6)
+    P.prog:SetPoint("LEFT", P.track, "LEFT", 0, 0); P.prog:SetWidth(1)
+    -- 목록 칸 머리 (블리자드 표 머리처럼)
+    local hd = CreateFrame("Frame", nil, P); hd:SetHeight(20)
+    hd:SetPoint("TOPLEFT", 12, -62); hd:SetPoint("TOPRIGHT", -12, -62)
+    hd.bg = hd:CreateTexture(nil, "BACKGROUND"); hd.bg:SetAllPoints(); hd.bg:SetColorTexture(0.2, 0.15, 0.1, 1)
+    hd.bd = hd:CreateTexture(nil, "BORDER"); hd.bd:SetColorTexture(0.42, 0.33, 0.2, 1); hd.bd:SetPoint("TOPLEFT", -1, 1); hd.bd:SetPoint("BOTTOMRIGHT", 1, -1)
+    local function H(txt, anchor, x)
+        local t = hd:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); t:SetText(L(txt)); t:SetPoint(anchor, hd, anchor, x, 0); return t
+    end
+    H("이름", "LEFT", 38); H("수량", "RIGHT", -182); H("개당 가격", "RIGHT", -72); H("상태", "RIGHT", -10)
+    -- 목록 (어두운 안쪽 칸)
+    P.list = CreateFrame("Frame", nil, P)
+    P.list:SetPoint("TOPLEFT", hd, "BOTTOMLEFT", 0, -2); P.list:SetPoint("RIGHT", hd, "RIGHT", 0, 0)
+    P.list:SetPoint("BOTTOM", P, "BOTTOM", 0, 44)
+    P.list.bg = P.list:CreateTexture(nil, "BACKGROUND"); P.list.bg:SetAllPoints(); P.list.bg:SetColorTexture(0.04, 0.035, 0.03, 1)
+    P.list.bd = P.list:CreateTexture(nil, "BACKGROUND", nil, -1); P.list.bd:SetColorTexture(0.29, 0.23, 0.16, 1)
+    P.list.bd:SetPoint("TOPLEFT", -1, 1); P.list.bd:SetPoint("BOTTOMRIGHT", 1, -1)
+    P.list:SetClipsChildren(true)
+    P.empty = P.list:CreateFontString(nil, "OVERLAY", "GameFontDisable"); P.empty:SetPoint("TOP", 0, -30); P.empty:SetText(L("가방에 팔 수 있는 템이 없어요"))
     P:EnableMouseWheel(true)
     P:SetScript("OnMouseWheel", function(_, dlt) off = math.max(0, off - dlt); Paint() end)
-    -- 아래: 진행 막대 · 예상 · 큰 단추
-    P.track = P:CreateTexture(nil, "ARTWORK"); P.track:SetColorTexture(0.23, 0.17, 0.16, 1); P.track:SetHeight(4)
-    P.track:SetPoint("BOTTOMLEFT", 14, 66); P.track:SetPoint("BOTTOMRIGHT", -14, 66)
-    P.prog = P:CreateTexture(nil, "OVERLAY"); P.prog:SetColorTexture(ACC[1], ACC[2], ACC[3], 1); P.prog:SetHeight(4)
-    P.prog:SetPoint("LEFT", P.track, "LEFT", 0, 0); P.prog:SetWidth(1)
-    P.est = Font(P, 11.5, { 0.66, 0.59, 0.57 }); P.est:SetPoint("BOTTOMLEFT", 16, 16); P.est:SetJustifyH("LEFT")
-    local go = ns.MakeButton and ns.MakeButton(P, L("다음 올리기 · Space"), true, function() Post() end, 220)
-    if not go then go = CreateFrame("Button", nil, P, "UIPanelButtonTemplate"); go:SetScript("OnClick", function() Post() end) end
-    go:SetHeight(40); go:SetWidth(240); go:SetPoint("BOTTOMRIGHT", -14, 14)
+    -- 아래: 예상 (블리자드 돈 칸 모양) · 빨간 단추
+    P.estBox = CreateFrame("Frame", nil, P); P.estBox:SetSize(150, 22); P.estBox:SetPoint("BOTTOMLEFT", 12, 12)
+    P.estBox.bg = P.estBox:CreateTexture(nil, "BACKGROUND"); P.estBox.bg:SetAllPoints(); P.estBox.bg:SetColorTexture(0.04, 0.035, 0.03, 1)
+    P.estBox.bd = P.estBox:CreateTexture(nil, "BACKGROUND", nil, -1); P.estBox.bd:SetColorTexture(0.29, 0.23, 0.16, 1)
+    P.estBox.bd:SetPoint("TOPLEFT", -1, 1); P.estBox.bd:SetPoint("BOTTOMRIGHT", 1, -1)
+    P.est = P.estBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); P.est:SetPoint("LEFT", 8, 0); P.est:SetJustifyH("LEFT")
+    local go = CreateFrame("Button", nil, P, "UIPanelButtonTemplate")
+    go:SetSize(190, 24); go:SetPoint("BOTTOMRIGHT", -12, 11)
+    go:SetScript("OnClick", function() Post() end)
     P.go = go
     function P.Go(text, on)
-        if go.SetLabel then go:SetLabel(text) else go:SetText(text) end
-        go:SetWidth(240)
-        if on then go:Enable(); go:SetAlpha(1) else go:Disable(); go:SetAlpha(0.5) end
+        go:SetText(text)
+        if on then go:Enable() else go:Disable() end
     end
     -- 스페이스 = 다음 올리기 (글 쓰는 중이 아닐 때만 · 다른 키는 그대로 게임으로)
     P:EnableKeyboard(true)
@@ -493,6 +532,74 @@ local function Build()
     P:SetScript("OnUpdate", function(_, el) t = t + el; if t > 0.3 then t = 0; FindNext() end end)
     P:Hide()
 end
+
+-- 탭 (W1안): 경매장 아래 구매 · 판매 · 경매 탭 옆에 같은 모양 "일괄 등록" 탭 + 팔 수 있는 개수 배지
+--   누르면 오른쪽 날개가 펼쳐지고 그때부터 시세 찾기 (열자마자 검색하지 않아요) · 다시 누르면 접혀요
+local H
+local function TabSel(on)
+    if not H then return end
+    if H.blizz and PanelTemplates_SelectTab and PanelTemplates_DeselectTab then
+        pcall(on and PanelTemplates_SelectTab or PanelTemplates_DeselectTab, H)
+    end
+end
+local function Handle()
+    local host = _G.AuctionHouseFrame
+    if not host then return end
+    if not H then
+        local ok, b = pcall(CreateFrame, "Button", "LeelUI_AHPostTab", host, "PanelTabButtonTemplate")
+        if ok and b then H = b; H.blizz = true
+        else
+            H = CreateFrame("Button", "LeelUI_AHPostTab", host)
+            H:SetSize(110, 32)
+            H.bg = H:CreateTexture(nil, "BACKGROUND"); H.bg:SetAllPoints(); H.bg:SetColorTexture(0.16, 0.12, 0.09, 1)
+            H:SetNormalFontObject(GameFontNormalSmall)
+        end
+        H:SetText(L("일괄 등록"))
+        -- 마지막 블리자드 탭 오른쪽에 붙여요 (블리자드 탭 목록엔 끼우지 않아요 · 건드리면 오류가 날 수 있어요)
+        -- 템플릿이 스스로 host.Tabs 목록에 끼어들어요 → 빼 줘요 (블리자드 탭 전환에 섞이지 않게)
+        local last
+        if type(host.Tabs) == "table" then
+            for i = #host.Tabs, 1, -1 do if host.Tabs[i] == H then table.remove(host.Tabs, i) end end
+            if host.numTabs and host.numTabs > #host.Tabs then host.numTabs = #host.Tabs end
+            last = host.Tabs[#host.Tabs]
+        end
+        if last == H then last = nil end
+        last = last or _G.AuctionHouseFrameAuctionsTab
+        if last then H:SetPoint("TOPLEFT", last, "TOPRIGHT", 3, 0)
+        else H:SetPoint("TOPLEFT", host, "BOTTOMLEFT", 330, 2) end
+        -- 숫자 배지 (르엘 분홍 · 여기만)
+        H.badge = H:CreateTexture(nil, "OVERLAY"); H.badge:SetTexture(ns.MEDIA .. "circle"); H.badge:SetSize(17, 17)
+        H.badge:SetVertexColor(ACC[1], ACC[2], ACC[3], 1)
+        H.n = H:CreateFontString(nil, "OVERLAY", nil, 7); H.n:SetFont(ns.NUM or ns.FONT, 10, ""); H.n:SetTextColor(0.16, 0.08, 0.1)
+        H.n:SetPoint("CENTER", H.badge, "CENTER", 0, 0)
+        H:SetScript("OnClick", function()
+            if P and P:IsShown() then P:Hide(); P.closed = true; TabSel(false)
+            else if ns.AHPostOpen then ns.AHPostOpen() end; TabSel(true) end
+            if PlaySound and SOUNDKIT then pcall(PlaySound, SOUNDKIT.IG_CHARACTER_INFO_TAB) end
+        end)
+        H:HookScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(L("일괄 등록"))
+            GameTooltip:AddLine(L("누르면 펼쳐지고 그때부터 최저가를 찾아요"), 0.7, 0.7, 0.7, true); GameTooltip:Show()
+        end)
+        H:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    -- 팔 수 있는 개수 (검색 없이 가방만 셈)
+    Collect()
+    local n = 0
+    for _, e in ipairs(list) do Decide(e); if e.state ~= "skip" and e.state ~= "done" then n = n + 1 end end
+    H:Show()
+    H.n:SetText(n)
+    H.badge:SetShown(n > 0); H.n:SetShown(n > 0)
+    -- 글씨 폭 + 배지 자리만큼 탭 너비
+    if H.blizz and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, H, n > 0 and 24 or 0) end
+    H.badge:SetDrawLayer("OVERLAY", 7)
+    -- 배지는 탭 오른쪽 안쪽에 (글씨 칸 폭은 템플릿마다 달라서 탭 기준으로)
+    H.badge:ClearAllPoints(); H.badge:SetPoint("RIGHT", H, "RIGHT", -10, H.blizz and 1 or 0)
+    local fs = H.GetFontString and H:GetFontString()
+    if fs and n > 0 then fs:ClearAllPoints(); fs:SetPoint("RIGHT", H.badge, "LEFT", -4, 0) end
+    TabSel(P and P:IsShown())
+end
+ns.AHPostHandle = function() local d = DB(); if d and d.on then Handle() end end
 
 -- 기간 이름은 게임 글을 그대로 (와우 포에버는 2 · 8 · 24시간처럼 판마다 달라요)
 function ns.AHDurName(i)
@@ -531,12 +638,14 @@ ev:SetScript("OnEvent", function(_, e, a1)
         if P then P.closed = false end
         stats.n, stats.money = 0, 0
         byKey = {}
-        C_Timer.After(0.2, Open)
+        if P then P:Hide(); P.closed = true end
+        C_Timer.After(0.2, function() local d = DB(); if d and d.on and AHC and AHC.PostCommodity then Handle() end end)
     elseif e == "AUCTION_HOUSE_CLOSED" then
         if stats.n > 0 then ns.Print((L("경매장에 %d개 올렸어요 · 예상 ")):format(stats.n) .. Money(stats.money)) end
         stats.n, stats.money = 0, 0
         finding, posting = nil, nil
         if P then P:Hide() end
+        if H then H:Hide() end
     elseif e == "COMMODITY_SEARCH_RESULTS_UPDATED" then
         if finding and finding.com and finding.id == a1 then
             local low, mine = ReadResult(finding)
@@ -602,5 +711,6 @@ ev:SetScript("OnEvent", function(_, e, a1)
         if P and P:IsShown() and not posting then
             Collect(); for _, x in ipairs(list) do Decide(x) end; Paint()
         end
+        if H and H:IsShown() then Handle() end
     end
 end)

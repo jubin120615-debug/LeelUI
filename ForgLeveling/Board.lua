@@ -2041,7 +2041,7 @@ PaintDetail = function(d, e, w)
         lines[#lines + 1] = o.done and ("|cff8fdc9b(완료) " .. t .. "|r") or ("· " .. t)
     end
     if #lines == 0 then lines[1] = e.done and "|cff8fdc9b완료 · 반납하러 가요|r" or "· (목표 정보 없음)" end
-    d.objRest, d.timeExp = table.concat(lines, "\n"), (not e.done) and e.timeExp or nil
+    d.objRest, d.timeExp = table.concat(lines, "\n"), e.timeExp   -- 다 해도 반납까지 시간이 흘러요
     if d.timeExp then
         d.obj:SetText(ns.LQTimeLeftText(d.timeExp) .. "\n" .. d.objRest)
         if not d.timeTick then
@@ -5397,7 +5397,6 @@ RefreshTracker = function()
             end
         else
             local nextMarked = false
-            if e.timeExp then lines[#lines + 1] = { ns.LQTimeLeftText(e.timeExp), false, "timer", e.timeExp } end
             for _, o in ipairs(e.objs) do
                 local t = (o.have and o.need) and ("%s %d/%d"):format(o.text, o.have, o.need) or o.text
                 if live and o.done then
@@ -5409,7 +5408,15 @@ RefreshTracker = function()
                     lines[#lines + 1] = { "· " .. t, o.done }
                 end
             end
-            if #lines == 0 or (#lines == 1 and lines[1][3] == "timer") then lines[#lines + 1] = { "· " .. Progress(e), false } end
+            if #lines == 0 then lines[1] = { "· " .. Progress(e), false } end
+        end
+        -- 시간 제한 퀘: 맨 위에 "남은 시간" (다 하고 반납하러 갈 때도 · 반납 상자는 제일 급한 것)
+        do
+            local exp
+            for _, ge in ipairs(it.group or { e }) do
+                if ge.timeExp and (not exp or ge.timeExp < exp) then exp = ge.timeExp end
+            end
+            if exp then table.insert(lines, 1, { ns.LQTimeLeftText(exp), false, "timer", exp }) end
         end
         -- 목표 줄: 길면 다음 줄로 넘겨요 (잘리지 않게)
         local oy = 20

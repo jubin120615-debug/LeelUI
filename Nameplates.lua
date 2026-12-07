@@ -487,7 +487,8 @@ function AuraScale(list)
         local okS, sz = pcall(GetCVar, "nameplateSize")
         k = ({ 0.75, 1.0, 1.25, 1.4, 1.6 })[okS and tonumber(sz) or 2] or 1
     end
-    local want = 1.3 / k
+    -- 허브 [적 이름표] "디버프 크기" (기본 100% = 1.3.76 전과 같은 크기)
+    local want = ((ns.db and ns.db.npAuraSize) or 1.0) / k
     if math.abs((list:GetScale() or 1) - want) > 0.001 then list:SetScale(want) end
 end
 local function PinAuras(af)
@@ -1246,6 +1247,50 @@ local function FNRaid(f, unit)
     f.ri:Hide()
     FNBlizzRaid(f, true)
 end
+-- 파티 · 공격대원이면 이름 밑에 얇은 알약 체력 바 (평소엔 바만 · 50% 아래면 빨강 + 숫자) (모르는 사람과 구분 + 누가 아픈지)
+--   체력 값이 숨겨져 와도 상태 바는 그대로 받아 줘요
+-- 진짜 알약: 반원 두 개 + 가운데 사각 (늘려도 끝이 동그래요) · 허브 미리 보기도 같이 써요
+function ns.NPPill(parent, layer, sub)
+    local p = {}
+    p.L = parent:CreateTexture(nil, layer, nil, sub); p.L:SetTexture(ns.MEDIA .. "circle"); p.L:SetTexCoord(0, 0.5, 0, 1)
+    p.R = parent:CreateTexture(nil, layer, nil, sub); p.R:SetTexture(ns.MEDIA .. "circle"); p.R:SetTexCoord(0.5, 1, 0, 1)
+    p.M = parent:CreateTexture(nil, layer, nil, sub); p.M:SetTexture(ns.WHITE)
+    function p:Lay(h, inset)
+        inset = inset or 0
+        local hh = (h + 2 * inset) / 2
+        self.L:ClearAllPoints(); self.L:SetPoint("TOPLEFT", parent, "TOPLEFT", -inset, inset); self.L:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", -inset, -inset); self.L:SetWidth(hh)
+        self.R:ClearAllPoints(); self.R:SetPoint("TOPRIGHT", parent, "TOPRIGHT", inset, inset); self.R:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", inset, -inset); self.R:SetWidth(hh)
+        self.M:ClearAllPoints(); self.M:SetPoint("TOPLEFT", self.L, "TOPRIGHT"); self.M:SetPoint("BOTTOMRIGHT", self.R, "BOTTOMLEFT")
+    end
+    function p:Color(r, g, b, a) for _, t in ipairs({ self.L, self.R, self.M }) do t:SetVertexColor(r, g, b, a or 1) end end
+    return p
+end
+-- 왕관: 이름 위 직업 색 왕관 (검은 테 한 겹) · 징표가 있으면 왕관 위로 올려요
+local function FNCrown(f, on, e, r, g, b)
+    if not on then
+        f.crown:Hide(); f.crownE:Hide()
+        f.ri:ClearAllPoints(); f.ri:SetPoint("BOTTOM", f.nm, "TOP", 0, 3)
+        return
+    end
+    e = (e and e > 0) and e or 1
+    local px = 1 / e
+    local function P(v) return math.floor(v * e + 0.5) * px end
+    f.crown:SetSize(P(20), P(20)); f.crown:SetVertexColor(r, g, b, 1)
+    f.crown:ClearAllPoints(); f.crown:SetPoint("BOTTOM", f.nm, "TOP", 0, P(1))
+    f.crownE:SetSize(P(20) + 2 * P(1.5), P(20) + 2 * P(1.5)); f.crownE:ClearAllPoints(); f.crownE:SetPoint("CENTER", f.crown, "CENTER", 0, 0)
+    f.crown:Show(); f.crownE:Show()
+    f.ri:ClearAllPoints(); f.ri:SetPoint("BOTTOM", f.crown, "TOP", 0, 2)
+end
+local function FNParty(f, unit, full, e, r, g, b)
+    local on = ns.db and ns.db.npFNParty ~= false
+    local mine = false
+    if on then
+        local okP, p = pcall(UnitInParty, unit); local okR, rr = pcall(UnitInRaid, unit)
+        mine = (okP and NotSecret(p) and p and true) or (okR and NotSecret(rr) and rr and true) or false
+        if mine then local okM, me = pcall(UnitIsUnit, unit, "player"); if okM and NotSecret(me) and me then mine = false end end
+    end
+    FNCrown(f, mine, e, r or 1, g or 0.56, b or 0.64)
+end
 local function FNPaint(plate, unit)
     local f = plate.leelFN
     if not f then
@@ -1258,6 +1303,9 @@ local function FNPaint(plate, unit)
         -- 징표: 이름 위 (게임 이름표를 통째로 숨겨서 징도 같이 사라지니 르엘이 다시 그려요)
         f.ri = f:CreateTexture(nil, "OVERLAY"); f.ri:SetSize(26, 26); f.ri:SetPoint("BOTTOM", f.nm, "TOP", 0, 3)
         f.ri:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons"); f.ri:Hide()
+        -- 파티원 왕관 (허브 [아군 이름표] "파티원 왕관"): 이름 위 작은 직업 색 왕관 · 징표는 그 위로
+        f.crown = f:CreateTexture(nil, "OVERLAY", nil, 2); f.crown:SetTexture(ns.MEDIA .. "ic_crown"); f.crown:Hide()
+        f.crownE = f:CreateTexture(nil, "OVERLAY", nil, 1); f.crownE:SetTexture(ns.MEDIA .. "ic_crown"); f.crownE:SetVertexColor(0, 0, 0, 0.9); f.crownE:Hide()
         plate.leelFN = f
     end
     -- 글씨는 화면 픽셀에 딱 맞는 크기 + 검은 외곽 + 1픽셀 그림자 (글꼴 · UI 배율이 바뀌어도 매번 맞춰요)
@@ -1276,6 +1324,10 @@ local function FNPaint(plate, unit)
     -- 허브 [아군 이름표] "풀네임" 을 끄면 앞 이름만
     if ns.db.npFNFull ~= false and NameUtil and NameUtil.FormatUnitNameForDisplay then okF, full = pcall(NameUtil.FormatUnitNameForDisplay, unit) end
     if not okF or full == nil then local okN, nm = pcall(UnitName, unit); full = okN and nm or "" end
+    -- 끝에 붙은 빈칸 · 안 보이는 글자 떼기 (있으면 글씨 폭이 넓게 잡혀 이름이 왼쪽으로 쏠려요)
+    if NotSecret(full) and type(full) == "string" then
+        full = full:gsub("[%s]+$", ""):gsub("\226\128[\139-\143]", ""):gsub("\194\160", " "):gsub("%s+$", "")
+    end
     f.nm:SetText(full)
     local r, g, b = 1, 1, 1
     local okC, _, cls = pcall(UnitClass, unit)
@@ -1288,6 +1340,7 @@ local function FNPaint(plate, unit)
     local hasG = true
     f.gd:SetText("")
     FNRaid(f, unit)
+    FNParty(f, unit, full, e, r, g, b)
     f:Show()
     SetBlizzAlpha(plate, 0)   -- 칠할 때마다 게임 이름표는 다시 숨김 확인
     return hasG
@@ -1295,6 +1348,7 @@ end
 do   -- 전투가 끝나면 게임이 아군 이름표를 다시 그려요 → 르엘 이름이 붙은 것들 한 번 더 정리
     local rg = CreateFrame("Frame")
     rg:RegisterEvent("PLAYER_REGEN_ENABLED")
+    rg:RegisterEvent("GROUP_ROSTER_UPDATE")   -- 파티에 들어오고 나가면 분홍 밑줄도 다시
     rg:SetScript("OnEvent", function()
         C_Timer.After(0.1, function()
             for u, plate in pairs(fnPlates) do
@@ -1304,7 +1358,7 @@ do   -- 전투가 끝나면 게임이 아군 이름표를 다시 그려요 → �
     end)
 end
 local function FNHide(plate)
-    if plate and plate.leelFN then FNBlizzRaid(plate.leelFN, false); plate.leelFN:Hide() end
+    if plate and plate.leelFN then FNBlizzRaid(plate.leelFN, false); plate.leelFN:Hide(); FNCrown(plate.leelFN, false) end
 end
 local function FNAttach(plate, unit)
     -- 블리자드 이름표는 통째로 숨기고 (체력바 · 레벨 · 이름 모두) 르엘 이름만
@@ -1646,6 +1700,7 @@ function ns:RefreshNameplates()
     for u, f in pairs(active) do
         UpdateQuest(f, u)
         UpdateBorder(f, u)
+        if f.auras then pcall(PinAuras, f.auras) end   -- 디버프 크기 바로 반영
     end
 end
 

@@ -389,3 +389,6 @@ E["\"슈엘 성기사\"처럼 뒷이름까지 · 끄면 앞 이름만 · 르엘 
 E["징표 같이"] = "Show raid marker"
 E["이름 위에 해골 · 별 등 · 르엘 직업 색일 때"] = "Skull, star, etc. above the name · with Leel class color"
 E["아군 이름표 없음 (Shift+V 로 다시 켜요)"] = "No friendly nameplates (Shift+V turns them back on)"
+E["파티원 왕관"] = "Party crown"
+E["파티 · 공격대원 이름 위에 작은 직업 색 왕관 (모르는 사람과 구분) · 르엘 직업 색일 때"] = "Small class-colored crown above party · raid members' names (tells them apart from strangers) · with Leel class color"
+E["바 아래 디버프 아이콘"] = "Debuff icons under the bar"

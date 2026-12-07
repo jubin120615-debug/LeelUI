@@ -800,6 +800,9 @@ local MODULES = {
               get = function() return ns.NPOpt and ns.NPOpt("lvRank") end, set = function(v) if ns.SetNPOpt then ns.SetNPOpt("lvRank", v) end end },
             { sec = 3, t = "slider", label = "이름 글씨 크기", hl = "name", min = -4, max = 8, step = 1, fmt = "%+d", noPeek = true,
               get = function() return ns.NPOpt and ns.NPOpt("nameAdd") end, set = function(v) if ns.SetNPOpt then ns.SetNPOpt("nameAdd", v) end end },
+            { sec = 3, t = "slider", label = "디버프 크기", hl = "deb", hint = "바 아래 디버프 아이콘", min = 60, max = 180, step = 5, fmt = "%d%%", noPeek = true,
+              get = function() return math.floor(((ns.db.npAuraSize) or 1.0) * 100 + 0.5) end,
+              set = function(v) ns.db.npAuraSize = v / 100; if ns.RefreshNameplates then ns:RefreshNameplates() end end },
             { sec = 3, t = "seg", label = "내 대상 표시", hl = "mark", hint = "고른 적 이름 위",
               options = { { "조준", "aim" }, { "화살표", "arrow" }, { "끄기", "off" } },
               get = function() return ns.db.npMark or "aim" end,
@@ -842,6 +845,9 @@ local MODULES = {
             { sec = 5, t = "toggle", label = "풀네임", hint = "\"슈엘 성기사\"처럼 뒷이름까지 · 끄면 앞 이름만 · 르엘 직업 색일 때",
               get = function() return ns.db.npFNFull ~= false end,
               set = function(v) ns.db.npFNFull = v and true or false; if ns.NPFriendNamesApply then ns.NPFriendNamesApply() end end },
+            { sec = 5, t = "toggle", label = "파티원 왕관", hint = "파티 · 공격대원 이름 위에 작은 직업 색 왕관 (모르는 사람과 구분) · 르엘 직업 색일 때",
+              get = function() return ns.db.npFNParty ~= false end,
+              set = function(v) ns.db.npFNParty = v and true or false; if ns.NPFriendNamesApply then ns.NPFriendNamesApply() end end },
             { sec = 5, t = "toggle", label = "징표 같이", hint = "이름 위에 해골 · 별 등 · 르엘 직업 색일 때",
               get = function() return ns.db.npFNRaid ~= false end,
               set = function(v) ns.db.npFNRaid = v and true or false; if ns.NPFriendNamesApply then ns.NPFriendNamesApply() end end },
@@ -1999,7 +2005,7 @@ local MOD_CAT = {
     LeelUI = "view", LeelUI_ABar = "view", LeelUI_Cast = "view", LeelUI_Plates = "view", LeelUI_Tip = "view", LeelUI_Mouse = "view", LeelUI_BuffRing = "view",
     LeelUI_Chat = "view", LeelUI_Msgr = "view", LeelUI_Font = "view", LeelUI_RankUp = "view",
     ForgLeveling = "quest", LeelUI_QTracker = "none", LeelUI_Quest = "quest", LeelUI_QItem = "quest", LeelSpot = "quest",
-    LeelMap = "map", LeelUI_Minimap = "map",
+    LeelMap = "map", LeelUI_Minimap = "map", LeelUI_Gather = "map",
     LeelUI_Party = "party", LeelUI_LFG = "party", LeelMark = "party", LeelUI_TotemSet = "party", LeelUI_Roll = "party",
     LeelUI_Bags = "item", LeelUI_Stash = "item", LeelUI_AH = "item", LeelUI_LootWin = "item", LeelUI_Loot = "item", LeelUI_Shop = "item", LeelUI_Gear = "item",
     LeelUI_Profile = "start", LeelUI_Err = "start", LeelUI_Veil = "start", _news = "start",
@@ -2008,7 +2014,7 @@ local MOD_ORDER = {}
 do
     local order = { "_news", "LeelUI_Profile", "LeelUI_Err", "LeelUI_Veil", "LeelUI", "LeelUI_Cast", "LeelUI_Plates", "LeelUI_FriendPlates", "LeelUI_Tip", "LeelUI_Mouse", "LeelUI_BuffRing", "LeelUI_Chat", "LeelUI_Msgr", "LeelUI_Font", "LeelUI_RankUp", "LeelUI_ABar",
         "ForgLeveling", "LeelUI_QTracker", "LeelUI_Quest", "LeelUI_QItem", "LeelSpot",
-        "LeelMap", "LeelUI_Minimap", "LeelUI_Party", "LeelUI_LFG", "LeelMark", "LeelUI_TotemSet", "LeelUI_Roll",
+        "LeelMap", "LeelUI_Minimap", "LeelUI_Gather", "LeelUI_Party", "LeelUI_LFG", "LeelMark", "LeelUI_TotemSet", "LeelUI_Roll",
         "LeelUI_Bags", "LeelUI_Stash", "LeelUI_AH", "LeelUI_LootWin", "LeelUI_Loot", "LeelUI_Shop", "LeelUI_Gear", "LeelUI_Profile" }
     for i, k in ipairs(order) do MOD_ORDER[k] = i end
 end
@@ -2073,6 +2079,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.81", "경매장 일괄 등록 탭 · 디버프 크기", "경매장을 열어도 바로 검색 안 해요 · 아래 [일괄 등록] 탭을 누르면 펼쳐져요 (블리자드 창 모양) · 적 이름표 디버프 크기 조절 (기본은 예전 크기) · 파티원 이름 위 직업 색 왕관 · 채집 길 카드가 지도 묶음에 · 곡괭이 · 삽 500m (자료: GatherLite · MIT · Wuild)" },
     { "1.3.80", "시간 제한 퀘 남은 시간", "Leel Quest: 시간 제한 퀘에 남은 시간 (퀘스트 판 · 추적창 · 1초마다 · 5분 아래면 빨강) (자료: GatherLite · MIT · Wuild)" },
     { "1.3.79", "아군 이름표 카드 · 사냥꾼 장비 비교", "허브 보기에 [아군 이름표] 카드 따로 (보이는 모양 · 풀네임 · 징표 · 미리 보기 · 적 이름표를 꺼도 따로) · 사냥꾼 지능 무게 낮춤 · 60레벨 전 체력 더 · LeelMap 던전 \"여기쯤\" 반짝 + 구역 이름 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.78", "아군 이름 고르기 · 더 큰 가방 알림", "아군 이름: 르엘 직업 색 · 게임 그대로 · 끄기 중 고르기 (처음은 게임 그대로 · 직업 색 이름을 쓰려면 허브 > 이름표 > 더 에서 \"르엘 직업 색\") · 르엘 가방: 더 큰 가방이 있으면 [바꿔 끼우기] (자료: GatherLite · MIT · Wuild)" },
@@ -4699,9 +4706,9 @@ end
 PV.LeelUI_FriendPlates = function(st)
     local v = CreateFrame("Frame", nil, st); v:SetSize(520, 130); v:SetPoint("CENTER")
     local PEOPLE = {
-        { "슈엘", "성기사", "PALADIN", 1 },
-        { "레오", "전사", "WARRIOR" },
-        { "미아", "마법사", "MAGE", 2 },
+        { "슈엘", "성기사", "PALADIN", 1, true },
+        { "레오", "전사", "WARRIOR", nil, false },
+        { "미아", "마법사", "MAGE", 2, true },
     }
     v.u = {}
     for i, p in ipairs(PEOPLE) do
@@ -4718,6 +4725,10 @@ PV.LeelUI_FriendPlates = function(st)
         u.nm = u:CreateFontString(nil, "OVERLAY"); u.nm:SetFont(ns.FONT, 16, "OUTLINE"); u.nm:SetPoint("BOTTOM", u.head, "TOP", 0, 8)
         u.ri = u:CreateTexture(nil, "OVERLAY"); u.ri:SetSize(24, 24); u.ri:SetPoint("BOTTOM", u.nm, "TOP", 0, 3)
         u.ri:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+        -- 파티원 왕관
+        u.crownE = u:CreateTexture(nil, "OVERLAY", nil, 1); u.crownE:SetTexture(ns.MEDIA .. "ic_crown"); u.crownE:SetVertexColor(0, 0, 0, 0.9); u.crownE:SetSize(23, 23)
+        u.crown = u:CreateTexture(nil, "OVERLAY", nil, 2); u.crown:SetTexture(ns.MEDIA .. "ic_crown"); u.crown:SetSize(20, 20)
+        u.crown:SetPoint("BOTTOM", u.nm, "TOP", 0, 1); u.crownE:SetPoint("CENTER", u.crown, "CENTER")
         -- 게임 그대로: 초록 체력바 + 흰 이름
         u.gb = CreateFrame("Frame", nil, u); u.gb:SetSize(96, 9); u.gb:SetPoint("BOTTOM", u.head, "TOP", 0, 10)
         u.gb.bg = u.gb:CreateTexture(nil, "BACKGROUND"); u.gb.bg:SetAllPoints(); u.gb.bg:SetColorTexture(0, 0, 0, 0.8)
@@ -4741,6 +4752,12 @@ PV.LeelUI_FriendPlates = function(st)
             local leel = mode == "leel"
             u.nm:SetShown(leel)
             u.gb:SetShown(mode == "game")
+            u.swOn = leel and p[5] and ns.db.npFNParty ~= false
+            local cr, cg, cb = (c and c.r or 1), (c and c.g or 0.56), (c and c.b or 0.64)
+            u.crown:SetVertexColor(cr, cg, cb, 1)
+            u.crown:SetShown(u.swOn and true or false); u.crownE:SetShown(u.swOn and true or false)
+            u.ri:ClearAllPoints()
+            if u.swOn then u.ri:SetPoint("BOTTOM", u.crown, "TOP", 0, 2) else u.ri:SetPoint("BOTTOM", u.nm, "TOP", 0, 3) end
             local showRi = leel and raid and p[4]
             if showRi then SetRaidTargetIconTexture(u.ri, p[4]); u.ri:Show() else u.ri:Hide() end
         end

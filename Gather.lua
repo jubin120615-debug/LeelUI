@@ -2196,9 +2196,9 @@ local function Beacon()
     if DB().goZone then return end
     local n = route.map and route.list[route.cur]
     if not (n and On() and DB().beacon == true and BeaconOK()) then BeaconClear() return end
-    -- 가까울 때만 (150m 안) 게임 길잡이 핀을 꽂아요 · 멀 땐 핀 없이 (지도 · 미니맵에 노란 마름모가 안 생기게)
+    -- 500m 안이면 게임 길잡이 핀을 꽂아요 (예전 150m → 더 멀리서도 곡괭이 · 삽이 보이게) · 그보다 멀면 핀 없이
     local mm, _, _, wx, wy = Me()
-    if not (mm == route.map and wx and Dist(n, { wx = wx, wy = wy }) < 150) then BeaconClear() return end
+    if not (mm == route.map and wx and Dist(n, { wx = wx, wy = wy }) < 500) then BeaconClear() return end
     local key = route.map .. ":" .. route.cur .. ":" .. ("%.4f,%.4f"):format(n.x or 0, n.y or 0)
     if key == bc.key then return end
     if not bc.mine and C_SuperTrack.GetSuperTrackedQuestID then
@@ -2251,7 +2251,7 @@ bt:SetScript("OnUpdate", function(_, el)
     local s = nav:GetEffectiveScale() / UIParent:GetEffectiveScale()
     -- 멀수록 조금 작게
     local k = 1
-    if type(d) == "number" and not Secret(d) then k = math.max(0.55, math.min(1.1, 1.15 - d / 300)) end
+    if type(d) == "number" and not Secret(d) then k = math.max(0.6, math.min(1.1, 1.15 - d / 500)) end
     f:SetScale(k)
     f:ClearAllPoints(); f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * s / k, y * s / k)
     f:Show()
