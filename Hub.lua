@@ -1415,13 +1415,6 @@ local MODULES = {
             { t = "toggle", label = "채집할 때 화면 비우기", hint = "길을 따라가는 동안 미니맵 · 채팅 · 채집 창만 남기고 나머지는 투명하게 · 전투가 시작되면 바로 다 돌아와요 (끝나고 3초 뒤 다시 비워요)",
               get = function() return not (ns.db.gather and ns.db.gather.clean == false) end,
               set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.clean = v and true or false; if not v and ns.GatherCleanOff then ns.GatherCleanOff() end end },
-            { t = "toggle", label = "채집 시전 배지", hint = "캐는 동안 캐릭터 머리 위에 동그란 배지 · 곡괭이 (채광 금빛) / 잎 (약초 초록) · 둘레가 차오르고 다 캐면 반짝",
-              get = function() return not (ns.db.gather and ns.db.gather.castBadge == false) end,
-              set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.castBadge = v and true or false end },
-            { t = "slider", label = "시전 배지 높이", noPeek = true, min = -100, max = 300, step = 5, fmt = "%d",
-              get = function() return tonumber(ns.db.gather and ns.db.gather.castY) or 110 end,
-              set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.castY = v; if ns.GatherCastPreview then ns.GatherCastPreview("ore") end end },
-            { t = "button", label = "시전 배지 미리 보기", run = function() if ns.GatherCastPreview then ns.GatherCastPreview("ore"); C_Timer.After(2.3, function() ns.GatherCastPreview("herb") end) end end },
             { t = "toggle", label = "드루이드 변신 줄", hint = "채집 길을 따라갈 때 르엘 채집 창 아래에 변신 단추 (지금 변신 = 금빛 · 누르면 그 변신 / 다시 누르면 풀기) · 드루이드만",
               get = function() return not (ns.db.gather and ns.db.gather.druidBar == false) end,
               set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.druidBar = v and true or false; if ns.GatherFormApply then ns.GatherFormApply() end end },
@@ -2098,6 +2091,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.84", "채집 길: 곡괭이 · 삽이 캘 때까지", "정류장 18m 앞에서 다음으로 넘어가던 것 고침 · 실제로 캐면 (또는 6m 안) 다음으로 · 시전 배지는 뺐어요 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.83", "채집할 때 화면 비우기 · 시전 배지 · 드루이드 변신", "채집 길 동안 미니맵 · 채팅 · 채집 것들만 남기고 투명하게 (전투면 바로 돌아와요) · 레이더 더 크게 · 캐는 동안 곡괭이 / 잎 배지 · 드루이드 F 하나로 바다표범 · 치타 · 변신 풀기 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.82", "채집 길 숙련 올리기 모드", "르엘 채집 창에 [돈 벌기 | 숙련 올리기] · 캘 것이 숙련 색으로 · 회색 (안 오름) 자리는 길에서 빼요 · 정류장 닿을 때 끊김 줄임 · 숙련도 알림은 글씨만 (자료: GatherLite · MIT · Wuild)" },
     { "1.3.81", "경매장 일괄 등록 탭 · 디버프 크기", "경매장을 열어도 바로 검색 안 해요 · 아래 [일괄 등록] 탭을 누르면 펼쳐져요 (블리자드 창 모양) · 적 이름표 디버프 크기 조절 (기본은 예전 크기) · 파티원 이름 위 직업 색 왕관 · 채집 길 카드가 지도 묶음에 · 곡괭이 · 삽 500m (자료: GatherLite · MIT · Wuild)" },

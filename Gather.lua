@@ -8,7 +8,8 @@ local PINK = { 0.949, 0.702, 0.761 }
 local HERB = { 0.5, 0.88, 0.48 }
 local ORE = { 0.91, 0.75, 0.44 }
 local MERGE_YD = 22      -- 이만큼 가까우면 같은 자리
-local REACH_YD = 18      -- 정류장에 닿았다고 볼 거리
+local REACH_YD = 6       -- 정류장에 닿았다고 볼 거리 (예전 18m → 캐기도 전에 다음으로 넘어가서 곡괭이 · 삽이 일찍 사라졌어요)
+local GATHER_YD = 30     -- 이만큼 안에서 캐면 그 정류장은 캔 걸로 (자료 자리가 실제 채집물과 조금 어긋나도)
 local SPEED = 11         -- 한 바퀴 시간 짐작 (탈것 · 초당 미터)
 
 local function L(s) return ns.L and ns.L(s) or s end
@@ -198,6 +199,7 @@ ev:SetScript("OnEvent", function(_, e, unit, a2, a3, a4)
         local nm = type(a2) == "string" and not Secret(a2) and pendingName[a2]
         if type(a2) == "string" and not Secret(a2) then pendingName[a2] = nil end
         Record(kind, nm)
+        if ns.GatherDidGather then ns.GatherDidGather() end
         sess.start = sess.start or time(); sess.n = sess.n + 1; sess.hidden = nil
         lastGather = GetTime()
     end
@@ -1547,7 +1549,9 @@ do
         local me = { wx = wx, wy = wy }
         local d = Dist(me, tgt)
         local nxt = route.list[route.cur % #route.list + 1]
-        if d < REACH_YD or (nxt and d > 60 and Dist(me, nxt) < d * 0.5 and Dist(me, nxt) < 80) then
+        local gathered = adv.gathered and GetTime() - adv.gathered < 1 and d < GATHER_YD
+        adv.gathered = nil
+        if gathered or d < REACH_YD or (nxt and d > 60 and Dist(me, nxt) < d * 0.5 and Dist(me, nxt) < 80) then
             if route.oneway and route.cur >= #route.list then
                 ns.Print(L("도착! 출발 → 도착 길을 다 돌았어요.")); Stop(); return
             end
@@ -1558,6 +1562,7 @@ do
             if ns.GatherSplitRefresh then ns.GatherSplitRefresh() else Refresh() end
         end
     end)
+    ns.GatherDidGather = function() adv.gathered = GetTime() end
 end
 -- 건너뛰기: 캐기 어려운 자리는 넘기고 다음 정류장으로
 function ns.GatherSkip()
@@ -2355,7 +2360,9 @@ bt:SetScript("OnUpdate", function(_, el)
     local d = C_Navigation.GetDistance and select(2, pcall(C_Navigation.GetDistance))
     -- 넘겨주기: Leel Spot 동전이 실제로 뜰 때(게임이 그 채집물을 잡았을 때)만 숨겨요 · 거리로 자르면 동전보다 먼저 사라져서
     --   동전이 끝내 안 잡혀도 3m 안이면 숨겨요 (발밑에서 겹치지 않게)
-    if not (ok and nav) or clamped == true or (type(d) == "number" and not Secret(d) and d < 3) or SoftOnNode() then f:Hide() return end
+    --   동전이 떠도 6m 밖이면 계속 보여요 (게임이 멀리서도 잡아서 너무 빨리 사라졌어요)
+    local dn = type(d) == "number" and not Secret(d) and d or nil
+    if not (ok and nav) or clamped == true or (dn and dn < 2.5) or ((not dn or dn < 6) and SoftOnNode()) then f:Hide() return end
     local x, y = nav:GetCenter()
     if not x or Secret(x) then f:Hide() return end
     local s = nav:GetEffectiveScale() / UIParent:GetEffectiveScale()
@@ -2702,76 +2709,3 @@ do
     end
 end
 
-----------------------------------------------------------------------
--- 채집 시전 배지 (E3): 캐는 동안 캐릭터 머리 위쯤에 동그란 배지 · 곡괭이 (채광 금빛) / 잎 (약초 초록)
---   둘레 고리가 시계 방향으로 차오르고 · 다 캐면 고리가 퍼지며 반짝 · 아래에 「채광 · 은 광맥」
-----------------------------------------------------------------------
-do
-    local f, lastName
-    local function Make()
-        f = CreateFrame("Frame", "LeelUI_GatherCastBadge", UIParent)
-        f:SetSize(64, 64); f:SetFrameStrata("HIGH"); f:EnableMouse(false); f:Hide()
-        f.bg = f:CreateTexture(nil, "BACKGROUND"); f.bg:SetTexture(MEDIA .. "circle"); f.bg:SetPoint("TOPLEFT", 5, -5); f.bg:SetPoint("BOTTOMRIGHT", -5, 5)
-        f.tr = f:CreateTexture(nil, "BORDER"); f.tr:SetTexture(MEDIA .. "pring"); f.tr:SetAllPoints(); f.tr:SetVertexColor(1, 1, 1, 0.18)
-        f.cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate"); f.cd:SetAllPoints()
-        pcall(f.cd.SetSwipeTexture, f.cd, MEDIA .. "pring")
-        pcall(f.cd.SetReverse, f.cd, true); pcall(f.cd.SetDrawEdge, f.cd, false); pcall(f.cd.SetDrawBling, f.cd, false)
-        pcall(f.cd.SetHideCountdownNumbers, f.cd, true)
-        f.ic = f:CreateTexture(nil, "OVERLAY"); f.ic:SetSize(30, 30); f.ic:SetPoint("CENTER")
-        f.fl = f:CreateTexture(nil, "OVERLAY", nil, 2); f.fl:SetTexture(MEDIA .. "pring"); f.fl:SetPoint("CENTER"); f.fl:Hide()
-        f.t = ns.Font(f, 12, { 1, 1, 1 }); f.t:SetPoint("TOP", f, "BOTTOM", 0, -3)
-        f:SetScript("OnUpdate", function(self)
-            local now = GetTime()
-            if self.doneAt then
-                local u = (now - self.doneAt) / 0.45
-                if u >= 1 then self:Hide(); self.doneAt = nil; return end
-                self.fl:Show(); self.fl:SetSize(64 * (1 + 0.7 * u), 64 * (1 + 0.7 * u)); self.fl:SetAlpha(1 - u)
-                self:SetAlpha(1 - u * u)
-            elseif self.endAt and now > self.endAt + 0.6 then
-                self:Hide()      -- 끝 소식이 안 와도 남지 않게
-            else
-                self:SetAlpha(math.min(1, (now - self.t0) / 0.12))
-            end
-        end)
-    end
-    local function Show(kind, startS, endS, name)
-        if not f then Make() end
-        local ore = kind == "ore"
-        local c = ore and ORE or HERB
-        f:ClearAllPoints(); f:SetPoint("CENTER", UIParent, "CENTER", 0, tonumber(DB().castY) or 110)
-        f.bg:SetVertexColor(ore and 0.27 or 0.1, ore and 0.2 or 0.23, ore and 0.08 or 0.11, 0.9)
-        f.ic:SetTexture(MEDIA .. (ore and "g_pick" or "g_leaf")); f.ic:SetVertexColor(c[1], c[2], c[3], 1)
-        f.cd:SetSwipeColor(c[1], c[2], c[3], 1)
-        f.cd:SetCooldown(startS, math.max(0.1, endS - startS))
-        f.fl:SetVertexColor(c[1], c[2], c[3], 1); f.fl:Hide()
-        local word = ore and L("채광") or L("약초 채집")
-        f.t:SetText(name and (word .. " · " .. name) or word); f.t:SetTextColor(c[1], c[2], c[3])
-        f.t0, f.endAt, f.doneAt = GetTime(), endS, nil
-        f:SetAlpha(0); f:Show()
-    end
-    local ce = CreateFrame("Frame")
-    for _, e in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_STOP",
-                         "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do ce:RegisterEvent(e) end
-    ce:SetScript("OnEvent", function(_, e, unit, a2, a3, a4)
-        if unit ~= "player" or not On() or DB().castBadge == false then return end
-        if e == "UNIT_SPELLCAST_SENT" then
-            if KindOf(a4) then lastName = (type(a2) == "string" and not Secret(a2) and a2 ~= "") and a2 or nil end
-            return
-        end
-        local kind = KindOf(a3)
-        if not kind then return end
-        if e == "UNIT_SPELLCAST_START" then
-            local s, en
-            local ok, _, _, _, sMS, eMS = pcall(UnitCastingInfo, "player")
-            if ok and type(sMS) == "number" and type(eMS) == "number" and not Secret(sMS) and not Secret(eMS) then s, en = sMS / 1000, eMS / 1000
-            else s = GetTime(); en = s + 1.5 end
-            local nm = lastName
-            if not nm and route.map then local n = route.list[route.cur]; nm = n and n.name end
-            pcall(Show, kind, s, en, nm)
-        elseif f and f:IsShown() then
-            if e == "UNIT_SPELLCAST_SUCCEEDED" then f.doneAt = GetTime()
-            else f:Hide() end
-        end
-    end)
-    ns.GatherCastPreview = function(kind) pcall(Show, kind or "ore", GetTime(), GetTime() + 1.6, kind == "herb" and L("찔레가시") or L("은 광맥")); C_Timer.After(1.6, function() if f then f.doneAt = GetTime() end end) end
-end
