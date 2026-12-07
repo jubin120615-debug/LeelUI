@@ -112,11 +112,11 @@ local function MarkDone(n, m)
     table.insert(DB().spots, { m = m, x = n.x, y = n.y, wx = n.wx, wy = n.wy, kind = n.kind, name = n.name, t = now })
 end
 -- 이 자리를 최근 (10분 안) 지나왔거나 캤나? → 그때 시각
-local function DoneAt(n)
+local function DoneAt(n, spots)
     if not (n and n.wx) then return end
     local r = n.db and 50 or 30
     local best
-    for _, sp in ipairs(Spots()) do
+    for _, sp in ipairs(spots or Spots()) do
         if sp.kind == n.kind and Dist(sp, n) < r and (not best or sp.t > best) then best = sp.t end
     end
     return best
@@ -293,20 +293,19 @@ local function MySkills()
 end
 ns.GatherSkills = MySkills
 
--- 숙련도 오름 알림 (A2 알약 배지): 캐릭터 머리 위로 「잎 · +1 · 약초 채집 71」 알약이 통 튀어나와 떠올라요 (채광은 금빛)
+-- 숙련도 오름 알림 (알약 없이 글씨 + 빛 · 조각 효과): 「+1 약초 채집 71」 글씨가 통 튀어나와 떠올라요 (채광은 금빛)
 local upPool = {}
 local function SkillPop(kind, lv, gain)
     local f
     for _, o in ipairs(upPool) do if not o:IsShown() then f = o; break end end
     if not f then
         f = CreateFrame("Frame", nil, UIParent); f:SetSize(160, 30); f:SetFrameStrata("HIGH"); f:EnableMouse(false)
-        if ns.RoundPlate then f.fill, f.edge = ns.RoundPlate(f, 15, { 0.07, 0.12, 0.07, 0.88 }, HERB) end
         f.glow = f:CreateTexture(nil, "BACKGROUND", nil, -1); f.glow:SetTexture(MEDIA .. "g_glow"); f.glow:SetBlendMode("ADD")
         f.glow:SetPoint("TOPLEFT", -16, 12); f.glow:SetPoint("BOTTOMRIGHT", 16, -12)
-        f.icb = f:CreateTexture(nil, "ARTWORK"); f.icb:SetTexture(MEDIA .. "circle"); f.icb:SetSize(22, 22); f.icb:SetPoint("LEFT", 4, 0)
-        f.ic = f:CreateTexture(nil, "OVERLAY"); f.ic:SetSize(13, 13); f.ic:SetPoint("CENTER", f.icb, "CENTER")
-        f.p = f:CreateFontString(nil, "OVERLAY"); f.p:SetFont(ns.FONT, 17, "OUTLINE"); f.p:SetPoint("LEFT", f.icb, "RIGHT", 7, 0)
-        f.t = f:CreateFontString(nil, "OVERLAY"); f.t:SetFont(ns.FONT, 13, "OUTLINE"); f.t:SetPoint("LEFT", f.p, "RIGHT", 6, 0); f.t:SetTextColor(1, 1, 1)
+        f.icb = f:CreateTexture(nil, "ARTWORK"); f.icb:SetTexture(MEDIA .. "circle"); f.icb:SetSize(1, 22); f.icb:SetPoint("LEFT", 0, 0); f.icb:Hide()
+        f.ic = f:CreateTexture(nil, "OVERLAY"); f.ic:SetSize(13, 13); f.ic:SetPoint("CENTER", f.icb, "CENTER"); f.ic:Hide()
+        f.p = f:CreateFontString(nil, "OVERLAY"); f.p:SetFont(ns.FONT, 18, "OUTLINE"); f.p:SetPoint("LEFT", 0, 0); f.p:SetShadowOffset(1, -1); f.p:SetShadowColor(0, 0, 0, 0.9)
+        f.t = f:CreateFontString(nil, "OVERLAY"); f.t:SetFont(ns.FONT, 15, "OUTLINE"); f.t:SetPoint("LEFT", f.p, "RIGHT", 6, 0); f.t:SetShadowOffset(1, -1); f.t:SetShadowColor(0, 0, 0, 0.9)
         f.bits = {}
         for i = 1, 7 do
             local b = UIParent:CreateTexture(nil, "OVERLAY"); b:SetSize(9, 11); b:Hide()
@@ -346,8 +345,8 @@ local function SkillPop(kind, lv, gain)
     f.icb:SetVertexColor(ore and 0.23 or 0.13, ore and 0.16 or 0.23, ore and 0.06 or 0.13, 1)
     f.ic:SetTexture(MEDIA .. (ore and "g_gem" or "g_leaf")); f.ic:SetVertexColor(c[1], c[2], c[3], 1)
     f.p:SetText("+" .. (gain or 1)); f.p:SetTextColor(ore and 1 or 0.66, ore and 0.88 or 1, ore and 0.54 or 0.61)
-    f.t:SetText((ore and L("채광 ") or L("약초 채집 ")) .. lv)
-    f:SetWidth(4 + 22 + 7 + f.p:GetStringWidth() + 6 + f.t:GetStringWidth() + 14)
+    f.t:SetText((ore and L("채광 ") or L("약초 채집 ")) .. lv); f.t:SetTextColor(c[1], c[2], c[3])
+    f:SetWidth(f.p:GetStringWidth() + 6 + f.t:GetStringWidth())
     for _, b in ipairs(f.bits) do
         b:SetTexture(MEDIA .. (ore and "g_gem" or "g_leaf")); b:SetVertexColor(c[1], c[2], c[3], 1)
         if ore then b:SetSize(8, 8) else b:SetSize(9, 11) end
@@ -372,6 +371,7 @@ do
                     if sk[k] and last[k] and sk[k] > last[k] then pcall(SkillPop, k, sk[k], sk[k] - last[k]) end
                 end
             end
+            if last and ev ~= "PLAYER_ENTERING_WORLD" and ((sk.h or 0) ~= (last.h or 0) or (sk.o or 0) ~= (last.o or 0)) and ns.GatherLvRebuild then pcall(ns.GatherLvRebuild) end
             last = sk
         end)
     end)
@@ -458,13 +458,49 @@ local function Fits(n, sk)
     return not n.req or n.req <= sk[k]             -- 캘 수 있는 것만
 end
 ns.GatherFits = Fits
+-- 숙련 올리기 모드: 이름 → 필요 숙련도 (가장 낮은 것) · 숙련 색 (주황 꼭 · 노랑 자주 · 초록 가끔 · 회색 안 오름)
+local nameReq
+local function ReqOf(name)
+    if not nameReq then
+        nameReq = {}
+        local function put(nm, r) if nm and r and (not nameReq[nm] or r < nameReq[nm]) then nameReq[nm] = r end end
+        for id, v in pairs(QIDS) do put(GName(id), v[2]) end
+        for id, g in pairs(ns.GDATA or {}) do put(GName(id, g), g[2]) end
+    end
+    return nameReq[name]
+end
+local function LvColor(req, lv)
+    if not (req and lv) or lv < req then return end
+    local d = lv - req
+    if d < 25 then return "or" elseif d < 50 then return "ye" elseif d < 100 then return "gr" end
+    return "gy"
+end
+local function LvMode() return DB().lvMode == true end
+-- 숙련 모드에서 회색 (더 안 오름) 이면 길에서 빼요
+local function LvSkip(n, sk)
+    if not LvMode() then return false end
+    local k = n.kind == "herb" and "h" or "o"
+    return LvColor(n.req or ReqOf(n.name), sk[k]) == "gy"
+end
+-- 고른 자리는 자리 · 숙련 · 고르기가 그대로면 다시 안 셈 (정류장에 닿을 때마다 끊기지 않게)
+local pickCache
+local Pick0
 local function Pick(m)
+    local d, sk = DB(), MySkills()
+    local key = table.concat({ m or 0, d.selV or 0, sk.h or -1, sk.o or -1, d.lvMode and 1 or 0, d.cluster or 45, d.questie == false and 0 or 1, #Nodes(m) }, ":")
+    if pickCache and pickCache.key == key then return pickCache.list end
+    local list = Pick0(m)
+    pickCache = { key = key, list = list }
+    return list
+end
+Pick0 = function(m)
     local sel = DB().sel[m] or {}
     local out, own = {}, {}
     for _, n in ipairs(Nodes(m)) do
-        if n.wx and sel[n.name] ~= false then out[#out + 1] = n; own[#own + 1] = n end
+        if n.wx and sel[n.name] ~= false then own[#own + 1] = n end
     end
     local sk = MySkills()
+    do local keep = {}; for _, n in ipairs(own) do if not LvSkip(n, sk) then keep[#keep + 1] = n; out[#out + 1] = n end end; own = keep end
     for _, n in ipairs(own) do n.also = nil end
     -- 가까운 Questie 자리는 한 정류장으로 묶어요 (같은 종류 · 45m)
     --   한 자리에 구리 · 주석처럼 여러 가지가 번갈아 나면 (게임이 그때그때 하나를 골라요) 이름을 같이 적어요
@@ -477,7 +513,7 @@ local function Pick(m)
     end
     for _, n in ipairs(QNodes(m)) do n.also = nil end
     for _, n in ipairs(QNodes(m)) do
-        if n.wx and sel[n.name] ~= false and Fits(n, sk) then
+        if n.wx and sel[n.name] ~= false and Fits(n, sk) and not LvSkip(n, sk) then
             local dup
             for _, o in ipairs(own) do if o.kind == n.kind and Dist(o, n) < MERGE_YD then dup = o; break end end
             if not dup then for _, p in ipairs(picked) do if p.kind == n.kind and Dist(p, n) < (DB().cluster or 45) then dup = p; break end end end
@@ -558,8 +594,9 @@ end
 local function NearList(m, here)
     local now = time()
     local left, list = {}, {}
+    local spots = Spots()
     for _, n in ipairs(Pick(m)) do
-        if not DoneAt(n) then left[#left + 1] = n end
+        if not DoneAt(n, spots) then left[#left + 1] = n end
     end
     local hx, hy
     if here then
@@ -610,6 +647,12 @@ local function Start(m)
         ns.Print(L("이 지역엔 아직 캔 자리가 없어요. 돌아다니며 캐면 길이 생겨요."))
     end
     DB().active = route.map
+    if Refresh then Refresh() end
+end
+-- 숙련이 올라 회색이 된 것이 생기면 길을 다시 (숙련 모드일 때만)
+function ns.GatherLvRebuild()
+    if DB().lvMode ~= true then return end
+    if route.map and NearRebuild then NearRebuild() end
     if Refresh then Refresh() end
 end
 local function Stop()
@@ -867,13 +910,14 @@ local function DrawMap(fast)
         end
         return n.x * cw * kz, -n.y * ch * kz
     end
+    local spotsNow = Spots()
     for i, n in ipairs(list) do
         local p = Pin(i)
         p.node = n
         local x, y = P(n)
         p:ClearAllPoints(); p:SetPoint("CENTER", child, "TOPLEFT", x, y)
         local k = n.kind == "ore" and ORE or HERB
-        local doneT = active and DoneAt(n)
+        local doneT = active and DoneAt(n, spotsNow)
         local passed = active and (i < route.cur or doneT)
         p:Clock(passed and doneT or nil)
         local d = active and (i - route.cur) or 99      -- 0 = 지금 갈 곳 · 1 · 2 = 그다음
@@ -1222,6 +1266,49 @@ local function MakeHud()
     hud.pg = hud:CreateTexture(nil, "ARTWORK"); hud.pg:SetTexture(ns.WHITE); hud.pg:SetVertexColor(0.18, 0.14, 0.12, 1); hud.pg:SetSize(W2 - 2 * X, 3)
     hud.pgf = hud:CreateTexture(nil, "ARTWORK", nil, 1); hud.pgf:SetTexture(ns.WHITE); hud.pgf:SetVertexColor(PINK[1], PINK[2], PINK[3], 1); hud.pgf:SetHeight(3)
     hud.pgf:SetPoint("LEFT", hud.pg, "LEFT", 0, 0)
+    -- [돈 벌기 | 숙련 올리기] 토글 (S1)
+    do
+        local lv = CreateFrame("Frame", nil, hud); lv:SetSize(W2 - 2 * X, 22)
+        if ns.RoundPlate then lv.fill, lv.edge = ns.RoundPlate(lv, 11, { 0.11, 0.085, 0.075, 1 }, { 0.27, 0.22, 0.2, 1 }) end
+        lv.b = {}
+        for i, txt in ipairs({ "돈 벌기", "숙련 올리기" }) do
+            local b = CreateFrame("Button", nil, lv); b:SetSize((W2 - 2 * X) / 2 - 2, 18)
+            b:SetPoint("LEFT", lv, "LEFT", 2 + (i - 1) * ((W2 - 2 * X) / 2), 0)
+            if ns.RoundPlate then b.fill, b.edge = ns.RoundPlate(b, 9, { 0.42, 0.76, 0.35, 1 }, { 0.42, 0.76, 0.35, 1 }) end
+            b.t = ns.Font(b, 11, { 0.85, 0.8, 0.78 }); b.t:SetPoint("CENTER"); b.t:SetText(L(txt))
+            b.t:SetShadowOffset(0, 0)
+            b:SetScript("OnClick", function()
+                local d = DB(); local want = (i == 2)
+                if (d.lvMode == true) == want then return end
+                d.lvMode = want or nil
+                d.selV = (d.selV or 0) + 1
+                if route.map then Start(route.map) else Refresh() end
+            end)
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                if i == 2 then
+                    GameTooltip:AddLine(L("숙련 올리기"), 1, 1, 1)
+                    GameTooltip:AddLine(L("캘 것을 숙련 색으로 보여줘요 · 주황 = 꼭 오름 · 노랑 = 자주 · 초록 = 가끔"), 0.85, 0.85, 0.85, true)
+                    GameTooltip:AddLine(L("회색 (더 안 오름) 자리는 길에서 빼요"), 0.85, 0.85, 0.85, true)
+                else
+                    GameTooltip:AddLine(L("돈 벌기"), 1, 1, 1)
+                    GameTooltip:AddLine(L("캘 수 있는 것을 다 돌아요"), 0.85, 0.85, 0.85, true)
+                end
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            lv.b[i] = b
+        end
+        function lv:Paint()
+            local on = LvMode()
+            for i, b in ipairs(self.b) do
+                local sel = (i == 2) == on
+                if b.fill then b.fill:SetColor({ 0.42, 0.76, 0.35 }, sel and 1 or 0); b.edge:SetColor({ 0.42, 0.76, 0.35 }, sel and 1 or 0) end
+                if sel then b.t:SetTextColor(0.05, 0.08, 0.04) else b.t:SetTextColor(0.7, 0.64, 0.62) end
+            end
+        end
+        hud.lv = lv
+    end
     -- 캘 것 알약
     hud.pills = {}
     for i = 1, 8 do
@@ -1421,7 +1508,18 @@ local function MakeHud()
     local slow = 0
     hud:SetScript("OnUpdate", function(self, el)
         slow = slow + el
-        if slow > 5 then slow = 0; Refresh() end   -- 시간 · 시간당 골드
+        -- 시간 · 시간당 골드만 살짝 (전부 다시 그리면 5초마다 툭 끊겨요)
+        if slow > 1 then
+            slow = 0
+            if sess.start then
+                local sec = time() - sess.start
+                self.tm:SetText(("%02d:%02d:%02d"):format(math.floor(sec / 3600), math.floor(sec / 60) % 60, sec % 60))
+                local total = 0
+                for id, q in pairs(sess.items) do total = total + Price(id) * q end
+                local mins = sec / 60
+                self.ph:SetText(mins > 0.5 and Money(total / mins * 60) or "-")
+            end
+        end
         -- 마우스가 창 위에 있으면 시간 대신 투명도 막대
         local over = self:IsMouseOver() or self.al.drag
         if over ~= self.alShown then
@@ -1456,7 +1554,8 @@ do
             MarkDone(tgt, route.map)
             if NearMode() then tgt.done = time(); NearRebuild()
             else route.cur = route.cur % #route.list + 1 end
-            Refresh()
+            -- 길 다시 짜기와 그리기를 다른 프레임에 나눠서 (한 번에 몰리면 툭 끊겨요)
+            if ns.GatherSplitRefresh then ns.GatherSplitRefresh() else Refresh() end
         end
     end)
 end
@@ -1610,6 +1709,7 @@ local function PaintHud()
         Place(hud.mk, X, y); Place(hud.mr, X + PW + 6, y); Place(hud.ms, X + 2 * (PW + 6), y)
         y = y - 30
     end
+    hud.lv:SetShown(showFull)
     for _, o in ipairs({ hud.rk, hud.rr, hud.rs, hud.go, hud.s2, hud.s3, hud.s4b, hud.s4r, hud.bh, hud.bo, hud.nhh, hud.noo, hud.empty, hud.reset }) do o:SetShown(showFull) end
     if not showFull then hud.lline:Hide(); hud.ltot:Hide(); hud.ltotv:Hide() end
     for _, p in ipairs(hud.pills) do if not showFull then p:Hide() end end
@@ -1621,19 +1721,24 @@ local function PaintHud()
         hud.map = m
         local names, seen = ZoneNames(m)
         local sel = (m and DB().sel[m]) or {}
+        Place(hud.lv, X, y - 2); hud.lv:Paint(); y = y - 28
+        local lvOn, skL = LvMode(), MySkills()
+        local LVC = { ["or"] = { { 1, 0.54, 0.23 }, "꼭" }, ye = { { 1, 0.85, 0.29 }, "자주" }, gr = { { 0.35, 0.77, 0.35 }, "가끔" }, gy = { { 0.47, 0.47, 0.47 }, "안 오름" } }
         local px, py = X, y - 4
         for i, p in ipairs(hud.pills) do
             local nm = names[i]
             p.name = nm
+            local lc
+            if nm and lvOn then lc = LVC[LvColor(ReqOf(nm), skL[seen[nm] == "ore" and "o" or "h"]) or ""] end
             if nm then
-                p.t:SetText(nm)
+                p.t:SetText(lc and (nm .. "  |cff8a7a74" .. L(lc[2]) .. "|r") or nm)
                 local w = math.floor((p.t:GetStringWidth() or 40) + 30)
                 p:SetWidth(w)
                 if px + w > W2 - X then px = X; py = py - 24 end
                 p:ClearAllPoints(); p:SetPoint("TOPLEFT", hud, "TOPLEFT", px, py)
                 px = px + w + 6
-                local on = sel[nm] ~= false
-                local k = seen[nm] == "ore" and ORE or HERB
+                local on = sel[nm] ~= false and not (lc and lc[2] == "안 오름")
+                local k = lc and lc[1] or (seen[nm] == "ore" and ORE or HERB)
                 p.dot:SetVertexColor(k[1], k[2], k[3], on and 1 or 0.3)
                 p.t:SetTextColor(on and 0.92 or 0.5, on and 0.87 or 0.45, on and 0.85 or 0.43)
                 p:Show()
@@ -2285,6 +2390,14 @@ Refresh = function()
     if ns.GatherBadge then pcall(ns.GatherBadge) end
 end
 ns.GatherRefresh = Refresh
+-- 정류장에 닿았을 때: 화살표 · 레이더 먼저, 창 · 지도는 다음 프레임들에 나눠서
+function ns.GatherSplitRefresh()
+    pcall(Beacon); pcall(PaintRadar)
+    C_Timer.After(0, function()
+        pcall(PaintHud)
+        C_Timer.After(0, function() pcall(DrawMap); if ns.GatherBadge then pcall(ns.GatherBadge) end end)
+    end)
+end
 
 local boot = CreateFrame("Frame")
 boot:RegisterEvent("PLAYER_LOGIN")
