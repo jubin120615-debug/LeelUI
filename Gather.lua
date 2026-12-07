@@ -299,7 +299,7 @@ local function SkillPop(kind, lv, gain)
     local f
     for _, o in ipairs(upPool) do if not o:IsShown() then f = o; break end end
     if not f then
-        f = CreateFrame("Frame", nil, UIParent); f:SetSize(160, 30); f:SetFrameStrata("HIGH"); f:EnableMouse(false)
+        f = CreateFrame("Frame", nil, UIParent); f.leelKeep = true; f:SetSize(160, 30); f:SetFrameStrata("HIGH"); f:EnableMouse(false)
         f.glow = f:CreateTexture(nil, "BACKGROUND", nil, -1); f.glow:SetTexture(MEDIA .. "g_glow"); f.glow:SetBlendMode("ADD")
         f.glow:SetPoint("TOPLEFT", -16, 12); f.glow:SetPoint("BOTTOMRIGHT", 16, -12)
         f.icb = f:CreateTexture(nil, "ARTWORK"); f.icb:SetTexture(MEDIA .. "circle"); f.icb:SetSize(1, 22); f.icb:SetPoint("LEFT", 0, 0); f.icb:Hide()
@@ -1097,7 +1097,7 @@ local function HLine(p) local t = p:CreateTexture(nil, "ARTWORK"); t:SetTexture(
 local toast
 local function Toast(id)
     if not toast then
-        toast = CreateFrame("Frame", nil, UIParent); toast:SetSize(230, 76); toast:SetFrameStrata("HIGH")
+        toast = CreateFrame("Frame", nil, UIParent); toast.leelKeep = true; toast:SetSize(230, 76); toast:SetFrameStrata("HIGH")
         if ns.RoundPlate then ns.RoundPlate(toast, 14, { 0.16, 0.1, 0.22, 0.96 }, { 0.78, 0.56, 1, 1 }) end
         local g = toast:CreateTexture(nil, "BACKGROUND", nil, -2); g:SetTexture(MEDIA .. "tile_glow"); g:SetBlendMode("ADD")
         g:SetPoint("TOPLEFT", -18, 16); g:SetPoint("BOTTOMRIGHT", 18, -16); g:SetVertexColor(0.78, 0.56, 1, 0.8)
@@ -2044,6 +2044,10 @@ local function MakeRadar()
         if acc < 0.05 then return end
         acc = 0
         local R = tonumber(DB().radarR) or 380              -- 화면 반지름 (가로) · 테두리 원 없이 넓게
+        -- 화면을 비웠을 땐 레이더를 더 크게 (넓어진 화면을 써요) · 아이콘 크기 따로
+        local cl = ns.GatherCleanOn and ns.GatherCleanOn()
+        if cl then R = R * 1.3 end
+        local IS = (tonumber(DB().radarIcon) or 1) * (cl and 1.25 or 1)
         local RANGE = tonumber(DB().radarYd) or 320         -- 반지름이 몇 미터
         local m, _, _, wx, wy = Me()
         if not (m and wx) or m ~= route.map then
@@ -2130,7 +2134,7 @@ local function MakeRadar()
                 local k = n.kind == "ore" and ORE or HERB
                 local x, y = S(u, v)
                 local big = i == route.cur
-                d:SetSize(big and 22 or 15, big and 22 or 15)
+                d:SetSize((big and 22 or 15) * IS, (big and 22 or 15) * IS)
                 d:ClearAllPoints(); d:SetPoint("CENTER", self, "CENTER", x, y)
                 d.shape:SetTexture(MEDIA .. (n.kind == "ore" and "g_gem" or "g_leaf"))
                 -- 가장자리로 갈수록 살짝 흐리게 (테두리 원 대신)
@@ -2156,7 +2160,8 @@ local function MakeRadar()
             if not self.curS then self.curS = self:CreateTexture(nil, "OVERLAY", nil, 3) end
             local kc = t.kind == "ore" and ORE or HERB
             self.curS:SetTexture(MEDIA .. (t.kind == "ore" and "g_gem" or "g_leaf"))
-            self.curS:SetSize(18, 18); self.curS:SetVertexColor(kc[1], kc[2], kc[3], 1)
+            self.cur:SetSize(34 * IS, 34 * IS); self.curG:SetSize(40 * IS, 40 * IS)
+            self.curS:SetSize(18 * IS, 18 * IS); self.curS:SetVertexColor(kc[1], kc[2], kc[3], 1)
             self.curS:ClearAllPoints(); self.curS:SetPoint("CENTER", self, "CENTER", x, y); self.curS:Show()
             local me = { wx = wx, wy = wy }
             self.lab:ClearAllPoints()
@@ -2219,7 +2224,7 @@ local function MakeSpark()
     f.tool = f:CreateTexture(nil, "OVERLAY", nil, 2)
     f.tool:SetSize(TOOL, TOOL)
     f:Hide()
-    bc.f = f
+    bc.f = f; f.leelKeep = true
     return f
 end
 local function Tint(kind)
@@ -2486,4 +2491,287 @@ SlashCmdList.LEELGATHER = function(msg)
         return
     end
     if route.map then Stop(); ns.Print(L("채집 길을 그만 따라가요.")) else Start() end
+end
+
+----------------------------------------------------------------------
+-- 채집할 때 화면 비우기: 길을 따라가는 동안 미니맵 · 채팅 · 채집 것들만 남기고 나머지는 투명하게
+--   전투가 시작되면 바로 다 돌아와요 (투명도만 바꿔서 전투 중에도 안전) · 전투 끝나고 3초 뒤 다시 비워요
+--   길을 그만두면 다 돌아와요 · 허브 › 채집 길 › 채집할 때 화면 비우기
+----------------------------------------------------------------------
+do
+    local KEEP = { "Chat", "Minimap", "LeelUI_Gather", "Tooltip", "UIErrors", "NamePlate", "StaticPopup", "DropDown",
+                   "Loot", "Container", "WorldMap", "LeelUI_Bag", "LeelUI_Veil", "GroupLoot", "Roll", "LeelUI_Hub", "LeelUI_Spot", "LeelSpot",
+                   "QuickJoin", "GeneralDock", "Cursor", "RaidWarning", "Alert", "Mirror", "Breath", "Cast",
+                   "Merchant", "Mail", "Gossip", "QuestFrame", "LeelQuestBoard", "Trade", "Bank", "Auction", "Taxi", "Settings", "GameMenu",
+                   "Interface", "Communities", "Friends", "Guild", "LFG", "PVP", "Talent", "Spell", "Character", "Inspect", "Macro",
+                   "Binding", "ItemRef", "Stack", "Help", "Bag", "Popup", "Dialog", "Map", "Loss", "LeelUI_GatherForm" }
+    local STRATA_KEEP = { DIALOG = true, FULLSCREEN = true, FULLSCREEN_DIALOG = true, TOOLTIP = true }
+    local faded = {}          -- [frame] = 원래 투명도
+    local isOn, wantAt = false, 0
+    local function Keep(f)
+        if f.leelKeep or f.IsForbidden and f:IsForbidden() then return true end
+        local nm = f.GetName and f:GetName()
+        if nm and UIPanelWindows and UIPanelWindows[nm] then return true end
+        if nm then for _, k in ipairs(KEEP) do if nm:find(k, 1, true) then return true end end end
+        local okS, st = pcall(f.GetFrameStrata, f)
+        if okS and STRATA_KEEP[st] then return true end
+        -- 미니맵 · 채팅에 붙어 있는 이름 없는 장식 (르엘 미니맵 껍데기 등)
+        local okP, _, rel = pcall(f.GetPoint, f, 1)
+        if okP and rel and (rel == Minimap or rel == MinimapCluster or rel == ChatFrame1) then return true end
+        return false
+    end
+    local function Want()
+        local d = DB()
+        return On() and d.clean ~= false and route.map ~= nil and #route.list > 0
+            and not InCombatLockdown() and not UnitAffectingCombat("player") and not UnitIsDeadOrGhost("player")
+    end
+    local fade = { t0 = 0, dir = 0 }
+    local fr = CreateFrame("Frame")
+    local function Apply(u)   -- u = 0 (다 보임) ~ 1 (다 숨김)
+        for f, a in pairs(faded) do pcall(f.SetAlpha, f, a * (1 - u)) end
+    end
+    local function Scan(instant)
+        for _, f in ipairs({ UIParent:GetChildren() }) do
+            local forb = f.IsForbidden and f:IsForbidden()
+            if not forb and not faded[f] then
+                local okS, sh = pcall(f.IsShown, f)
+                if okS and sh and not Keep(f) then
+                    local okA, a = pcall(f.GetAlpha, f)
+                    if okA and type(a) == "number" and a > 0.05 then faded[f] = a; if instant then pcall(f.SetAlpha, f, 0) end end
+                end
+            end
+        end
+    end
+    local function Hide()
+        if isOn then return end
+        isOn = true
+        Scan(false)
+        fade.t0, fade.dir = GetTime(), 1
+        fr:Show()
+    end
+    local function ShowAll(now)
+        if not isOn and not next(faded) then return end
+        isOn = false
+        if now then Apply(0); wipe(faded); fr:Hide()
+        else fade.t0, fade.dir = GetTime(), -1; fr:Show() end
+    end
+    fr:Hide()
+    fr:SetScript("OnUpdate", function(self)
+        local u = math.min(1, (GetTime() - fade.t0) / 0.35)
+        if fade.dir > 0 then Apply(u) else Apply(1 - u) end
+        if u >= 1 then
+            self:Hide()
+            if fade.dir < 0 then wipe(faded) end
+        end
+    end)
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_REGEN_DISABLED"); ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+    ev:SetScript("OnEvent", function(_, e)
+        if e == "PLAYER_REGEN_DISABLED" then ShowAll(true)          -- 전투: 바로
+        else wantAt = GetTime() + 3 end                              -- 끝: 3초 뒤
+    end)
+    C_Timer.NewTicker(0.5, function()
+        if Want() then
+            if GetTime() >= wantAt then
+                if isOn then
+                    if not fr:IsShown() then
+                        Scan(true)
+                        -- 스스로 투명도를 되돌리는 창 (추적판 등) 은 다시 0
+                        for f in pairs(faded) do local okA, a = pcall(f.GetAlpha, f); if okA and type(a) == "number" and a > 0.01 then pcall(f.SetAlpha, f, 0) end end
+                    end
+                else Hide() end
+            end
+        elseif isOn then
+            ShowAll(InCombatLockdown() or UnitAffectingCombat("player"))
+        end
+    end)
+    ns.GatherCleanOff = function() ShowAll(true) end
+    ns.GatherCleanOn = function() return isOn end
+end
+
+----------------------------------------------------------------------
+-- 드루이드: 채집 길 동안 변신 단추 줄 (D1) + 알아서 고르는 단축키 하나 (D2)
+--   단축키는 채집 길을 따라갈 때만 걸려요 (평소엔 그 키 원래대로) · 물속 = 바다표범 · 땅 = 치타 · 정류장 가까이 = 변신 풀기
+--   보안 단추라 전투 중엔 그대로 멈춰 있어요
+----------------------------------------------------------------------
+do
+    local _, cls = UnitClass("player")
+    if cls == "DRUID" then
+        local SPN = (C_Spell and C_Spell.GetSpellName) or function(id) return (GetSpellInfo(id)) end
+        local AQUA, TRAVEL, CAT = 1066, 783, 768
+        local bar = CreateFrame("Frame", "LeelUI_GatherFormBar", UIParent)
+        bar.leelKeep = true; bar:SetSize(10, 40); bar:SetFrameStrata("MEDIUM"); bar:Hide()
+        if ns.RoundPlate then ns.RoundPlate(bar, 9, { 0.07, 0.06, 0.05, 0.88 }, { 0.27, 0.22, 0.2, 1 }) end
+        bar.btns = {}
+        local down = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")
+        local smart = CreateFrame("Button", "LeelUI_GatherFormBtn", UIParent, "SecureActionButtonTemplate")
+        smart:SetSize(1, 1); smart:SetPoint("CENTER", UIParent, "BOTTOMLEFT", -50, -50)
+        smart:RegisterForClicks(down and "AnyDown" or "AnyUp")
+        smart:SetAttribute("type", "macro"); smart:SetAttribute("macrotext", "")
+        bar.lab = ns.Font(bar, 11, { 0.85, 0.95, 0.8 }); bar.lab:SetPoint("BOTTOM", bar, "TOP", 0, 4)
+        local bound, lastSig = false, nil
+        local function Forms()
+            local t = {}
+            for i = 1, (GetNumShapeshiftForms and GetNumShapeshiftForms() or 0) do
+                local icon, active, castable, sid = GetShapeshiftFormInfo(i)
+                t[#t + 1] = { i = i, icon = icon, active = active, sid = sid }
+            end
+            return t
+        end
+        local function FormIdx(forms, sid) for _, f in ipairs(forms) do if f.sid == sid then return f.i end end end
+        local function Want()
+            local d = DB()
+            return On() and d.druidBar ~= false and route.map ~= nil and #route.list > 0 and not UnitIsDeadOrGhost("player")
+        end
+        local function Build(forms)
+            for i, f in ipairs(forms) do
+                local b = bar.btns[i]
+                if not b then
+                    b = CreateFrame("Button", "LeelUI_GatherForm" .. i, bar, "SecureActionButtonTemplate")
+                    b:SetSize(30, 30); b:RegisterForClicks(down and "AnyDown" or "AnyUp")
+                    b.ic = b:CreateTexture(nil, "ARTWORK"); b.ic:SetAllPoints(); b.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                    b.hl = b:CreateTexture(nil, "OVERLAY"); b.hl:SetTexture(MEDIA .. "ring_thin"); b.hl:SetPoint("TOPLEFT", -5, 5); b.hl:SetPoint("BOTTOMRIGHT", 5, -5)
+                    b.hl:SetVertexColor(1, 0.83, 0.42, 1)
+                    b:SetScript("OnEnter", function(self) if self.sid then GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetSpellByID(self.sid); GameTooltip:Show() end end)
+                    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                    bar.btns[i] = b
+                end
+                b:ClearAllPoints(); b:SetPoint("LEFT", bar, "LEFT", 6 + (i - 1) * 36, 0)
+                b.sid = f.sid
+                b:SetAttribute("type", "macro")
+                local nm = f.sid and SPN(f.sid)
+                -- 이미 그 변신이면 누르면 풀기 · 아니면 그 변신으로
+                b:SetAttribute("macrotext", nm and ("/cancelform [form:" .. f.i .. "]\n/cast [noform:" .. f.i .. "] " .. nm) or "")
+                b:Show()
+            end
+            for i = #forms + 1, #bar.btns do bar.btns[i]:Hide() end
+            bar:SetWidth(12 + #forms * 36 - 6)
+        end
+        local function Near()
+            local tgt = route.list[route.cur]
+            local m, _, _, wx, wy = Me()
+            if not (tgt and wx and m == route.map) then return false end
+            return Dist({ wx = wx, wy = wy }, tgt) < 9
+        end
+        local function Tick()
+            if InCombatLockdown() then return end
+            local want = Want()
+            local forms = want and Forms() or {}
+            if not want or #forms == 0 then
+                if bar:IsShown() then bar:Hide() end
+                if bound then ClearOverrideBindings(smart); bound = false end
+                return
+            end
+            -- 줄 자리: 르엘 채집 창 바로 아래 (화면 좌표로 · 보안 단추라 창에 붙이지 않아요)
+            local h = _G.LeelUI_GatherHud
+            bar:ClearAllPoints()
+            if h and h:IsShown() and h:GetLeft() then
+                bar:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", h:GetLeft(), h:GetBottom() - 22)
+            else bar:SetPoint("CENTER", UIParent, "CENTER", 0, -220) end
+            local sig = ""
+            for _, f in ipairs(forms) do sig = sig .. tostring(f.sid) .. "," end
+            if sig ~= lastSig then lastSig = sig; Build(forms) end
+            local cur = GetShapeshiftForm and GetShapeshiftForm() or 0
+            for i, f in ipairs(forms) do if bar.btns[i] then bar.btns[i].ic:SetTexture(f.icon); bar.btns[i].hl:SetShown(f.active and true or false) end end
+            bar:Show()
+            -- 알아서 고르는 단추
+            local ai, ti = FormIdx(forms, AQUA), FormIdx(forms, TRAVEL) or FormIdx(forms, CAT)
+            local text, lab
+            local swim = IsSwimming and IsSwimming()
+            if Near() then
+                if cur > 0 then text, lab = "/cancelform", "변신 풀고 캐기" else text, lab = "", "캐세요" end
+            elseif swim and ai then
+                text = "/cast [swimming,noform:" .. ai .. "] " .. SPN(AQUA); lab = (cur == ai) and "바다표범으로 이동 중" or "바다표범 변신"
+            elseif ti then
+                local sid = forms[ti] and forms[ti].sid
+                text = "/cast [noswimming,noform:" .. ti .. "] " .. (SPN(sid) or ""); lab = (sid == TRAVEL) and ((cur == ti) and "치타로 이동 중" or "치타 변신") or ((cur == ti) and "표범으로 이동 중" or "표범 변신")
+            else text, lab = "", "" end
+            if smart:GetAttribute("macrotext") ~= text then smart:SetAttribute("macrotext", text) end
+            local key = DB().formKey
+            if key == nil then key = "F" end
+            if key ~= "" then
+                if not bound or bound ~= key then ClearOverrideBindings(smart); SetOverrideBindingClick(smart, true, key, "LeelUI_GatherFormBtn", "LeftButton"); bound = key end
+                bar.lab:SetText(lab ~= "" and ("|cffffd36b[" .. key .. "]|r " .. L(lab)) or "")
+            else
+                if bound then ClearOverrideBindings(smart); bound = false end
+                bar.lab:SetText("")
+            end
+        end
+        C_Timer.NewTicker(0.25, function() pcall(Tick) end)
+        ns.GatherFormApply = function() lastSig = nil; if bound and not InCombatLockdown() then ClearOverrideBindings(smart); bound = false end; pcall(Tick) end
+    end
+end
+
+----------------------------------------------------------------------
+-- 채집 시전 배지 (E3): 캐는 동안 캐릭터 머리 위쯤에 동그란 배지 · 곡괭이 (채광 금빛) / 잎 (약초 초록)
+--   둘레 고리가 시계 방향으로 차오르고 · 다 캐면 고리가 퍼지며 반짝 · 아래에 「채광 · 은 광맥」
+----------------------------------------------------------------------
+do
+    local f, lastName
+    local function Make()
+        f = CreateFrame("Frame", "LeelUI_GatherCastBadge", UIParent)
+        f:SetSize(64, 64); f:SetFrameStrata("HIGH"); f:EnableMouse(false); f:Hide()
+        f.bg = f:CreateTexture(nil, "BACKGROUND"); f.bg:SetTexture(MEDIA .. "circle"); f.bg:SetPoint("TOPLEFT", 5, -5); f.bg:SetPoint("BOTTOMRIGHT", -5, 5)
+        f.tr = f:CreateTexture(nil, "BORDER"); f.tr:SetTexture(MEDIA .. "pring"); f.tr:SetAllPoints(); f.tr:SetVertexColor(1, 1, 1, 0.18)
+        f.cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate"); f.cd:SetAllPoints()
+        pcall(f.cd.SetSwipeTexture, f.cd, MEDIA .. "pring")
+        pcall(f.cd.SetReverse, f.cd, true); pcall(f.cd.SetDrawEdge, f.cd, false); pcall(f.cd.SetDrawBling, f.cd, false)
+        pcall(f.cd.SetHideCountdownNumbers, f.cd, true)
+        f.ic = f:CreateTexture(nil, "OVERLAY"); f.ic:SetSize(30, 30); f.ic:SetPoint("CENTER")
+        f.fl = f:CreateTexture(nil, "OVERLAY", nil, 2); f.fl:SetTexture(MEDIA .. "pring"); f.fl:SetPoint("CENTER"); f.fl:Hide()
+        f.t = ns.Font(f, 12, { 1, 1, 1 }); f.t:SetPoint("TOP", f, "BOTTOM", 0, -3)
+        f:SetScript("OnUpdate", function(self)
+            local now = GetTime()
+            if self.doneAt then
+                local u = (now - self.doneAt) / 0.45
+                if u >= 1 then self:Hide(); self.doneAt = nil; return end
+                self.fl:Show(); self.fl:SetSize(64 * (1 + 0.7 * u), 64 * (1 + 0.7 * u)); self.fl:SetAlpha(1 - u)
+                self:SetAlpha(1 - u * u)
+            elseif self.endAt and now > self.endAt + 0.6 then
+                self:Hide()      -- 끝 소식이 안 와도 남지 않게
+            else
+                self:SetAlpha(math.min(1, (now - self.t0) / 0.12))
+            end
+        end)
+    end
+    local function Show(kind, startS, endS, name)
+        if not f then Make() end
+        local ore = kind == "ore"
+        local c = ore and ORE or HERB
+        f:ClearAllPoints(); f:SetPoint("CENTER", UIParent, "CENTER", 0, tonumber(DB().castY) or 110)
+        f.bg:SetVertexColor(ore and 0.27 or 0.1, ore and 0.2 or 0.23, ore and 0.08 or 0.11, 0.9)
+        f.ic:SetTexture(MEDIA .. (ore and "g_pick" or "g_leaf")); f.ic:SetVertexColor(c[1], c[2], c[3], 1)
+        f.cd:SetSwipeColor(c[1], c[2], c[3], 1)
+        f.cd:SetCooldown(startS, math.max(0.1, endS - startS))
+        f.fl:SetVertexColor(c[1], c[2], c[3], 1); f.fl:Hide()
+        local word = ore and L("채광") or L("약초 채집")
+        f.t:SetText(name and (word .. " · " .. name) or word); f.t:SetTextColor(c[1], c[2], c[3])
+        f.t0, f.endAt, f.doneAt = GetTime(), endS, nil
+        f:SetAlpha(0); f:Show()
+    end
+    local ce = CreateFrame("Frame")
+    for _, e in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_STOP",
+                         "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do ce:RegisterEvent(e) end
+    ce:SetScript("OnEvent", function(_, e, unit, a2, a3, a4)
+        if unit ~= "player" or not On() or DB().castBadge == false then return end
+        if e == "UNIT_SPELLCAST_SENT" then
+            if KindOf(a4) then lastName = (type(a2) == "string" and not Secret(a2) and a2 ~= "") and a2 or nil end
+            return
+        end
+        local kind = KindOf(a3)
+        if not kind then return end
+        if e == "UNIT_SPELLCAST_START" then
+            local s, en
+            local ok, _, _, _, sMS, eMS = pcall(UnitCastingInfo, "player")
+            if ok and type(sMS) == "number" and type(eMS) == "number" and not Secret(sMS) and not Secret(eMS) then s, en = sMS / 1000, eMS / 1000
+            else s = GetTime(); en = s + 1.5 end
+            local nm = lastName
+            if not nm and route.map then local n = route.list[route.cur]; nm = n and n.name end
+            pcall(Show, kind, s, en, nm)
+        elseif f and f:IsShown() then
+            if e == "UNIT_SPELLCAST_SUCCEEDED" then f.doneAt = GetTime()
+            else f:Hide() end
+        end
+    end)
+    ns.GatherCastPreview = function(kind) pcall(Show, kind or "ore", GetTime(), GetTime() + 1.6, kind == "herb" and L("찔레가시") or L("은 광맥")); C_Timer.After(1.6, function() if f then f.doneAt = GetTime() end end) end
 end
