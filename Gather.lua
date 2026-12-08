@@ -294,6 +294,18 @@ local function MySkills()
     return out
 end
 ns.GatherSkills = MySkills
+-- 뒤처진 숙련 (B1): 약초 · 채광 둘 다 있을 때 낮은 쪽 · 차이
+local function LagRaw(sk)
+    sk = sk or MySkills()
+    if not (sk.h and sk.o) or sk.h == sk.o then return nil, 0 end
+    if sk.o < sk.h then return "o", sk.h - sk.o end
+    return "h", sk.o - sk.h
+end
+-- [먼저] 단추를 켰을 때만
+local function Lag(sk)
+    if not (ns.db and ns.db.gather and ns.db.gather.lagFirst) then return nil, 0 end
+    return LagRaw(sk)
+end
 
 -- 숙련도 오름 알림 (알약 없이 글씨 + 빛 · 조각 효과): 「+1 약초 채집 71」 글씨가 통 튀어나와 떠올라요 (채광은 금빛)
 local upPool = {}
@@ -372,8 +384,15 @@ do
                 for _, k in ipairs({ "h", "o" }) do
                     if sk[k] and last[k] and sk[k] > last[k] then pcall(SkillPop, k, sk[k], sk[k] - last[k]) end
                 end
+                local l0 = LagRaw(last)
+                local l1 = LagRaw(sk)
+                if DB().lagFirst and l0 and l0 ~= l1 then
+                    local nm = l0 == "o" and L("채광") or L("약초 채집")
+                    ns.Print(nm .. L("이 따라잡았어요. 이제 둘 다 캘게요."))
+                    if UIErrorsFrame then UIErrorsFrame:AddMessage(nm .. L("이 따라잡았어요"), 0.5, 0.88, 0.48) end
+                end
             end
-            if last and ev ~= "PLAYER_ENTERING_WORLD" and ((sk.h or 0) ~= (last.h or 0) or (sk.o or 0) ~= (last.o or 0)) and ns.GatherLvRebuild then pcall(ns.GatherLvRebuild) end
+            if last and ev ~= "PLAYER_ENTERING_WORLD" and ((sk.h or 0) ~= (last.h or 0) or (sk.o or 0) ~= (last.o or 0)) and ns.GatherLvRebuild then pcall(ns.GatherLvRebuild, DB().lagFirst) end
             last = sk
         end)
     end)
@@ -489,9 +508,24 @@ local pickCache
 local Pick0
 local function Pick(m)
     local d, sk = DB(), MySkills()
-    local key = table.concat({ m or 0, d.selV or 0, sk.h or -1, sk.o or -1, d.lvMode and 1 or 0, d.cluster or 45, d.questie == false and 0 or 1, #Nodes(m) }, ":")
+    local lag = Lag(sk)
+    local key = table.concat({ m or 0, d.selV or 0, sk.h or -1, sk.o or -1, d.lvMode and 1 or 0, d.cluster or 45, d.questie == false and 0 or 1, #Nodes(m), lag or "-" }, ":")
     if pickCache and pickCache.key == key then return pickCache.list end
     local list = Pick0(m)
+    -- 뒤처진 숙련 먼저: 앞선 쪽 자리는 뒤처진 쪽 자리 20m 안에 있을 때만 (가는 길 바로 옆)
+    if lag then
+        local low, keep = {}, {}
+        for _, n in ipairs(list) do if (n.kind == "herb" and "h" or "o") == lag then low[#low + 1] = n end end
+        if #low > 0 then
+            for _, n in ipairs(list) do
+                if (n.kind == "herb" and "h" or "o") == lag then keep[#keep + 1] = n
+                elseif n.wx then
+                    for _, l in ipairs(low) do if l.wx and Dist(n, l) < 20 then keep[#keep + 1] = n; break end end
+                end
+            end
+            list = keep
+        end
+    end
     pickCache = { key = key, list = list }
     return list
 end
@@ -652,8 +686,8 @@ local function Start(m)
     if Refresh then Refresh() end
 end
 -- 숙련이 올라 회색이 된 것이 생기면 길을 다시 (숙련 모드일 때만)
-function ns.GatherLvRebuild()
-    if DB().lvMode ~= true then return end
+function ns.GatherLvRebuild(force)
+    if DB().lvMode ~= true and not force then return end
     if route.map and NearRebuild then NearRebuild() end
     if Refresh then Refresh() end
 end
@@ -1466,6 +1500,27 @@ local function MakeHud()
     hud.nhh = ns.Font(hud, 10, DIM); hud.nhh:SetWidth(W2 - 2 * X - 32); hud.nhh:SetJustifyH("LEFT")
     hud.bo = SkillBar(hud, W2 - 2 * X); hud.bo.l:SetText(L("채광"))
     hud.noo = ns.Font(hud, 10, DIM); hud.noo:SetWidth(W2 - 2 * X - 32); hud.noo:SetJustifyH("LEFT")
+    -- 뒤처진 숙련 먼저 (B1): 「채광이 6 뒤처져요」 + [채광 먼저]
+    hud.lagT = ns.Font(hud, 10.5, DIM)
+    do
+        local b = CreateFrame("Button", nil, hud); b:SetSize(80, 20)
+        if ns.RoundPlate then b.fill, b.edge = ns.RoundPlate(b, 10, ORE, ORE) end
+        b.t = ns.Font(b, 10.5, { 0.1, 0.07, 0.03 }); b.t:SetPoint("CENTER"); b.t:SetShadowOffset(0, 0)
+        b:SetScript("OnClick", function()
+            local d = DB(); d.lagFirst = not d.lagFirst or nil
+            d.selV = (d.selV or 0) + 1
+            if route.map then Start(route.map) else Refresh() end
+        end)
+        b:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(L("뒤처진 숙련 먼저"), 1, 1, 1)
+            GameTooltip:AddLine(L("따라잡을 때까지 길을 뒤처진 쪽 자리 위주로 짜요 · 다른 쪽은 가는 길 20m 안일 때만"), 0.85, 0.85, 0.85, true)
+            GameTooltip:AddLine(L("추천 지역 · 대륙 지도도 뒤처진 쪽 위주로 · 따라잡으면 저절로 둘 다"), 0.85, 0.85, 0.85, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        hud.lagB = b
+    end
     -- 캔 것 (B안 아이콘 칸): 한 줄 6칸 · 오른쪽 위 개수 · 아래 번 돈 · 마우스 = 이름 · 2줄(12칸)까지 · 넘치면 마지막 칸 "+N"
     hud.loot = {}
     local CG = 5
@@ -1604,7 +1659,8 @@ local function Continent(m)
 end
 local function Recommend()
     local sk = MySkills()
-    local key = tostring(sk.h) .. ":" .. tostring(sk.o) .. ":" .. tostring(DB().questie)
+    local lag = Lag(sk)
+    local key = tostring(sk.h) .. ":" .. tostring(sk.o) .. ":" .. tostring(DB().questie) .. ":" .. tostring(lag)
     if recCache and recCache.key == key then return recCache.list end
     local here = PlayerMap()
     QNodes(here or 0)                               -- Questie 자리 표 만들기
@@ -1616,11 +1672,13 @@ local function Recommend()
         local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(m)
         local ZONE = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
         if info and info.mapType == ZONE and not foe[m] then
-            local score, kinds = 0, {}
+            local score, kinds, lagW = 0, {}, 0
             for _, n in ipairs(list) do
                 local k = n.kind == "herb" and "h" or "o"
                 local c, w = SkillColor(n.req, sk[k])
                 if c and w > 0 then
+                    if lag then w = w * (k == lag and 2 or 0.5) end    -- 뒤처진 쪽에 무게
+                    if k == lag then lagW = lagW + w end
                     score = score + w
                     local e = kinds[n.name]
                     if not e then e = { name = n.name, n = 0, w = 0, c = c, cw = w }; kinds[n.name] = e end
@@ -1633,7 +1691,7 @@ local function Recommend()
                 local kl = {}
                 for _, e in pairs(kinds) do kl[#kl + 1] = e end
                 table.sort(kl, function(a, b) return a.w > b.w end)
-                out[#out + 1] = { map = m, name = info.name, score = score, kinds = kl }
+                out[#out + 1] = { map = m, name = info.name, score = score, kinds = kl, lag = lag and lagW / score >= 0.6 and lag or nil }
             end
         end
     end
@@ -1716,6 +1774,7 @@ local function PaintHud()
     end
     hud.lv:SetShown(showFull)
     for _, o in ipairs({ hud.rk, hud.rr, hud.rs, hud.go, hud.s2, hud.s3, hud.s4b, hud.s4r, hud.bh, hud.bo, hud.nhh, hud.noo, hud.empty, hud.reset }) do o:SetShown(showFull) end
+    if not showFull then hud.lagT:Hide(); hud.lagB:Hide() end
     if not showFull then hud.lline:Hide(); hud.ltot:Hide(); hud.ltotv:Hide() end
     for _, p in ipairs(hud.pills) do if not showFull then p:Hide() end end
     for _, r in ipairs(hud.rec) do if not showFull then r:Hide() end end
@@ -1776,7 +1835,26 @@ local function PaintHud()
         Place(hud.bo, X, y); hud.bo:Set(sk.o, sk.om, ORE); y = y - 14
         local on2, orq = NextUp("o", sk.o)
         hud.noo:SetText(sk.o and (on2 and (L("다음 · ") .. on2 .. " " .. orq) or L("다 캘 수 있어요")) or L("채광을 안 배웠어요"))
-        Place(hud.noo, X + 32, y); y = y - 26
+        Place(hud.noo, X + 32, y); y = y - 22
+        local lk, gap = LagRaw(sk)
+        if lk then
+            local on = DB().lagFirst
+            local c = lk == "o" and ORE or HERB
+            local nm = lk == "o" and L("채광") or L("약초")
+            hud.lagT:SetText(nm .. L("이 ") .. "|cffff9a5a" .. gap .. "|r" .. L(" 뒤처져요")); Place(hud.lagT, X, y - 3)
+            local b = hud.lagB
+            b.t:SetText(on and (nm .. L(" 먼저 켬")) or (nm .. L(" 먼저")))
+            b:SetWidth(b.t:GetStringWidth() + 20)
+            -- 꺼짐 = 어두운 속 + 금테 · 켬 = 꽉 찬 금빛 (테두리 판이 속 판 뒤에 깔려 있어서 속을 따로 칠해요)
+            if b.fill then b.fill:SetColor(on and c or { 0.16, 0.12, 0.08 }, 1); b.edge:SetColor(c, 1) end
+            b.t:SetTextColor(on and 0.1 or c[1], on and 0.07 or c[2], on and 0.03 or c[3])
+            b:ClearAllPoints(); b:SetPoint("TOPRIGHT", hud, "TOPRIGHT", -X, y)
+            hud.lagT:Show(); b:Show()
+            y = y - 28
+        else
+            hud.lagT:Hide(); hud.lagB:Hide()
+            y = y - 4
+        end
         -- 추천 지역
         local recs = Recommend()
         local here = PlayerMap()
@@ -1798,6 +1876,7 @@ local function PaintHud()
                 if C_Map.GetMapLevels then okL, lo, hi = pcall(C_Map.GetMapLevels, e.map) end
                 if okL and lo and hi and lo > 0 then nm = nm .. "  |cff8a7570" .. lo .. "-" .. hi .. "|r" end
                 if e.map == here then nm = nm .. "  |cff8a7570· " .. L("여기") .. "|r" end
+                if e.lag then nm = nm .. "  |cfff0c86a" .. (e.lag == "o" and L("채광 위주") or L("약초 위주")) .. "|r" end
                 r.n:SetText(nm)
                 local parts = {}
                 for j = 1, math.min(3, #e.kinds) do local k = e.kinds[j]; parts[#parts + 1] = "|cff" .. (HEX[k.c] or "ffd84a") .. k.name .. "|r" end
@@ -2466,6 +2545,7 @@ SlashCmdList.LEELGATHER = function(msg)
         ns.Print(DB().radarOff and L("채집 레이더를 껐어요. 다시 켜기 = /채집길 레이더") or L("채집 레이더를 켰어요."))
         return
     end
+    if msg == "추천지도" then if ns.GatherDistDebug then ns.GatherDistDebug() end return end
     if msg == "점검" then
         local m, x, y, wx = Me()
         local n = 0
@@ -2709,3 +2789,215 @@ do
     end
 end
 
+
+----------------------------------------------------------------------
+-- 대륙 지도 숙련 맞춤 (M4): 채집 길을 따라가는 동안 대륙 지도를 열면 내 숙련이 잘 오르는 지역 1 · 2 · 3 을 밝게
+--   지역 위에 주황 빛 + 번호 배지 · 마우스 = 캘 것 목록 · 누르면 그 지역으로 출발
+--   오른쪽 아래 [둘 다 · 채광 · 약초] = 무엇 기준으로 고를지
+----------------------------------------------------------------------
+do
+    local df, bar, badges = nil, nil, {}
+    local lastScale, lastMap
+    local CONT = Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+    local ZONE = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local function IsCont(m)
+        local info = m and C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+        return info and info.mapType == CONT
+    end
+    local function Kind() local k = DB().distKind; if k ~= "ore" and k ~= "herb" then k = "both" end; return k end
+    local rects = {}
+    local function Rect(um, m)
+        rects[m] = rects[m] or {}
+        local r = rects[m][um]
+        if r == nil then
+            r = false
+            if C_Map.GetMapRectOnMap then
+                local ok, a, b, c, d = pcall(C_Map.GetMapRectOnMap, um, m)
+                if ok and type(a) == "number" and not Secret(a) and b > a and d > c then r = { a, b, c, d } end
+            end
+            rects[m][um] = r
+        end
+        return r
+    end
+    -- 이 대륙에서 숙련이 잘 오르는 지역 (무엇 기준 = 둘 다 / 채광 / 약초)
+    local sc = {}
+    local function Best(m)
+        local sk, kind = MySkills(), Kind()
+        local lag = kind == "both" and Lag(sk) or nil
+        local key = table.concat({ m, kind, sk.h or -1, sk.o or -1, DB().questie == false and 0 or 1, lag or "-" }, ":")
+        if sc.key == key then return sc.list end
+        QNodes(PlayerMap() or 0)
+        local fac = UnitFactionGroup and UnitFactionGroup("player")
+        local foe = fac == "Horde" and HOME.Alliance or fac == "Alliance" and HOME.Horde or {}
+        local out = {}
+        for um, list in pairs(qCache or {}) do
+            local info = C_Map.GetMapInfo and C_Map.GetMapInfo(um)
+            if info and info.mapType == ZONE and not foe[um] and Continent(um) == m and Rect(um, m) then
+                local score, kinds = 0, {}
+                for _, n in ipairs(list) do
+                    local k = n.kind == "herb" and "h" or "o"
+                    if kind == "both" or (kind == "ore" and k == "o") or (kind == "herb" and k == "h") then
+                        local c, w = SkillColor(n.req, sk[k])
+                        if c and w > 0 then
+                            if lag then w = w * (k == lag and 2 or 0.5) end
+                            score = score + w
+                            local e = kinds[n.name]
+                            if not e then e = { name = n.name, n = 0, w = 0, c = c, cw = w, k = k }; kinds[n.name] = e end
+                            e.n = e.n + 1; e.w = e.w + w
+                            if w > e.cw then e.c, e.cw = c, w end
+                        end
+                    end
+                end
+                if score > 0 then
+                    local kl = {}
+                    for _, e in pairs(kinds) do kl[#kl + 1] = e end
+                    table.sort(kl, function(a, b) return a.w > b.w end)
+                    out[#out + 1] = { map = um, name = info.name, score = score, kinds = kl }
+                end
+            end
+        end
+        table.sort(out, function(a, b) return a.score > b.score end)
+        sc = { key = key, list = out }
+        return out
+    end
+    local Draw
+    local function MakeBar(W)
+        bar = CreateFrame("Frame", nil, W.ScrollContainer)
+        bar:SetPoint("BOTTOMRIGHT", W.ScrollContainer, "BOTTOMRIGHT", -10, 10); bar:SetSize(10, 24)   -- 왼쪽 위 = Leel Quest [고른 퀘만] · 왼쪽 아래 = 좌표
+        bar:SetFrameLevel(math.min(W.ScrollContainer:GetFrameLevel() + 80, 9100))
+        if ns.RoundPlate then ns.RoundPlate(bar, 12, { 0.1, 0.085, 0.07, 0.92 }, { 0.35, 0.29, 0.23, 1 }) end
+        bar.lab = ns.Font(bar, 11, { 1, 0.66, 0.35 }); bar.lab:SetPoint("LEFT", bar, "LEFT", 10, 0); bar.lab:SetText(L("숙련 맞춤"))
+        bar.b = {}
+        local x = 10 + bar.lab:GetStringWidth() + 8
+        for i, it in ipairs({ { "both", "둘 다" }, { "ore", "채광" }, { "herb", "약초" } }) do
+            local b = CreateFrame("Button", nil, bar)
+            b.t = ns.Font(b, 11, { 0.85, 0.8, 0.75 }); b.t:SetPoint("CENTER"); b.t:SetShadowOffset(0, 0); b.t:SetText(L(it[2]))
+            local w = b.t:GetStringWidth() + 18
+            b:SetSize(w, 20); b:SetPoint("LEFT", bar, "LEFT", x, 0); x = x + w
+            if ns.RoundPlate then b.fill, b.edge = ns.RoundPlate(b, 10, ORE, ORE) end
+            b.id = it[1]
+            b:SetScript("OnClick", function() DB().distKind = b.id; Draw(true) end)
+            bar.b[i] = b
+        end
+        bar:SetWidth(x + 4)
+        function bar:Paint()
+            local k, sk = Kind(), MySkills()
+            for _, b in ipairs(self.b) do
+                local on = b.id == k
+                local c = b.id == "herb" and HERB or b.id == "both" and { 1, 0.66, 0.35 } or ORE
+                if b.fill then b.fill:SetColor(c, on and 1 or 0); b.edge:SetColor(c, on and 1 or 0) end
+                local txt = b.id == "ore" and (L("채광") .. " " .. (sk.o or "-")) or b.id == "herb" and (L("약초") .. " " .. (sk.h or "-")) or L("둘 다")
+                b.t:SetText(txt)
+                if on then b.t:SetTextColor(0.08, 0.06, 0.03) else b.t:SetTextColor(0.85, 0.8, 0.75) end
+            end
+            -- 숙련 숫자가 붙어 글씨가 길어지니 너비 다시
+            local x = 10 + self.lab:GetStringWidth() + 8
+            for _, b in ipairs(self.b) do
+                local w = b.t:GetStringWidth() + 18
+                b:SetWidth(w); b:ClearAllPoints(); b:SetPoint("LEFT", self, "LEFT", x, 0); x = x + w
+            end
+            self:SetWidth(x + 4)
+        end
+    end
+    local function Badge(i)
+        local b = badges[i]
+        if b then return b end
+        b = CreateFrame("Button", nil, df)
+        b:SetSize(28, 28)
+        b.gl = df:CreateTexture(nil, "BACKGROUND"); b.gl:SetTexture(MEDIA .. "g_glow"); b.gl:SetBlendMode("BLEND")
+        b.bg = b:CreateTexture(nil, "ARTWORK"); b.bg:SetTexture(MEDIA .. "circle"); b.bg:SetAllPoints(); b.bg:SetVertexColor(1, 0.83, 0.42, 1)
+        b.rg = b:CreateTexture(nil, "OVERLAY"); b.rg:SetTexture(MEDIA .. "pring"); b.rg:SetPoint("TOPLEFT", -3, 3); b.rg:SetPoint("BOTTOMRIGHT", 3, -3); b.rg:SetVertexColor(0.16, 0.1, 0.02, 1)
+        b.t = ns.Font(b, 15, { 0.16, 0.1, 0.02 }); b.t:SetPoint("CENTER", 0, 0); b.t:SetShadowOffset(0, 0)
+        b.n = ns.Font(b, 12, { 1, 0.9, 0.6 }); b.n:SetPoint("LEFT", b, "RIGHT", 5, 5)
+        b.s = ns.Font(b, 10, { 1, 0.66, 0.35 }); b.s:SetPoint("TOPLEFT", b.n, "BOTTOMLEFT", 0, -1)
+        b:SetScript("OnEnter", function(self)
+            local r = self.rec; if not r then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(self.idx .. " · " .. r.name, 1, 0.84, 0.42)
+            for j, e in ipairs(r.kinds) do
+                if j > 7 then break end
+                local c = BADGE[e.c] or BADGE.gy
+                local word = e.c == "or" and L("꼭 오름") or e.c == "ye" and L("자주") or e.c == "gr" and L("가끔") or ""
+                GameTooltip:AddDoubleLine(e.name .. "  |cff8a7a74" .. word .. "|r", e.n .. L("곳"), c[1], c[2], c[3], 0.8, 0.8, 0.8)
+            end
+            GameTooltip:AddLine(L("누르면 이 지역으로 출발"), 0.42, 0.76, 0.35)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:SetScript("OnClick", function(self) if self.rec and ns.GatherGoZone then ns.GatherGoZone(self.rec.map) end end)
+        badges[i] = b
+        return b
+    end
+    local function HideBadges() for _, b in ipairs(badges) do b:Hide(); b.gl:Hide() end end
+    Draw = function()
+        local W = WorldMapFrame
+        if not (W and W:IsShown() and W.ScrollContainer) then return end
+        local m = W.GetMapID and W:GetMapID()
+        local on = On() and route.map ~= nil and IsCont(m)   -- 채집 길을 따라갈 때만
+        if not df then
+            df = CreateFrame("Frame", nil, W.ScrollContainer)
+            df:SetAllPoints(W.ScrollContainer); pcall(df.SetClipsChildren, df, true)
+            df:SetFrameLevel(math.min(W.ScrollContainer:GetFrameLevel() + 65, 9000))   -- 지도 판보다 위 (판이 높은 층을 써요)
+            MakeBar(W)
+        end
+        bar:SetShown(on and true or false)
+        if not on then HideBadges(); return end
+        bar:Paint()
+        local child = W.ScrollContainer.Child
+        local cw, ch = child:GetSize()
+        local kz = child:GetEffectiveScale() / df:GetEffectiveScale()
+        HideBadges()
+        local n = 0
+        for _, r in ipairs(Best(m)) do
+            local rc = Rect(r.map, m)
+            n = n + 1
+            local b = Badge(n); b.rec, b.idx = r, n
+            local cx, cy = (rc[1] + rc[2]) / 2 * cw * kz, -(rc[3] + rc[4]) / 2 * ch * kz
+            local gw, gh = (rc[2] - rc[1]) * cw * kz * 0.95, (rc[4] - rc[3]) * ch * kz * 0.95
+            b.gl:ClearAllPoints(); b.gl:SetPoint("CENTER", child, "TOPLEFT", cx, cy); b.gl:SetSize(gw, gh)
+            b.gl:SetVertexColor(1, 0.5, 0.15, n == 1 and 0.75 or 0.6); b.gl:Show()
+            b.t:SetText(n); b.n:SetText(r.name)
+            local top = r.kinds[1]
+            b.s:SetText(top and (top.name .. " " .. top.n .. L("곳")) or "")
+            if Kind() == "both" and Lag() and top and top.k == Lag() then b.s:SetText((Lag() == "o" and L("채광 위주") or L("약초 위주")) .. " · " .. b.s:GetText()) end
+            b:ClearAllPoints(); b:SetPoint("CENTER", child, "TOPLEFT", cx - 20, cy)
+            b:Show()
+            if n >= 3 then break end
+        end
+    end
+    ns.GatherDistDraw = Draw
+    -- /채집길 추천지도 : 지금 대륙에서 고른 지역 (점검용)
+    ns.GatherDistDebug = function()
+        local W = WorldMapFrame
+        local m = (W and W.GetMapID and W:GetMapID()) or (PlayerMap() and Continent(PlayerMap()))
+        m = m and (IsCont(m) and m or Continent(m))
+        local list = m and Best(m) or {}
+        ns.Print(("추천 지도: 대륙 %s · 지역 %d곳 · 길 %s"):format(tostring(m), #list, tostring(route.map)))
+        for i, r in ipairs(list) do
+            if i > 6 then break end
+            local rc = Rect(r.map, m)
+            ns.Print(("  %d. %s (%d) 점수 %.0f · 칸 %s"):format(i, r.name or "?", r.map, r.score, rc and ("%.2f-%.2f"):format(rc[1], rc[2]) or "없음"))
+        end
+    end
+    local hooked
+    local function Hook()
+        local W = WorldMapFrame
+        if hooked or not W then return end
+        hooked = true
+        W:HookScript("OnShow", function() pcall(Draw) end)
+        if W.OnMapChanged then hooksecurefunc(W, "OnMapChanged", function() pcall(Draw) end) end
+        local acc = 0
+        W:HookScript("OnUpdate", function(_, el)
+            acc = acc + el
+            if acc < 0.05 then return end
+            acc = 0
+            local s2 = W.ScrollContainer.GetCanvasScale and W.ScrollContainer:GetCanvasScale() or 1
+            local m = W.GetMapID and W:GetMapID()
+            if s2 ~= lastScale or m ~= lastMap then lastScale, lastMap = s2, m; pcall(Draw) end
+        end)
+    end
+    local he = CreateFrame("Frame")
+    he:RegisterEvent("PLAYER_LOGIN"); he:RegisterEvent("ADDON_LOADED")
+    he:SetScript("OnEvent", function() if WorldMapFrame then Hook() end end)
+    if WorldMapFrame then Hook() end
+end
