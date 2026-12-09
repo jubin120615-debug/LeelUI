@@ -2720,6 +2720,12 @@ local function RaidSkin(f)
     if f.buffs then f.buffs:Hide(); f.buffs = nil end
     if f.ws then f.ws:Hide(); f.ws = nil end
     for _, v in ipairs(f.slots or {}) do v:SetScale(0.66) end
+    -- 레이드 칸에도 오라 (작게): 왼쪽 아래 = 내가 건 버프 3칸 · 오른쪽 위 = 걸린 디버프 2칸 (해제할 건 오른쪽 위 해제 칸이 따로)
+    if ns.db.raidAuras ~= false then
+        f.buffs = AuraBox(f, "leelMineR", "HELPFUL|PLAYER", 3, 12, "mm_squircle", "BOTTOMLEFT", 4, 4)
+        -- R2: 디버프는 오른쪽 위 줄 (해제 칸 바로 왼쪽 · 체력 숫자와 멀리)
+        f.rdeb = AuraBox(f, "leelHarmR", "HARMFUL", 2, 14, "mm_squircle", "TOPRIGHT", -26, -4)
+    end
 end
 
 local function RaidSize(f)
