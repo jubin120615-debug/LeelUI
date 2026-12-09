@@ -568,10 +568,17 @@ local function Handle()
         if last then H:SetPoint("TOPLEFT", last, "TOPRIGHT", 3, 0)
         else H:SetPoint("TOPLEFT", host, "BOTTOMLEFT", 330, 2) end
         -- 숫자 배지 (르엘 분홍 · 여기만)
-        H.badge = H:CreateTexture(nil, "OVERLAY"); H.badge:SetTexture(ns.MEDIA .. "circle"); H.badge:SetSize(17, 17)
-        H.badge:SetVertexColor(ACC[1], ACC[2], ACC[3], 1)
-        H.n = H:CreateFontString(nil, "OVERLAY", nil, 7); H.n:SetFont(ns.NUM or ns.FONT, 10, ""); H.n:SetTextColor(0.16, 0.08, 0.1)
-        H.n:SetPoint("CENTER", H.badge, "CENTER", 0, 0)
+        -- 빛나는 숫자 (N10): 배경 없이 흰 숫자 + 뒤에 분홍 빛 번짐 · 숨 쉬듯 밝아졌다 어두워져요
+        H.badge = CreateFrame("Frame", nil, H); H.badge:SetSize(18, 16)
+        H.badge:SetFrameLevel(H:GetFrameLevel() + 5)
+        local gl = H.badge:CreateTexture(nil, "ARTWORK"); gl:SetTexture(ns.MEDIA .. "soft_glow"); gl:SetBlendMode("ADD")
+        gl:SetVertexColor(1, 0.45, 0.62, 0.9); gl:SetPoint("TOPLEFT", -9, 8); gl:SetPoint("BOTTOMRIGHT", 9, -8)
+        local ag = gl:CreateAnimationGroup(); ag:SetLooping("BOUNCE")
+        local an = ag:CreateAnimation("Alpha"); an:SetFromAlpha(0.35); an:SetToAlpha(1); an:SetDuration(1.1); an:SetSmoothing("IN_OUT")
+        ag:Play()
+        H.n = H.badge:CreateFontString(nil, "OVERLAY"); H.n:SetFont(ns.NUM or ns.FONT, 12, ""); H.n:SetTextColor(1, 1, 1)
+        H.n:SetShadowOffset(0, -1); H.n:SetShadowColor(0.35, 0.05, 0.15, 1)
+        H.n:SetPoint("CENTER", H.badge, "CENTER", 0.5, 0)
         H:SetScript("OnClick", function()
             if P and P:IsShown() then P:Hide(); P.closed = true; TabSel(false)
             else if ns.AHPostOpen then ns.AHPostOpen() end; TabSel(true) end
@@ -588,11 +595,11 @@ local function Handle()
     local n = 0
     for _, e in ipairs(list) do Decide(e); if e.state ~= "skip" and e.state ~= "done" then n = n + 1 end end
     H:Show()
-    H.n:SetText(n)
+    H.n:SetText(n > 99 and "99+" or n)
+    H.badge:SetWidth(math.max(14, math.floor(H.n:GetStringWidth() + 4)))
     H.badge:SetShown(n > 0); H.n:SetShown(n > 0)
     -- 글씨 폭 + 배지 자리만큼 탭 너비
-    if H.blizz and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, H, n > 0 and 24 or 0) end
-    H.badge:SetDrawLayer("OVERLAY", 7)
+    if H.blizz and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, H, n > 0 and (H.badge:GetWidth() + 8) or 0) end
     -- 배지는 탭 오른쪽 안쪽에 (글씨 칸 폭은 템플릿마다 달라서 탭 기준으로)
     H.badge:ClearAllPoints(); H.badge:SetPoint("RIGHT", H, "RIGHT", -10, H.blizz and 1 or 0)
     local fs = H.GetFontString and H:GetFontString()

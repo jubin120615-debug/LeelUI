@@ -294,6 +294,8 @@ local function MySkills()
     return out
 end
 ns.GatherSkills = MySkills
+-- 이 지역에 숙련 오를 자리가 하나도 없으면 거르기 없이 다 돌아요 (그때만 켜짐)
+local relax = false
 -- 뒤처진 숙련 (B1): 약초 · 채광 둘 다 있을 때 낮은 쪽 · 차이
 local function LagRaw(sk)
     sk = sk or MySkills()
@@ -303,7 +305,7 @@ local function LagRaw(sk)
 end
 -- [먼저] 단추를 켰을 때만
 local function Lag(sk)
-    if not (ns.db and ns.db.gather and ns.db.gather.lagFirst) then return nil, 0 end
+    if relax or not (ns.db and ns.db.gather and ns.db.gather.lagFirst) then return nil, 0 end
     return LagRaw(sk)
 end
 
@@ -499,7 +501,7 @@ end
 local function LvMode() return DB().lvMode == true end
 -- 숙련 모드에서 회색 (더 안 오름) 이면 길에서 빼요
 local function LvSkip(n, sk)
-    if not LvMode() then return false end
+    if relax or not LvMode() then return false end
     local k = n.kind == "herb" and "h" or "o"
     return LvColor(n.req or ReqOf(n.name), sk[k]) == "gy"
 end
@@ -509,7 +511,7 @@ local Pick0
 local function Pick(m)
     local d, sk = DB(), MySkills()
     local lag = Lag(sk)
-    local key = table.concat({ m or 0, d.selV or 0, sk.h or -1, sk.o or -1, d.lvMode and 1 or 0, d.cluster or 45, d.questie == false and 0 or 1, #Nodes(m), lag or "-" }, ":")
+    local key = table.concat({ m or 0, d.selV or 0, sk.h or -1, sk.o or -1, d.lvMode and 1 or 0, d.cluster or 45, d.questie == false and 0 or 1, #Nodes(m), lag or "-", relax and 1 or 0 }, ":")
     if pickCache and pickCache.key == key then return pickCache.list end
     local list = Pick0(m)
     -- 뒤처진 숙련 먼저: 앞선 쪽 자리는 뒤처진 쪽 자리 20m 안에 있을 때만 (가는 길 바로 옆)
@@ -667,12 +669,24 @@ NearRebuild = function()
     local here = (mm == m and wx) and { wx = wx, wy = wy } or nil
     route.list, route.cur = NearList(m, here), 1
 end
+local Recommend   -- 아래에서 채워요 (추천 지역)
 local function Start(m)
     local mm, x, y, wx, wy = Me()
     m = m or mm
     if not m then ns.Print(L("지금 자리를 알 수 없어요.")) return end
     local here = (mm == m and wx) and { wx = wx, wy = wy } or nil
+    relax = false
     route.map, route.list, route.cur, route.lap = m, NearMode() and NearList(m, here) or Build(m, here), 1, 0
+    -- 숙련 올리기 · 뒤처진 숙련 먼저로 걸렀더니 하나도 없으면: 거르기 없이 다 돌고 알려 줘요
+    if #route.list == 0 and (DB().lvMode == true or DB().lagFirst) then
+        relax = true
+        route.list = NearMode() and NearList(m, here) or Build(m, here)
+        if #route.list > 0 then
+            local rec = Recommend and Recommend()
+            local best = rec and rec[1] and rec[1].name
+            ns.Print(L("이 지역엔 숙련이 오를 자리가 없어서 다 돌아요.") .. (best and (" " .. L("숙련 올리기 좋은 곳: ") .. best) or ""))
+        end
+    end
     do  -- 이 지역이 속한 대륙 (옆 지역 지도에도 같은 길을 그리려고)
         local okC, c = pcall(C_Map.GetWorldPosFromMapPos, m, CreateVector2D(0.5, 0.5))
         route.cont = okC and type(c) == "number" and c or nil
@@ -1657,7 +1671,7 @@ local function Continent(m)
         m = info.parentMapID; i = i + 1
     end
 end
-local function Recommend()
+Recommend = function()
     local sk = MySkills()
     local lag = Lag(sk)
     local key = tostring(sk.h) .. ":" .. tostring(sk.o) .. ":" .. tostring(DB().questie) .. ":" .. tostring(lag)

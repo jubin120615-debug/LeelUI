@@ -186,7 +186,30 @@ local function InitAura(size, shape)
     end
 end
 
-local function AuraBox(f, key, filter, max, size, shape, point, x, y)
+-- 약화된 영혼 칸 (사제): 아이콘 회색 + 돌아오는 시계 (어둡게 덮인 만큼 = 남은 시간) + 남은 초
+local function InitWS(size, shape)
+    local base = InitAura(size, shape)
+    return function(btn)
+        base(btn)
+        local icon
+        for _, r in ipairs({ btn:GetRegions() }) do if r.GetDrawLayer and r:GetDrawLayer() == "ARTWORK" then icon = r end end
+        if icon then pcall(icon.SetDesaturated, icon, true) end
+        local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
+        cd:SetAllPoints(btn)
+        pcall(cd.SetSwipeTexture, cd, ns.MEDIA .. shape)
+        pcall(cd.SetSwipeColor, cd, 0.04, 0.03, 0.03, 0.8)
+        pcall(cd.SetDrawEdge, cd, false); pcall(cd.SetDrawBling, cd, true)
+        pcall(cd.SetHideCountdownNumbers, cd, false)
+        if cd.SetCountdownFont then pcall(cd.SetCountdownFont, cd, "GameFontHighlightSmallOutline") end
+        if btn.SetCooldown then pcall(btn.SetCooldown, btn, cd) end
+        -- 테두리: 하늘 → 회색 (못 거는 동안)
+        local ring = btn:CreateTexture(nil, "BACKGROUND", nil, -1)
+        ring:SetTexture(ns.MEDIA .. shape); ring:SetVertexColor(0.75, 0.75, 0.75, 0.9)
+        ring:SetPoint("TOPLEFT", -2.5, 2.5); ring:SetPoint("BOTTOMRIGHT", 2.5, -2.5)
+    end
+end
+
+local function AuraBox(f, key, filter, max, size, shape, point, x, y, initFn)
     local ok, cont = pcall(CreateFrame, "AuraContainer", nil, f.top, "CustomAuraContainerTemplate")
     if not ok or not cont then return end
     local ok2 = pcall(function()
@@ -200,7 +223,7 @@ local function AuraBox(f, key, filter, max, size, shape, point, x, y)
             maxFrameCount = max,
             sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Expiration or 0,
             sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal or 0,
-            initializeFrame = InitAura(size, shape),
+            initializeFrame = (initFn or InitAura)(size, shape),
             layout = { elementSpacing = 3, elementWidth = size, elementHeight = size },
         })
         cont:SetUnit(f.unit)
@@ -643,7 +666,13 @@ local function CreateMember(parent, i, unit, preview)
 
     -- 내가 건 버프 (왼쪽 아래) · 해제할 디버프는 오른쪽 위 해제 칸이 대신 보여 줘요 (게임 디버프 칸은 안 보이게 · 있는지 확인용)
     if not preview then
-    f.buffs = AuraBox(f, "leelMine", "HELPFUL|PLAYER", 3, BSIZE, "mm_squircle", "BOTTOMLEFT", PAD, PAD + 4)
+    -- 사제: 맨 앞 칸 = 약화된 영혼 (내가 건 보호막이 깨져도 다시 못 거는 동안 · 회색 + 돌아오는 시계) · 내 버프는 한 칸 뒤로
+    local wsX = 0
+    if select(2, UnitClass("player")) == "PRIEST" and not Modern() and ns.db.partyWS ~= false then
+        f.ws = AuraBox(f, "leelWS", "HARMFUL|PLAYER", 1, BSIZE, "mm_squircle", "BOTTOMLEFT", PAD, PAD + 4, InitWS)
+        if f.ws then wsX = BSIZE + 4 end
+    end
+    f.buffs = AuraBox(f, "leelMine", "HELPFUL|PLAYER", 3, BSIZE, "mm_squircle", "BOTTOMLEFT", PAD + wsX, PAD + 4)
     f.debuffs = AuraBox(f, "leelDispel", "HARMFUL|RAID", 2, DSIZE, "mm_squircle", "TOPRIGHT", -PAD + 2, -PAD + 2)
     if f.debuffs then f.debuffs:SetAlpha(0) end
     end
@@ -2139,6 +2168,7 @@ end
 local function UpdateAuras(f)
     if f.debuffs then pcall(f.debuffs.UpdateAllAuras, f.debuffs) end
     if f.buffs then pcall(f.buffs.UpdateAllAuras, f.buffs) end
+    if f.ws then pcall(f.ws.UpdateAllAuras, f.ws) end
     C_Timer.After(0, function() UpdateDispel(f) end)
 end
 
@@ -2262,6 +2292,7 @@ function ns:ApplyPartyCells()
             f.val:SetFont(ns.NUM, vs, "OUTLINE")
             end
             if f.buffs then f.buffs:SetShown(auras) end
+            if f.ws then f.ws:SetShown(auras) end
             if f.debuffs then f.debuffs:SetShown(auras) end
             if not ns.party.preview then UpdateAll(f) end
         end
@@ -2687,6 +2718,7 @@ local function RaidSkin(f)
     f.chips = {}
     if f.hotPh then for _, ph in ipairs(f.hotPh) do ph:Hide() end; f.hotPh = nil end
     if f.buffs then f.buffs:Hide(); f.buffs = nil end
+    if f.ws then f.ws:Hide(); f.ws = nil end
     for _, v in ipairs(f.slots or {}) do v:SetScale(0.66) end
 end
 
