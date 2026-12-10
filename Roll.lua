@@ -886,6 +886,26 @@ local function MakeCard(i)
     f.name:SetWidth(W - 28 - PADX * 2 - 8 - 96); f.name:SetJustifyH("LEFT"); f.name:SetWordWrap(false)
     f.why = ns.Font(f, 10); f.why:SetPoint("TOPLEFT", f.name, "BOTTOMLEFT", 0, -3)
     f.why:SetWidth(W - 28 - PADX * 2 - 8 - 96); f.why:SetJustifyH("LEFT"); f.why:SetWordWrap(false)
+    -- 공대 선입 짐작 줄: 누르면 맞아요 (오른쪽 = 아니에요)
+    f.whyBtn = CreateFrame("Button", nil, f); f.whyBtn:SetAllPoints(f.why); f.whyBtn:Hide()
+    f.whyBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    f.whyBtn:SetScript("OnClick", function(self, btn)
+        local e = f.e
+        if e and e.link and ns.SunipRaidConfirm and ns.SunipRaidConfirm(e.link, btn ~= "RightButton") then
+            e.rec, e.whyCol, e.why = Recommend(e)
+            self:Hide()
+            f.why:SetText(e.why or ""); local c = e.whyCol or TXT_SIDE; f.why:SetTextColor(c[1], c[2], c[3])
+            f.need.isRec = e.rec == "need"; f.greed.isRec = e.rec == "greed"; f.pass.isRec = e.rec == "pass"
+            ns.RollSegPaint(f.need); ns.RollSegPaint(f.greed); ns.RollSegPaint(f.pass)
+        end
+    end)
+    f.whyBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(ns.L("공대 선입 맞추기"), 1, 1, 1)
+        GameTooltip:AddLine(ns.L("왼쪽 클릭 = 맞아요 (다음부터 바로) · 오른쪽 클릭 = 아니에요"), 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    f.whyBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- 단추 셋
     f.need = SegBtn(f, PINK, "roll_btn_need", "입찰")
     f.greed = SegBtn(f, GOLD, "roll_btn_greed", "차비")
@@ -1400,6 +1420,8 @@ local function Paint(f)
         f.why:SetJustifyV("TOP")
         local col = e.whyCol or TXT_SIDE
         f.why:SetText(e.why or ""); f.why:SetTextColor(col[1], col[2], col[3])
+        f.e = e
+        f.whyBtn:SetShown(e.link and ns.SunipRaidGuessOf and ns.SunipRaidGuessOf(e.link) and true or false)
         local can = e.canNeed ~= false
         f.need:SetAlpha(can and 1 or 0.35); f.need:EnableMouse(can)
         f.need.isRec = e.rec == "need"; f.greed.isRec = e.rec == "greed"; f.pass.isRec = e.rec == "pass"

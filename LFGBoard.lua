@@ -209,6 +209,8 @@ end
 -- 글 모으기
 ----------------------------------------------------------------------
 local posts = {}   -- [짧은 이름] = { who, key, text, need, method, items, t, class }
+local bposts = {}  -- 블리자드 파티장과 귓속말할 때 쓰는 같은 모양 (채널 글이 있으면 그걸 써요)
+local function PostOf(w) return w and (posts[w] or bposts[w]) or nil end
 ns.LFGPosts = function() return posts end   -- 시험용
 local blz = {}     -- 블리자드 목록: { id, who, key, members{class}, n, max, need, age, t }
 local Refresh, ToastCheck
@@ -220,7 +222,10 @@ local function OnChannel(text, author, chName, baseName, guid)
     if Secret(text) or Secret(author) or type(text) ~= "string" or type(author) ~= "string" then return end
     local base = (type(baseName) == "string" and not Secret(baseName)) and baseName or chName
     if type(base) ~= "string" or Secret(base) then return end
-    if not (base:find("파티찾기", 1, true) or base:find("LookingForGroup", 1, true)) then return end
+    local isLFG = base:find("파티찾기", 1, true) or base:find("LookingForGroup", 1, true)
+    -- 르엘 던전 설정: 거래 채널 파티 글도 읽기 (사고팔기 글은 아래에서 걸러요)
+    local isTrade = not isLFG and ns.db and ns.db.dungeon and ns.db.dungeon.readTrade and (base:find("거래", 1, true) or base:find("Trade", 1, true))
+    if not (isLFG or isTrade) then return end
     local n = Norm(text)
     -- 퀘스트 · 아이템 링크 안의 이름은 던전으로 보지 않아요 ("[스트롬의 인장]" 같은)
     local bare = Norm((text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h.-|h", " ")))
@@ -289,9 +294,14 @@ local function ReadBlzRaw()
                 local base = { id = id, members = {}, n = nm, age = ag, t = time() }
                 local leader = r.leaderName
                 base.who = (type(leader) == "string" and not Secret(leader)) and Short(leader) or nil
+                base.full = (type(leader) == "string" and not Secret(leader)) and leader or nil
+                -- 블리자드 글의 메모 (제목 · 설명) · 숨겨진 값이면 안 써요
+                local function Txt(v) if type(v) == "string" and not Secret(v) and v ~= "" then return v end end
+                base.note = Txt(r.comment); base.title = Txt(r.name)
+                if base.note and base.title and base.note == base.title then base.title = nil end
                 if base.who and base.who == Me() then keys = {} end   -- 내 블리자드 등록은 목록에서 빼요
                 local soloRole
-                for i2 = 1, math.min(5, nm) do
+                for i2 = 1, math.min(40, nm) do   -- 공대 모집도 파티원 직업을 다 읽어요 (점 표시)
                     local okP, pi = pcall(C_LFGList.GetSearchResultPlayerInfo, id, i2)
                     if okP and type(pi) == "table" then
                         local c = pi.classFilename
@@ -326,6 +336,13 @@ local function ReadBlzRaw()
                     end
                 else
                     local okC, mc = pcall(C_LFGList.GetSearchResultMemberCounts, id)
+                    -- 지금 파티 구성 (탱 · 힐 · 딜 수) · 블리자드 창처럼 공대 모집에도 보여 줘요
+                    if okC and type(mc) == "table" then
+                        local t, h, d = mc.TANK, mc.HEALER, mc.DAMAGER
+                        if type(t) == "number" and type(h) == "number" and type(d) == "number" and not (Secret(t) or Secret(h) or Secret(d)) then
+                            base.roles = { T = t, H = h, D = d }
+                        end
+                    end
                     if okC and type(mc) == "table" and nm <= 5 then
                         local t, h, d = mc.TANK or 0, mc.HEALER or 0, mc.DAMAGER or 0
                         if Secret(t) or Secret(h) or Secret(d) then t, h, d = 1, 1, 3 end
@@ -433,7 +450,7 @@ local function RR2(...) return Smooth(ns.RoundRect(...)) end
 -- 장밋빛 실선 (칸 사이 · 줄 사이 · 입력칸 밑줄)
 local function Rule(parent, a, layer)
     local t = parent:CreateTexture(nil, layer or "ARTWORK"); t:SetTexture(ns.WHITE)
-    t:SetVertexColor(0.94, 0.65, 0.72, a or 0.15)
+    t:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], a or 0.15)
     return t
 end
 local function Under(f, a)
@@ -513,6 +530,39 @@ local function NeedHolder(parent)
 end
 
 local function OpenChat(p) end   -- 아래에서
+-- 블리자드 파티에 신청 (게임 신청 창 → 안 되면 바로 신청)
+local function ApplyBlz(e)
+    -- 1) 게임 신청 창 (파티 찾기 창이 아직 안 불러져 있으면 먼저 불러요)
+    if not (LFGListApplicationDialog_Show and LFGListApplicationDialog) then
+        local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
+        if load then
+            for _, a in ipairs({ "Blizzard_GroupFinder_VanillaStyle", "Blizzard_GroupFinder", "Blizzard_LookingForGroup", "Blizzard_LFGList" }) do pcall(load, a) end
+        end
+    end
+    if LFGListApplicationDialog_Show and LFGListApplicationDialog then
+        local ok = pcall(LFGListApplicationDialog_Show, LFGListApplicationDialog, e.id)
+        if ok then return end
+    end
+    -- 2) 창 없이 바로 신청 (내 역할: 파티 찾기에 정해 둔 역할 · 없으면 공격)
+    if C_LFGList and C_LFGList.ApplyToGroup and e.id then
+        local _, tank, heal, dps = false, false, false, false
+        if GetLFGRoles then _, tank, heal, dps = GetLFGRoles() end
+        if not (tank or heal or dps) then dps = true end
+        local ok = pcall(C_LFGList.ApplyToGroup, e.id, tank and true or false, heal and true or false, dps and true or false)
+        if not ok then ok = pcall(C_LFGList.ApplyToGroup, e.id, "", tank and true or false, heal and true or false, dps and true or false) end
+        if ok then P(L("신청했어요. 파티장이 받아 주면 초대가 와요.")); return end
+    end
+    P(L("게임 파티 찾기 창에서 신청해 주세요 (이 판에선 바로 신청 창을 못 열어요)"))
+end
+-- 블리자드 파티장과 귓속말할 때 쓰는 글 모양 (채널 글이 있으면 그걸)
+local function BlzPost(e)
+    local p = posts[e.who]
+    if p then return p end
+    local note = e.title and e.note and (e.title .. "  ·  " .. e.note) or e.note or e.title
+    p = { who = e.who, full = e.full or e.who, key = e.key, text = note or "", need = e.need or {}, method = nil, items = {}, t = time(), class = (e.members and e.members[1] ~= "?" and e.members[1]) or nil, blz = true, e = e }
+    bposts[e.who] = p
+    return p
+end
 local PaintRight                  -- 오른쪽 칸 (아래에서)
 
 -- 목록 한 줄 (블리자드 · 채널 · 혼자 모두 같은 틀)
@@ -686,14 +736,23 @@ local function PaintBlz(r, e, pairWith)
         tt:SetText(e.who or "?", ClassRGB(e.members[1] ~= "?" and e.members[1] or nil))
         tt:AddLine(L("블리자드 파티") .. ", " .. Ago(e.age), C.tx3[1], C.tx3[2], C.tx3[3])
         if #cls > 0 then tt:AddLine(table.concat(cls, ", "), C.tx[1], C.tx[2], C.tx[3], true) end
+        if e.title then tt:AddLine(e.title, C.acc[1], C.acc[2], C.acc[3], true) end
+        if e.note then tt:AddLine(e.note, C.tx[1], C.tx[2], C.tx[3], true) end
     end
-    Act(r, L("신청"), function()
-        if LFGListApplicationDialog_Show and LFGListApplicationDialog then
-            local ok = pcall(LFGListApplicationDialog_Show, LFGListApplicationDialog, e.id)
-            if ok then return end
-        end
-        P(L("게임 파티 찾기 창에서 신청해 주세요 (이 판에선 바로 신청 창을 못 열어요)"))
-    end)
+    Act(r, L("신청"), function() ApplyBlz(e) end)
+    -- 블리자드 글 메모 한 줄 + [귓속말] (신청 말고 먼저 물어보기)
+    local note = e.title and e.note and (e.title .. "  ·  " .. e.note) or e.note or e.title
+    r:SetHeight(68)
+    r.btn:ClearAllPoints(); r.btn:SetPoint("TOPRIGHT", -10, -7)
+    if note then
+        r.desc2:ClearAllPoints(); r.desc2:SetPoint("TOPLEFT", 10, -48)
+        r.desc2:SetText(note); r.desc2:Show()
+    end
+    if e.who then
+        r.btn2:Label(L("귓속말")); r.btn2:SetWidth(58); r.btn2:Hot(false)
+        r.btn2:ClearAllPoints(); r.btn2:SetPoint("TOPRIGHT", -10, -36); r.btn2:Show()
+        r.btn2:SetScript("OnClick", function() OpenChat(BlzPost(e)) end)
+    end
     -- 같은 사람이 채널에도 올렸으면 한 덩어리: 이름 한 번 · 블리자드 줄 + 채널 줄 · [신청] [귓속말]
     if pairWith then
         local p = pairWith
@@ -914,7 +973,17 @@ local function TextBtn(parent, label, size, col)
     return b
 end
 
+local function WowPaint()
+    -- 르엘 던전 창이 와우 모양이면: 분홍 유리 → 와우 금색 · 어두운 갈색 (창을 처음 만들 때 한 번)
+    if not (ns.WowOn and ns.WowOn()) or C.wow then return end
+    C.wow = true
+    C.acc = { 1, 0.82, 0 }; C.edge = { 1, 0.93, 0.75 }; C.ink = { 0.2, 0.12, 0.02 }
+    C.bg = { 0.07, 0.06, 0.05 }; C.left = { 0.085, 0.07, 0.055 }; C.raise = { 0.17, 0.13, 0.08 }
+    C.tx2 = { 0.86, 0.8, 0.68 }; C.tx3 = { 0.6, 0.55, 0.45 }
+    PINK[1], PINK[2], PINK[3] = 1, 0.82, 0
+end
 local function Build()
+    WowPaint()
     RW = W - LW - 16 - CW - 1
     RRW = RW - TLW
     F = CreateFrame("Frame", "LeelUI_LFGBoard", UIParent)
@@ -923,6 +992,7 @@ local function Build()
     if pt then F:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4]) else F:SetPoint("RIGHT", UIParent, "RIGHT", -380, 40) end
     -- 창 왼쪽 위를 화면 픽셀에 딱 맞춰요 (반 픽셀에 걸리면 창 전체가 흐려져요)
     F.Snap = function()
+        if F.leelDocked then return end   -- 르엘 던전 창 안에 붙어 있을 땐 그 창 자리를 따라가요
         local e = F:GetEffectiveScale()
         local l, t = F:GetLeft(), F:GetTop()
         if not (l and t and e and e > 0) then return end
@@ -1040,8 +1110,8 @@ local function Build()
     F.status = Font(F, 10.5, C.tx3); F.status:SetPoint("BOTTOMLEFT", LW + 18, 11)
     F.when = Font(F, 10.5, C.tx3); F.when:SetPoint("BOTTOMRIGHT", -(CW + 1 + 14), 11)
     tinsert(UISpecialFrames, "LeelUI_LFGBoard")
-    F:SetScript("OnShow", function() F.Snap(); ReadBlz(); Refresh(); if M then M:Show(); PaintRight() end; if ns.LFGPillUpdate then ns.LFGPillUpdate() end end)
-    F:SetScript("OnHide", function() if M then M:Hide() end; if ns.LFGPillUpdate then ns.LFGPillUpdate() end end)
+    F:SetScript("OnShow", function() F.Snap(); ReadBlz(); Refresh(); if M and not M.hosted then M:Show(); PaintRight() end; if ns.LFGPillUpdate then ns.LFGPillUpdate() end end)
+    F:SetScript("OnHide", function() if M and not M.hosted then M:Hide() end; if ns.LFGPillUpdate then ns.LFGPillUpdate() end end)
     -- 블리자드 검색 기억 ([새로 찾기]로 다시)
     if C_LFGList and C_LFGList.Search then
         hooksecurefunc(C_LFGList, "Search", function(...) F.lastSearch = { ... } end)
@@ -1608,10 +1678,10 @@ local function BuildChat()
     M.mt[1]:SetPoint("TOPLEFT", 16, -13)
     M.mt[2]:SetPoint("LEFT", M.mt[1], "RIGHT", 18, 0)
     local x = TextBtn(M, "×", 16, C.tx3); x:SetPoint("TOPRIGHT", -10, -10)
-    x:SetScript("OnClick", function() F:Hide() end)
+    x:SetScript("OnClick", function() if M.hosted then M:Hide() else F:Hide() end end)
     -- 내려놓기: 보드를 접고 화면 위 작은 알약으로 (모집 글이 있을 때만 보여요)
     local dn = TextBtn(M, L("내려놓기"), 11, C.tx3); dn:SetPoint("RIGHT", x, "LEFT", -6, 0)
-    dn:SetScript("OnClick", function() F:Hide() end)
+    dn:SetScript("OnClick", function() if M.hosted then if ns.DungeonClose then ns.DungeonClose() end else F:Hide() end end)
     dn:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText(L("내려놓기"), 1, 1, 1)
         GameTooltip:AddLine(L("모집은 그대로 두고 보드만 접어요 · 화면 위 알약에서 인원 · 시간 · 귓속말을 봐요"), 0.8, 0.75, 0.73, true)
@@ -1633,11 +1703,34 @@ local function BuildChat()
     M.sub = Font(M.head, 10.5, C.tx3); M.sub:SetPoint("LEFT", M.who, "RIGHT", 7, 0); M.sub:SetWordWrap(false)
     M.inv = OBtn(M.head, 26); M.inv:Label(L("초대")); M.inv:SetPoint("TOPRIGHT", -14, -12)
     M.inv:SetScript("OnClick", function()
-        local p = chatWith and posts[chatWith]
+        local p = PostOf(chatWith)
         Invite(p and p.full or chatWith)
     end)
     local hl = ch:CreateTexture(nil, "ARTWORK"); hl:SetTexture(ns.WHITE); hl:SetHeight(1); hl:SetPoint("TOPLEFT", 0, -42); hl:SetPoint("TOPRIGHT", 0, -42); hl:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 0.12)
     M.msgs = CreateFrame("Frame", nil, mn); M.msgs:SetPoint("TOPLEFT", 10, -8); M.msgs:SetPoint("BOTTOMRIGHT", -10, 88); M.msgs:SetClipsChildren(true)
+    -- W2: 대화창 맨 위 「이 글에 귓말 중」 카드 (이름 · 던전 · 인원 · 글 · [신청])
+    local cd = CreateFrame("Frame", nil, mn); cd:SetPoint("TOPLEFT", 8, -6); cd:SetPoint("TOPRIGHT", -8, -6); cd:SetHeight(92)
+    cd.bg = cd:CreateTexture(nil, "BACKGROUND"); cd.bg:SetTexture(ns.WHITE); cd.bg:SetAllPoints(); cd.bg:SetVertexColor(C.raise[1], C.raise[2], C.raise[3], 1)
+    cd.ln = {}
+    for i = 1, 4 do cd.ln[i] = cd:CreateTexture(nil, "BORDER"); cd.ln[i]:SetTexture(ns.WHITE); cd.ln[i]:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 0.6) end
+    cd.ln[1]:SetPoint("TOPLEFT"); cd.ln[1]:SetPoint("TOPRIGHT"); cd.ln[1]:SetHeight(1)
+    cd.ln[2]:SetPoint("BOTTOMLEFT"); cd.ln[2]:SetPoint("BOTTOMRIGHT"); cd.ln[2]:SetHeight(1)
+    cd.ln[3]:SetPoint("TOPLEFT"); cd.ln[3]:SetPoint("BOTTOMLEFT"); cd.ln[3]:SetWidth(1)
+    cd.ln[4]:SetPoint("TOPRIGHT"); cd.ln[4]:SetPoint("BOTTOMRIGHT"); cd.ln[4]:SetWidth(1)
+    cd.h = Font(cd, 10.5, C.acc); cd.h:SetPoint("TOPLEFT", 8, -6); cd.h:SetText(L("이 글에 귓말 중"))
+    cd.src = Font(cd, 10.5, C.tx3); cd.src:SetPoint("TOPRIGHT", -8, -6); cd.src:SetJustifyH("RIGHT")
+    cd.nm = Font(cd, 12.5, C.tx); cd.nm:SetPoint("TOPLEFT", 8, -22); cd.nm:SetWordWrap(false); cd.nm:SetJustifyH("LEFT")
+    cd.dn = Font(cd, 11, C.tx2); cd.dn:SetPoint("LEFT", cd.nm, "RIGHT", 6, 0); cd.dn:SetWordWrap(false)
+    cd.dots = {}
+    for k = 1, 5 do local d = cd:CreateTexture(nil, "ARTWORK"); d:SetTexture(MEDIA .. "circle"); d:SetSize(8, 8); cd.dots[k] = d end
+    cd.tx = Font(cd, 11.5, C.tx); cd.tx:SetPoint("TOPLEFT", 8, -40); cd.tx:SetPoint("RIGHT", cd, "RIGHT", -8, 0)
+    cd.tx:SetJustifyH("LEFT"); cd.tx:SetWordWrap(true); if cd.tx.SetMaxLines then cd.tx:SetMaxLines(2) end
+    cd.ap = OBtn(cd, 22); cd.ap:Label(L("신청")); cd.ap:SetWidth(54); cd.ap:SetPoint("BOTTOMLEFT", 6, 5)
+    cd.go = OBtn(cd, 22); cd.go:Label(L("목록에서 보기")); cd.go:SetWidth(96); cd.go:SetPoint("LEFT", cd.ap, "RIGHT", 6, 0)
+    cd.inv = OBtn(cd, 22); cd.inv:Label(L("초대")); cd.inv:SetWidth(50); cd.inv:SetPoint("BOTTOMRIGHT", -6, 5)
+    cd.inv:SetScript("OnClick", function() local p = PostOf(chatWith); Invite(p and p.full or chatWith) end)
+    cd:Hide()
+    M.card = cd
     -- 빠른 답장 = 입력칸 위 작은 칩 한 줄
     for i = 1, 3 do
         local b = CreateFrame("Button", nil, mn); b:SetHeight(26)
@@ -1651,7 +1744,7 @@ local function BuildChat()
     -- 입력 (둥근 칸) + 보내기 동그라미
     local function SendNow()
         local tx = M.eb:GetText(); M.eb:SetText("")
-        local p = chatWith and posts[chatWith]
+        local p = PostOf(chatWith)
         local n = p and p.full or chatWith
         if n and tx and tx ~= "" then Whisper(tx, n) end
     end
@@ -1770,7 +1863,7 @@ end
 local function HideBubble(b) b:Hide(); b.av:Hide(); b.ini:Hide(); b.time:Hide(); b.lab:Hide() end
 -- 대화 상대의 르엘 메신저 기록 · 안 읽은 말 수
 function R.Cv(who)
-    local p = posts[who]
+    local p = PostOf(who)
     local key = ns.MsgrKeyOf and ns.MsgrKeyOf(p and p.full or who)
     return key and ns.MsgrDB and ns.MsgrDB().convs[key] or nil
 end
@@ -1782,7 +1875,7 @@ end
 local wcls = {}
 function R.Cls(who)
     if not who then return nil end
-    local p = posts[who]
+    local p = PostOf(who)
     if p and p.class then return p.class end
     if wcls[who] then return wcls[who] end
     local cv = R.Cv(who)
@@ -1841,9 +1934,9 @@ function PaintChat()
     if not M then return end
     local has = #chatTabs > 0
     if has and not chatWith then chatWith = chatTabs[1] end
-    M.rail:SetShown(has); M.main:SetShown(has); M.head:SetShown(has); M.empty:SetShown(not has)
+    M.rail:SetShown(has and not M.hosted); M.main:SetShown(has); M.head:SetShown(has and not M.hosted); M.empty:SetShown(not has)
     if not has then return end
-    local p = chatWith and posts[chatWith]
+    local p = PostOf(chatWith)
     M.seen[chatWith] = #R.Conv(chatWith)
     -- 기둥
     for _, a in ipairs(M.avs) do a:Hide() end
@@ -1869,6 +1962,48 @@ function PaintChat()
     M.who:SetWidth(math.min(M.who:GetStringWidth() or 80, 110))
     M.sub:SetText(p and R.ShortD(p.key) or L("귓속말"))
     M.sub:SetWidth(math.max(30, CW - 30 - M.who:GetWidth() - 7 - M.inv:GetWidth() - 10))
+    -- W2 카드: 무엇에 귓말 중인지
+    local cd = M.card
+    local showCard = p and p.key and true or false
+    if showCard then
+        local e = p.e
+        if not e and p.blz == nil then for _, x in ipairs(blz) do if x.who == p.who and not x.solo then e = x break end end end
+        local a = time() - (p.t or time())
+        cd.src:SetText(((p.blz or (e and not posts[p.who])) and L("블리자드") or L("채널")) .. " · " .. Ago(a))
+        cd.nm:SetText(p.who or "?"); cd.nm:SetTextColor(ClassRGB(p.class))
+        cd.nm:SetWidth(math.min(cd.nm:GetStringWidth() or 80, 120))
+        local nn = e and tonumber(e.n)
+        cd.dn:SetText(R.ShortD(p.key) .. (nn and ("  " .. L("파티") .. " " .. (nn > 5 and (L("%d명")):format(nn) or (nn .. "/5"))) or ""))
+        for _, d in ipairs(cd.dots) do d:Hide() end
+        if e and nn and nn <= 5 then
+            local dx = (cd.nm:GetWidth() or 60) + 14 + (cd.dn:GetStringWidth() or 60) + 8
+            for k = 1, 5 do
+                local d = cd.dots[k]
+                d:ClearAllPoints(); d:SetPoint("TOPLEFT", cd, "TOPLEFT", dx + (k - 1) * 11, -25)
+                local c = e.members and e.members[k]
+                if c then local cr, cg, cb = ClassRGB(c ~= "?" and c or nil); d:SetVertexColor(cr, cg, cb, 1) else d:SetVertexColor(0.25, 0.21, 0.2, 1) end
+                d:Show()
+            end
+        end
+        local txt = Clean(p.text or "")
+        cd.tx:SetText(txt ~= "" and txt or L("(메모 없음)"))
+        local th = math.min(cd.tx:GetStringHeight() or 14, 30)
+        cd:SetHeight(40 + th + 32)
+        cd.ap:SetShown(e and true or false)
+        cd.ap:SetScript("OnClick", function() if e then ApplyBlz(e) end end)
+        cd.go:ClearAllPoints()
+        if e then cd.go:SetPoint("LEFT", cd.ap, "RIGHT", 6, 0) else cd.go:SetPoint("BOTTOMLEFT", 6, 5) end
+        cd.go:SetScript("OnClick", function()
+            sel = p.key
+            if ns.DungeonSelect then ns.DungeonSelect(p.key) end
+            if Refresh and F and F:IsShown() then Refresh() end
+        end)
+        cd:Show()
+        M.msgs:ClearAllPoints(); M.msgs:SetPoint("TOPLEFT", 10, -(cd:GetHeight() + 14)); M.msgs:SetPoint("BOTTOMRIGHT", -10, 88)
+    else
+        cd:Hide()
+        M.msgs:ClearAllPoints(); M.msgs:SetPoint("TOPLEFT", 10, -8); M.msgs:SetPoint("BOTTOMRIGHT", -10, 88)
+    end
     -- 빠른 답장 칩
     local qs = {}
     local role = MyRole()
@@ -1877,7 +2012,7 @@ function PaintChat()
     local cls = select(1, UnitClass("player"))
     qs[#qs + 1] = (L("%d %s %s예요")):format(UnitLevel("player") or 60, cls or "", L(role == "T" and "탱커" or role == "H" and "힐러" or "딜러"))
     local x = 10
-    local maxX = CW - 52 - 10
+    local maxX = CW - (M.hosted and 0 or 52) - 10
     for i, b in ipairs(M.quick) do
         local text = qs[i]
         b:Hide()
@@ -1895,13 +2030,13 @@ function PaintChat()
     -- 말풍선: 채널 글(맨 처음) + 귓속말 기록 · 최신이 아래
     for _, b in ipairs(M.bubs) do HideBubble(b) end
     local items = {}
-    if p then items[#items + 1] = { post = true, x = Clean(p.text), t = p.t } end
+    if p and not showCard and Clean(p.text or "") ~= "" then items[#items + 1] = { post = true, x = Clean(p.text), t = p.t } end
     local lines = R.Conv(chatWith)
     for i = math.max(1, #lines - 14), #lines do
         local ln = lines[i]
         if ln and not ln.sys and type(ln.x) == "string" and not Secret(ln.x) then items[#items + 1] = { me = ln.me, x = ln.x, t = ln.t } end
     end
-    local W2 = (CW - 52) - 20
+    local W2 = (CW - (M.hosted and 0 or 52)) - 20
     local maxH = M.msgs:GetHeight() or 300
     local y, n = 0, 0
     for k = #items, 1, -1 do
@@ -1987,6 +2122,10 @@ function PaintRight()
     for _, w in ipairs(chatTabs) do un = un + R.Unread(w) end
     M.mt[1].t:SetText(L("대화") .. (un > 0 and (" |cfff0a6b8" .. un .. "|r") or (#chatTabs > 0 and (" " .. #chatTabs) or "")))
     M.chat:SetShown(mode == "chat"); M.post:SetShown(mode == "post")
+    if M.ttl then
+        M.ttl:SetShown(M.hosted and true or false)
+        M.ttl:SetText(mode == "chat" and L("귓속말 대화") or L("내 파티 올리기"))
+    end
     if mode == "chat" then PaintChat() else PaintPost() end
 end
 
@@ -1995,6 +2134,7 @@ function OpenChat(p)
     chatWith = p.who
     for i = #chatTabs, 1, -1 do if chatTabs[i] == p.who then table.remove(chatTabs, i) end end
     table.insert(chatTabs, 1, p.who)
+    if M.hosted then for i = #chatTabs, 2, -1 do table.remove(chatTabs, i) end end   -- 르엘 던전: 대화 상대는 한 사람
     while #chatTabs > 8 do table.remove(chatTabs) end
     M.mode = "chat"
     M:Show()
@@ -2199,7 +2339,7 @@ local function PillBuild()
     Pill = p
 end
 function ns.LFGPillUpdate()
-    if F and F:IsShown() then if Pill then Pill.ag:Stop(); Pill.seenWh = (MyLive() or {}).wh or 0; Pill:Hide() end return end
+    if (F and F:IsShown()) or (ns.DungeonShown and ns.DungeonShown()) then if Pill then Pill.ag:Stop(); Pill.seenWh = (MyLive() or {}).wh or 0; Pill:Hide() end return end
     if not MyLive() then if Pill then Pill:Hide() end return end
     if not Pill then PillBuild() end
     Pill:Paint()
@@ -2234,3 +2374,111 @@ SlashCmdList.LEELLFGB = function(msg)
     end
     ns.LFGBoardToggle()
 end
+
+----------------------------------------------------------------------
+-- 르엘 던전 창이 불러요: 던전 하나의 파티 글 · 고르기 · 신청 · 귓속말
+----------------------------------------------------------------------
+function ns.LFGPostsFor(key)
+    local out = {}
+    if not key then return out end
+    local now = time()
+    for _, p in pairs(posts) do
+        if p.key == key and now - (p.t or 0) <= EXPIRE then
+            out[#out + 1] = { kind = "c", who = p.who, text = p.text, class = p.class, t = p.t, post = p, need = p.need, method = p.method and METHOD_NAME[p.method] }
+        end
+    end
+    for _, e in ipairs(blz) do
+        if e.key == key and e.who then
+            local note = e.title and e.note and (e.title .. "  ·  " .. e.note) or e.note or e.title
+            local cls = e.members and e.members[1] ~= "?" and e.members[1] or nil
+            if e.solo then
+                out[#out + 1] = { kind = "s", who = e.who, text = note or "", class = cls, t = now - (tonumber(e.age) or 0), lv = e.lv, offer = e.offerSet or (e.offer and { [e.offer] = 1 }) or {}, e = e }
+            else
+                out[#out + 1] = { kind = "b", who = e.who, text = note or "", class = cls, t = now - (tonumber(e.age) or 0), n = e.n, max = e.max, need = e.need, roles = e.roles, e = e }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return (a.t or 0) > (b.t or 0) end)
+    return out
+end
+function ns.LFGSelect(key)
+    sel = key; scroll = 0
+    if F and F:IsShown() and Refresh then Refresh() end
+    if M and M:IsShown() and M.mode == "post" then PaintRight() end
+end
+function ns.LFGApply(item) if item and item.e then ApplyBlz(item.e) end end
+function ns.LFGWhisper(item)
+    if not item then return end
+    local p = item.post or (item.e and BlzPost(item.e))
+    if not p then return end
+    ns.LFGBoardOpen()
+    OpenChat(p)
+end
+function ns.LFGSearchNow() pcall(ReadBlz) end
+
+-- 르엘 던전 창 안에 대화 · 모집 글 칸을 붙여요 (오른쪽 칸)
+function ns.LFGHostChat(parent)
+    local fresh = not F
+    if not F then Build() end
+    if not M then BuildChat() end
+    -- 예전 파티 찾기 판은 만들기만 하고 숨겨요 (르엘 던전 창이 대신 보여 줘요)
+    if fresh or (ns.DungeonHubOn and ns.DungeonHubOn()) then F:Hide() end
+    if M.hosted == parent then return M end
+    M.hosted = parent
+    M:SetParent(parent)
+    M:ClearAllPoints()
+    M:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, 0); M:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0)
+    M:SetWidth(CW)
+    M:SetFrameLevel(parent:GetFrameLevel() + 20)
+    -- 대화 · 모집 글을 따로: 위 탭 대신 제목 한 줄 · 대화 상대는 한 사람 (동그라미 기둥 없이)
+    for _, b in ipairs(M.mt) do b:Hide() end
+    if not M.ttl then
+        M.ttl = Font(M, 13.5, C.acc); M.ttl:SetPoint("TOPLEFT", 14, -14)
+        local ul = M:CreateTexture(nil, "ARTWORK"); ul:SetTexture(ns.WHITE); ul:SetHeight(1)
+        ul:SetPoint("TOPLEFT", 8, -36); ul:SetPoint("TOPRIGHT", -8, -36); ul:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 0.35)
+    end
+    M.rail:Hide()
+    M.main:ClearAllPoints(); M.main:SetPoint("TOPLEFT", M.chat, "TOPLEFT", 0, 0); M.main:SetPoint("BOTTOMRIGHT", M.chat, "BOTTOMRIGHT", 0, 0)
+    if not M.hbg then
+        M.hbg = M:CreateTexture(nil, "BACKGROUND", nil, -7); M.hbg:SetTexture(ns.WHITE); M.hbg:SetAllPoints()
+        M.hbg:SetVertexColor(C.bg[1], C.bg[2], C.bg[3], 1)
+    end
+    M:Hide()
+    return M
+end
+-- 모집 글 쓰기 칸 열기 (그 던전으로)
+function ns.LFGPost(key)
+    if not M then return end
+    if key then sel = key end
+    M.mode = "post"; M:Show(); PaintRight()
+end
+function ns.LFGInvite(item)
+    if not item then return end
+    Invite((item.e and item.e.full) or item.who)
+end
+function ns.LFGSearchClick() if F then Search() end end
+function ns.LFGRoleText(need)
+    if type(need) ~= "table" then return "" end
+    local o = {}
+    for _, k in ipairs({ "T", "H", "D" }) do
+        local v = need[k]
+        if v and v ~= 0 then o[#o + 1] = L(ROLE_NAME[k] or k) .. ((type(v) == "number" and v > 1) and v or "") end
+    end
+    return table.concat(o, " ")
+end
+function ns.LFGCurrentSel() return sel end
+function ns.LFGChatOpen()
+    if not M then return end
+    M.mode = "chat"; M:Show(); PaintRight()
+end
+function ns.LFGUnread()
+    local un = 0
+    for _, w in ipairs(chatTabs) do un = un + R.Unread(w) end
+    return un
+end
+-- 르엘 던전 창 검색: 이름 · 영어 이름 · 줄임말 · 초성
+function ns.LFGDungeonMatch(key, q)
+    if not q or q == "" then return true end
+    return DungeonMatch(key, Norm(q))
+end
+function ns.LFGChannelId() return R.Channel() end

@@ -1197,6 +1197,15 @@ local function FNCVars(on)
     -- 던전 안 이름 글씨는 게임 "이름표 크기"(nameplateSize 1~5)를 따라가요 → 적어도 "크게"(3 · 1.25배) · 더 크게 해 뒀으면 그대로
     local okS, curS = pcall(GetCVar, "nameplateSize")
     FN_CVARS.nameplateSize = (okS and tonumber(curS) and tonumber(curS) >= 3) and curS or "3"
+    -- 던전 · 공격대 안에서도 길드 이름: 게임이 아군 이름표를 잠가서 르엘이 못 그려요
+    --   → 그 안에서만 아군 이름표 대신 게임 머리 위 이름 + 길드 이름을 켜요 (색은 게임 기본 · 다른 길드도 다 보여요)
+    FN_CVARS.UnitNamePlayerGuild = nil
+    local gm = db.npFNGuild or "all"
+    if InInst() and gm ~= "off" and db.npFNGuildInst ~= false then
+        FN_CVARS[FriendsCVar()] = "0"
+        FN_CVARS.UnitNameFriendlyPlayerName = "1"
+        FN_CVARS.UnitNamePlayerGuild = "1"
+    end
     if on then
         db.npFNSaved = db.npFNSaved or {}
         for k, v in pairs(FN_CVARS) do
@@ -1336,9 +1345,27 @@ local function FNPaint(plate, unit)
         if c then r, g, b = c.r, c.g, c.b end
     end
     f.nm:SetTextColor(r, g, b)
-    -- 길드 이름은 안 보여요 (머리 위는 이름 한 줄만 · 깔끔하게)
+    -- 길드 이름 (G1): 이름 아래 <길드> · 내 길드 = 초록(또는 금색) · 다른 길드 = 회색 · 허브 [아군 이름표] "길드 이름"
     local hasG = true
+    local gmode = ns.db.npFNGuild or "all"
     f.gd:SetText("")
+    if gmode ~= "off" then
+        local okG, gname = pcall(GetGuildInfo, unit)
+        if okG and NotSecret(gname) and type(gname) == "string" and gname ~= "" then
+            local okM, myG = pcall(GetGuildInfo, "player")
+            local same = okM and NotSecret(myG) and myG == gname
+            if gmode == "all" or same then
+                f.gd:SetText("<" .. gname .. ">")
+                if same then
+                    if ns.db.npFNGuildCol == "gold" then f.gd:SetTextColor(1, 0.82, 0.25) else f.gd:SetTextColor(0.49, 1, 0.49) end
+                else
+                    f.gd:SetTextColor(0.78, 0.78, 0.78)
+                end
+            end
+        elseif okG and gname == nil then
+            hasG = false   -- 길드 정보가 아직 안 왔을 수 있어요 · 조금 뒤에 다시
+        end
+    end
     FNRaid(f, unit)
     FNParty(f, unit, full, e, r, g, b)
     f:Show()

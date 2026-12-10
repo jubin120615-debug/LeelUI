@@ -183,6 +183,8 @@ local function InitAura(size, shape)
         m:SetAllPoints(icon)
         icon:AddMaskTexture(m)
         btn:SetIcon(icon)
+        pcall(btn.EnableMouse, btn, false)
+        if btn.SetMouseClickEnabled then pcall(btn.SetMouseClickEnabled, btn, false) end
     end
 end
 
@@ -230,6 +232,8 @@ local function AuraBox(f, key, filter, max, size, shape, point, x, y, initFn)
     end)
     if ok2 then
         cont:SetFrameLevel(f.top:GetFrameLevel() + 1)
+        -- 오라 칸이 마우스를 먹으면 칸 클릭 (대상 잡기 · 클릭 힐) 이 안 돼요 → 통과
+        pcall(cont.EnableMouse, cont, false)
         return cont
     end
 end
@@ -1338,6 +1342,32 @@ local function DispelOf(unit)
     return found, typ, false, nil, nil, #list
 end
 
+-- 점검 (/르엘디버프): 전투 중 디버프 목록이 어떻게 읽히는지 2초마다 채팅에
+local dbgOn, dbgT = false, {}
+SLASH_LEELDEBUFF1 = "/르엘디버프"; SLASH_LEELDEBUFF2 = "/leeldebuff"
+SlashCmdList.LEELDEBUFF = function()
+    dbgOn = not dbgOn
+    ns.Print("디버프 점검 " .. (dbgOn and "켬 · 전투 중에 디버프 걸린 파티원 칸을 봐 주세요" or "끔"))
+end
+local function Dbg(u, list)
+    if not dbgOn then return end
+    local now = GetTime()
+    if dbgT[u] and now - dbgT[u] < 2 then return end
+    dbgT[u] = now
+    local function kind(filter)
+        if not (C_UnitAuras and C_UnitAuras.GetUnitAuraInstanceIDs) then return "없음" end
+        local ok, t = pcall(C_UnitAuras.GetUnitAuraInstanceIDs, u, filter)
+        if not ok then return "오류" end
+        if ns.IsSecret(t) then return "숨김" end
+        if type(t) ~= "table" then return tostring(t) end
+        return "#" .. #t
+    end
+    local okA, a = pcall(C_UnitAuras.GetAuraDataByIndex, u, 1, "HARMFUL")
+    local ai = (not okA and "오류") or (a == nil and "nil") or (ns.IsSecret(a) and "숨김") or "표"
+    ns.Print(("%s 전투%s · ID HARMFUL %s · RAID %s · 1번 %s · 목록 %d"):format(u, InCombatLockdown() and "중" or "밖",
+        kind("HARMFUL"), kind("HARMFUL|RAID_PLAYER_DISPELLABLE"), ai, #(list or {})))
+end
+
 local function UpdateDispel(f)
     if ns.party and ns.party.preview then return end
     local u = f.unit
@@ -1346,6 +1376,7 @@ local function UpdateDispel(f)
         PaintDsp(f, {}, u); f.defOn = false
     else
         local list = Gather(u)
+        Dbg(u, list)
         PaintDsp(f, list, u)
         f.defOn = DefOn(u)
         -- 전투 밖: 해제 1번 키 = 지금 걸린 종류에 맞는 주문으로 바꿔 둬요 (전투 중엔 못 바꿔서 그대로)
@@ -2169,6 +2200,7 @@ local function UpdateAuras(f)
     if f.debuffs then pcall(f.debuffs.UpdateAllAuras, f.debuffs) end
     if f.buffs then pcall(f.buffs.UpdateAllAuras, f.buffs) end
     if f.ws then pcall(f.ws.UpdateAllAuras, f.ws) end
+    if f.rdeb then pcall(f.rdeb.UpdateAllAuras, f.rdeb) end
     C_Timer.After(0, function() UpdateDispel(f) end)
 end
 
@@ -2838,6 +2870,10 @@ local function CreateRaidMover(box)
         else e:SetPoint("TOP" .. side); e:SetPoint("BOTTOM" .. side); e:SetWidth(3) end
     end
     local label = ns.Font(m, 13, C.accHi); label:SetText(ns.L("레이드 프레임")); label:SetPoint("BOTTOMLEFT", m, "TOPLEFT", 4, 4)
+    -- 이동 모드가 아닌데 테두리가 남아 있으면 칸 클릭을 다 막아요 → 스스로 숨어요
+    m:SetScript("OnUpdate", function(self)
+        if not ns.moving and not (ns.raid and ns.raid.preview) then self:Hide() end
+    end)
     m:SetScript("OnDragStart", function() if not InCombatLockdown() then box:StartMoving() end end)
     m:SetScript("OnDragStop", function()
         box:StopMovingOrSizing()

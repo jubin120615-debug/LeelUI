@@ -100,11 +100,52 @@ end
 ----------------------------------------------------------------------
 -- 애드온 모음 목록 (미니맵 옆) — 아이콘을 숨겨도 여기서 열 수 있게
 ----------------------------------------------------------------------
+-- 애드온 목록에서 르엘 줄을 맨 위로 묶고, 아래 애드온과 사이에 머리글 (게임이 지원할 때만)
+function ns:CompartmentLeelFirst()
+    local cf = AddonCompartmentFrame
+    local list = cf and cf.registeredAddons
+    if type(list) ~= "table" then return end
+    local L = ns.L or function(s) return s end
+    local leel, rest = {}, {}
+    for _, d in ipairs(list) do
+        local t = type(d) == "table" and d.text
+        if d.leelHead then
+            -- 예전에 넣은 머리글은 버리고 다시
+        elseif type(t) == "string" and (t:find(L("르엘 허브"), 1, true) or t:find(L("르엘 던전"), 1, true)) then
+            leel[#leel + 1] = d
+        else
+            rest[#rest + 1] = d
+        end
+    end
+    table.sort(leel, function(a, b) return (a.text:find(L("르엘 허브"), 1, true) and 0 or 1) < (b.text:find(L("르엘 허브"), 1, true) and 0 or 1) end)
+    wipe(list)
+    local function Head(text) return { text = text, isTitle = true, notCheckable = true, notClickable = true, leelHead = true, func = function() end } end
+    list[#list + 1] = Head("|cfff29fb8" .. L("르엘") .. "|r")
+    for _, d in ipairs(leel) do list[#list + 1] = d end
+    if #rest > 0 then
+        list[#list + 1] = Head("|cff8a8a8a" .. L("다른 애드온") .. "|r")
+        for _, d in ipairs(rest) do list[#list + 1] = d end
+    end
+    if cf.UpdateDisplay then pcall(cf.UpdateDisplay, cf) end
+end
+-- 르엘보다 늦게 등록한 애드온도 아래 묶음으로 (목록을 열 때마다 다시 정리)
+do
+    local hooked
+    function ns:HookCompartment()
+        local cf = AddonCompartmentFrame
+        if hooked or not (cf and cf.RegisterAddon) then return end
+        hooked = true
+        hooksecurefunc(cf, "RegisterAddon", function() C_Timer.After(0, function() ns:CompartmentLeelFirst() end) end)
+    end
+end
+
 function ns:RegisterCompartment()
     if ns.compartment or not (AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon) then return end
     ns.compartment = true
+    local L = ns.L or function(s) return s end
+    local mine = {}
     pcall(AddonCompartmentFrame.RegisterAddon, AddonCompartmentFrame, {
-        text = "르엘 UI",
+        text = L("르엘 허브"),
         icon = ICON,
         notCheckable = true,
         registerForAnyClick = true,
@@ -134,7 +175,8 @@ function ns:RegisterCompartment()
             funcOnLeave = function() GameTooltip:Hide() end,
         })
     end
-    local L = ns.L or function(s) return s end
-    -- 선입 보드는 주사위 메뉴에 있어서 여기선 빼요 (2026-12)
-    Add(L("르엘 파티 찾기"), "roll_sub_lfg", L("파티찾기 채널 + 블리자드 목록을 한곳에서"), function() if ns.LFGBoardToggle then ns.LFGBoardToggle() end end)
+    -- M1: 르엘 묶음 (허브 · 던전)을 목록 맨 위에 · 파티 찾기는 르엘 던전 안으로 들어가서 뺐어요 (2026-12)
+    Add(L("르엘 던전"), "hb_dungeon", L("파티 찾기 · 선입 · 우두머리 드랍 · 내 BiS를 한 창에서"), function() if ns.DungeonToggle then ns.DungeonToggle() end end)
+    ns:CompartmentLeelFirst()
+    ns:HookCompartment()
 end

@@ -285,7 +285,10 @@ function ns.SunipRollRec(link)
     local d = DB()
     if not (d.on and d.rec) then return nil end
     local owner = OwnerOf(ItemIDOf(link))
-    if not owner then return nil end
+    if not owner then
+        if ns.SunipRaidRec then return ns.SunipRaidRec(link) end
+        return nil
+    end
     if owner == Me() then return "need", PINK, L("내 선입이에요 · 입찰하세요") end
     return "pass", { 1, 0.6, 0.55 }, (L("%s 님 선입 · 포기해요")):format(owner)
 end
@@ -320,14 +323,22 @@ local function ClassIcon(t, file)
     end
 end
 
+local function WowPaint()
+    -- 르엘 던전 창이 와우 모양이면 분홍 → 금색 (창을 처음 만들 때 한 번)
+    if ns.WowOn and ns.WowOn() and not PINK.wow then
+        PINK[1], PINK[2], PINK[3] = 1, 0.82, 0; PINK.wow = true
+        DIM[1], DIM[2], DIM[3] = 0.72, 0.66, 0.55
+    end
+end
 local function Build()
+    WowPaint()
     F = CreateFrame("Frame", "LeelUI_Sunip", UIParent)
     F:SetSize(W, H); F:SetPoint("CENTER", 0, 60)
     F:SetFrameStrata("DIALOG"); F:SetToplevel(true); F:SetClampedToScreen(true)
     F:EnableMouse(true); F:SetMovable(true); F:RegisterForDrag("LeftButton")
     F:SetScript("OnDragStart", F.StartMoving); F:SetScript("OnDragStop", F.StopMovingOrSizing)
     local sh = F:CreateTexture(nil, "BACKGROUND", nil, -8); sh:SetTexture(MEDIA .. "tile_glow"); sh:SetPoint("TOPLEFT", -20, 20); sh:SetPoint("BOTTOMRIGHT", 20, -20); sh:SetVertexColor(0, 0, 0, 0.8)
-    ns.RoundPlate(F, 16, { 0.1, 0.07, 0.06, 0.98 }, { 0.95, 0.7, 0.76, 0.55 })
+    ns.RoundPlate(F, 16, { 0.1, 0.07, 0.06, 0.98 }, { PINK[1], PINK[2], PINK[3], 0.55 })
     -- 머리
     local ic = F:CreateTexture(nil, "ARTWORK"); ic:SetTexture(MEDIA .. "hb_loot"); ic:SetSize(18, 18); ic:SetPoint("TOPLEFT", 16, -15); ic:SetVertexColor(PINK[1], PINK[2], PINK[3])
     local t = ns.Font(F, 15, { 1, 1, 1 }); t:SetPoint("LEFT", ic, "RIGHT", 7, 0); t:SetText(L("선입 보드"))
@@ -888,11 +899,248 @@ ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
     end
 end)
 
+----------------------------------------------------------------------
+-- 공대 선입 목록 (2026-12): 공대장 · 부공대장이 공대 경보 / 공대 채팅에 「차비/고서/청령갑/…」 처럼 쓰면 받아 둬요
+--   * 줄임말 ↔ 템: 템 이름에 줄임말 글자가 순서대로 있으면 「공대 선입일 수도 있어요」 · 주사위 카드에서 눌러 맞추면 기억 (다음 공대부터 바로)
+--   * 「선입 외 몰차비」 같은 말도 받아서 목록에 없는 템은 「몰차비」
+--   * 공대에서 나가면 목록은 지워요 (맞춘 짝은 남아요)
+----------------------------------------------------------------------
+local RD
+local function RDB()
+    local d = DB()
+    d.rmap = d.rmap or {}       -- [줄임말] = 템 번호 (맞춘 짝 · 계속 남아요)
+    d.rno = d.rno or {}         -- ["줄임말:템"] = true (아니에요)
+    return d
+end
+local function Norm(t) return (t:gsub("%s+", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+-- 이름 글자 하나하나 (한글은 3바이트)
+local function Chars(t) local o = {}; for ch in t:gmatch("[%z\1-\127\194-\244][\128-\191]*") do o[#o + 1] = ch end; return o end
+local function InOrder(abbr, name)
+    local a, n = Chars(Norm(abbr)), Chars(Norm(name))
+    if #a == 0 then return false end
+    local j = 1
+    for i = 1, #n do if n[i] == a[j] then j = j + 1; if j > #a then return true end end end
+    return false
+end
+local function IsOfficer(who)
+    who = KeyOf(who); if not who then return false end
+    for i = 1, (GetNumGroupMembers() or 0) do
+        local ok, name, rank = pcall(GetRaidRosterInfo, i)
+        if ok and name and KeyOf(name) == who then return (rank or 0) >= 1 end
+    end
+    return false
+end
+local function ParseList(msg)
+    -- 템 링크는 바로 템으로 · 나머지는 「/」 로 나눈 줄임말
+    local out = {}
+    local plain = msg:gsub("|c%x+|H(item:[^|]+)|h%[([^%]]+)%]|h|r", function(h, nm)
+        local id = tonumber(h:match("item:(%d+)")); out[#out + 1] = { abbr = nm, id = id }; return "/"
+    end)
+    for tok in plain:gmatch("[^/,]+") do
+        local t = Norm(tok):gsub("^%[", ""):gsub("%]$", "")
+        local n = #Chars(t)
+        if n >= 1 and n <= 10 and not t:find("선입") then out[#out + 1] = { abbr = t } end
+    end
+    return out
+end
+local function RestOf(msg)
+    if not msg:find("선입") then return nil end
+    for _, w in ipairs({ "몰차비", "주사위", "주사", "입찰", "차비" }) do
+        local a = msg:find("선입%s*외") and msg:find(w)
+        if a then return w end
+    end
+end
+local toastF
+local function Toast(n, who, rest)
+    if not toastF then
+        toastF = CreateFrame("Button", nil, UIParent); toastF.leelKeep = true
+        toastF:SetSize(320, 56); toastF:SetPoint("TOP", 0, -130); toastF:SetFrameStrata("HIGH"); toastF:Hide()
+        if ns.RoundPlate then ns.RoundPlate(toastF, 16, { 0.09, 0.07, 0.06 }, { 0.95, 0.62, 0.72 }) end
+        toastF.t = ns.Font(toastF, 14, PINK); toastF.t:SetPoint("TOP", 0, -10)
+        toastF.s = ns.Font(toastF, 10.5, DIM); toastF.s:SetPoint("TOP", toastF.t, "BOTTOM", 0, -4)
+        toastF:SetScript("OnClick", function(self) self:Hide(); if ns.SunipRaidShow then ns.SunipRaidShow() end end)
+        toastF:SetScript("OnUpdate", function(self) if GetTime() > (self.till or 0) then self:Hide() end end)
+    end
+    toastF.t:SetText((L("공대 선입 목록을 받았어요 · %d개")):format(n))
+    toastF.s:SetText((who or "?") .. (rest and (" · " .. L("선입 외") .. " = |cffffd36b" .. rest .. "|r") or "") .. " · " .. L("눌러서 보기"))
+    toastF.till = GetTime() + 8; toastF:Show()
+end
+local function OnRaidChat(msg, sender, warn)
+    if not (IsInRaid and IsInRaid()) or type(msg) ~= "string" or Secret(msg) or type(sender) ~= "string" or Secret(sender) then return end
+    if not warn and not IsOfficer(sender) then return end
+    local d = RDB()
+    local rest = RestOf(msg)
+    local list = ParseList(msg)
+    local slashes = select(2, msg:gsub("/", ""))
+    if #list >= 3 and (slashes >= 2 or msg:find("|Hitem:")) then
+        d.raidList = { by = KeyOf(sender), t = time(), items = list, rest = (d.raidList and d.raidList.rest) or rest }
+        if rest then d.raidList.rest = rest end
+        for _, e in ipairs(list) do if e.id then d.rmap[e.abbr] = e.id end end
+        Toast(#list, KeyOf(sender), d.raidList.rest)
+        if RD and RD:IsShown() then RD:Paint() end
+    elseif rest and d.raidList and KeyOf(sender) == d.raidList.by then
+        d.raidList.rest = rest
+        if RD and RD:IsShown() then RD:Paint() end
+    end
+end
+-- 주사위 카드: 이 템이 공대 선입인지 (확인됨 / 짐작 / 몰차비)
+local lastGuess = {}
+function ns.SunipRaidRec(link)
+    local d = RDB()
+    local L0 = d.raidList
+    if not (L0 and IsInRaid and IsInRaid()) then return nil end
+    local id = ItemIDOf(link); if not id then return nil end
+    local name = ItemName(id)
+    for _, e in ipairs(L0.items) do
+        if e.id == id or d.rmap[e.abbr] == id then lastGuess[link] = nil; return "pass", PINK, (L("공대 선입 · %s · 포기해요")):format(e.abbr) end
+    end
+    if name then
+        for _, e in ipairs(L0.items) do
+            if not d.rmap[e.abbr] and not d.rno[e.abbr .. ":" .. id] and InOrder(e.abbr, name) then
+                lastGuess[link] = { abbr = e.abbr, id = id }
+                return "pass", { 1, 0.83, 0.42 }, (L("공대 선입일 수도 있어요 · %s · 누르면 맞아요")):format(e.abbr)
+            end
+        end
+    end
+    if L0.rest then return "greed", { 1, 0.83, 0.42 }, (L("%s · 선입 목록에 없어요")):format(L0.rest) end
+    return nil
+end
+-- 카드의 「…수도 있어요」 줄을 누르면: 왼쪽 = 맞아요 · 오른쪽 = 아니에요
+function ns.SunipRaidConfirm(link, yes)
+    local g = link and lastGuess[link]; if not g then return false end
+    local d = RDB()
+    if yes then d.rmap[g.abbr] = g.id else d.rno[g.abbr .. ":" .. g.id] = true end
+    lastGuess[link] = nil
+    if RD and RD:IsShown() then RD:Paint() end
+    return true
+end
+function ns.SunipRaidGuessOf(link) return link and lastGuess[link] end
+
+-- 공대 선입 창 (줄임말 칩)
+local function BuildRD()
+    RD = CreateFrame("Frame", "LeelUI_SunipRaid", UIParent)
+    RD:SetSize(460, 150); RD:SetPoint("CENTER", 0, 120); RD:SetFrameStrata("DIALOG")
+    RD:EnableMouse(true); RD:SetMovable(true); RD:RegisterForDrag("LeftButton")
+    RD:SetScript("OnDragStart", RD.StartMoving); RD:SetScript("OnDragStop", RD.StopMovingOrSizing)
+    if ns.RoundPlate then ns.RoundPlate(RD, 14, { 0.09, 0.075, 0.065 }, { 0.3, 0.24, 0.21 }) end
+    tinsert(UISpecialFrames, "LeelUI_SunipRaid")
+    RD.title = ns.Font(RD, 14, PINK); RD.title:SetPoint("TOPLEFT", 14, -12); RD.title:SetText(L("공대 선입"))
+    RD.meta = ns.Font(RD, 10, DIM); RD.meta:SetPoint("TOPRIGHT", -36, -14)
+    local x = CreateFrame("Button", nil, RD); x:SetSize(20, 20); x:SetPoint("TOPRIGHT", -10, -9)
+    x.t = ns.Font(x, 14, DIM); x.t:SetPoint("CENTER"); x.t:SetText("×"); x:SetScript("OnClick", function() RD:Hide() end)
+    RD.rest = ns.Font(RD, 11, { 1, 0.83, 0.42 })
+    RD.hint = ns.Font(RD, 9.5, DIM)
+    RD.chips = {}
+    function RD:Paint()
+        local d = RDB(); local L0 = d.raidList
+        for _, c in ipairs(self.chips) do c:Hide() end
+        if not L0 then
+            self.meta:SetText(""); self.rest:SetText(L("아직 받은 목록이 없어요 · 공대장이 「/」 로 나눈 목록을 쓰면 받아요"))
+            self.rest:ClearAllPoints(); self.rest:SetPoint("TOPLEFT", 14, -44); self.hint:SetText(""); self:SetHeight(80); return
+        end
+        self.meta:SetText((L0.by or "?") .. " · " .. date("%H:%M", L0.t) .. " · " .. #L0.items .. L("개"))
+        local cx, cy, W2 = 14, -40, 432
+        for i, e in ipairs(L0.items) do
+            local c = self.chips[i]
+            if not c then
+                c = CreateFrame("Button", nil, self); c:SetHeight(24)
+                if ns.RoundPlate then c.fill, c.edge = ns.RoundPlate(c, 12, { 0.17, 0.13, 0.12 }, { 0.17, 0.13, 0.12 }) end
+                c.ic = c:CreateTexture(nil, "ARTWORK"); c.ic:SetSize(18, 18); c.ic:SetPoint("LEFT", 4, 0)
+                c.a = ns.Font(c, 11.5, { 1, 0.95, 0.96 }); c.n = ns.Font(c, 10.5, DIM)
+                c:RegisterForClicks("RightButtonUp")
+                c:SetScript("OnClick", function(self2) local dd = RDB(); if self2.abbr then dd.rmap[self2.abbr] = nil; RD:Paint() end end)
+                c:SetScript("OnEnter", function(self2)
+                    GameTooltip:SetOwner(self2, "ANCHOR_TOP")
+                    if self2.id then GameTooltip:SetItemByID(self2.id) else GameTooltip:AddLine(self2.abbr or "", 1, 1, 1); GameTooltip:AddLine(L("아직 템을 몰라요 · 주사위에 뜨면 카드에서 맞춰요"), 0.8, 0.8, 0.8, true) end
+                    GameTooltip:AddLine(L("오른쪽 클릭 = 맞춘 짝 지우기"), 0.6, 0.6, 0.6)
+                    GameTooltip:Show()
+                end)
+                c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                self.chips[i] = c
+            end
+            local id = e.id or d.rmap[e.abbr]
+            c.abbr, c.id = e.abbr, id
+            c.a:SetText(e.abbr)
+            c.ic:SetShown(id and true or false); if id then c.ic:SetTexture(ItemIcon(id)) end
+            c.a:ClearAllPoints(); c.a:SetPoint("LEFT", id and 26 or 10, 0)
+            local nm = id and ItemName(id)
+            if nm then local q = ItemQColor(id); c.n:SetText(nm); c.n:SetTextColor(q[1], q[2], q[3]) else c.n:SetText("") end
+            c.n:ClearAllPoints(); c.n:SetPoint("LEFT", c.a, "RIGHT", 6, 0)
+            local w = (id and 26 or 10) + c.a:GetStringWidth() + (nm and (6 + c.n:GetStringWidth()) or 0) + 10
+            c:SetWidth(w)
+            if c.fill then
+                if id then c.fill:SetColor({ 0.17, 0.13, 0.12 }, 1); c.edge:SetColor({ 0.17, 0.13, 0.12 }, 1)
+                else c.fill:SetColor({ 0.09, 0.075, 0.065 }, 1); c.edge:SetColor({ 0.45, 0.42, 0.4 }, 1) end
+            end
+            if cx + w > W2 then cx = 14; cy = cy - 28 end
+            c:ClearAllPoints(); c:SetPoint("TOPLEFT", cx, cy); c:Show()
+            cx = cx + w + 6
+        end
+        cy = cy - 34
+        self.rest:ClearAllPoints(); self.rest:SetPoint("TOPLEFT", 14, cy)
+        self.rest:SetText(L0.rest and ((L("선입 외") .. " = " .. L0.rest .. " · " .. L("목록에 없는 템은 주사위 카드에 「%s」")):format(L0.rest)) or "")
+        cy = cy - (L0.rest and 20 or 0)
+        self.hint:ClearAllPoints(); self.hint:SetPoint("TOPLEFT", 14, cy)
+        self.hint:SetText(L("점선 칩 = 아직 템을 몰라요 · 주사위 카드의 「…수도 있어요」 를 누르면 맞춰요 (오른쪽 클릭 = 아니에요)"))
+        self:SetHeight(-cy + 26)
+    end
+end
+function ns.SunipRaidShow()
+    if not RD then BuildRD() end
+    RD:Paint(); RD:Show()
+end
+local rev = CreateFrame("Frame")
+for _, e in ipairs({ "CHAT_MSG_RAID_WARNING", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "GROUP_ROSTER_UPDATE", "GET_ITEM_INFO_RECEIVED" }) do pcall(rev.RegisterEvent, rev, e) end
+rev:SetScript("OnEvent", function(_, e, msg, sender)
+    if e == "GROUP_ROSTER_UPDATE" then
+        if not (IsInRaid and IsInRaid()) and ns.db and ns.db.sunip then ns.db.sunip.raidList = nil end
+        return
+    end
+    if e == "GET_ITEM_INFO_RECEIVED" then if RD and RD:IsShown() then RD:Paint() end return end
+    pcall(OnRaidChat, msg, sender, e ~= "CHAT_MSG_RAID")
+end)
+
 SLASH_LEELSUNIP1 = "/선입"
 SLASH_LEELSUNIP2 = "/sunip"
 SlashCmdList.LEELSUNIP = function(msg)
     msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if msg == "알리기" or msg == "say" then Announce() return end
     if msg == "시험" or msg == "test" then ns.SunipTest() return end
+    if msg == "공대" or msg == "raid" then ns.SunipRaidShow() return end
+    if IsInRaid and IsInRaid() then ns.SunipRaidShow() return end
     ns.SunipToggle()
+end
+
+----------------------------------------------------------------------
+-- 르엘 던전 창이 불러요: 내 선입 넣기 · 빼기 · 지금 파티 선입
+----------------------------------------------------------------------
+function ns.SunipClaimMine(id, dkey)
+    local me = Me()
+    if not me then return end
+    local cur = Claims()[me]
+    if cur and cur.id == id then SetClaim(me, nil, nil) else SetClaim(me, id, dkey) end
+end
+function ns.SunipMyClaim()
+    local me = Me()
+    local c = me and Claims()[me]
+    return c and c.id or nil
+end
+function ns.SunipClaimList()
+    local out = {}
+    for k, c in pairs(Claims()) do out[#out + 1] = { who = k, id = c.id, d = c.d } end
+    table.sort(out, function(a, b) return a.who < b.who end)
+    return out
+end
+function ns.SunipItemName(id) return ItemName(id) end
+-- 르엘 던전 창: 파티원 목록 · 아무 파티원에게 선입 넣기 / 빼기
+function ns.SunipMembers() return Members() end
+function ns.SunipClaimFor(who, id, dkey)
+    if not id then return end
+    if who then
+        local cur = Claims()[who]
+        if cur and cur.id == id then SetClaim(who, nil, nil) else SetClaim(who, id, dkey) end
+    else
+        local owner = OwnerOf(id)
+        if owner then SetClaim(owner, nil, nil) end
+    end
 end

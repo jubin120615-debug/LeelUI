@@ -1772,6 +1772,45 @@ local function PaintHud()
     Place(hud.pg, X, y); hud.pg:SetShown(active and not near and true or false); hud.pgf:SetShown(active and not near and true or false)
     if active then hud.pgf:SetWidth(math.max(1, (W2 - 2 * X) * route.cur / math.max(1, N))) end
     y = y - 8
+    -- 공대 모집 줄 (Q1): 공대에 있을 때만 · 「공대 18/40」 + 역할 + 막대 · 숫자를 누르면 목표 인원 (10 · 20 · 25 · 40)
+    if IsInRaid and IsInRaid() then
+        if not hud.rd then
+            local rd = CreateFrame("Button", nil, hud); rd:SetSize(W2 - 2 * X, 24)
+            rd.t = ns.Font(rd, 12, { 1, 0.93, 0.95 }); rd.t:SetPoint("TOPLEFT", 0, 0)
+            rd.r = ns.Font(rd, 10, DIM); rd.r:SetPoint("TOPRIGHT", 0, -1)
+            rd.bg = rd:CreateTexture(nil, "ARTWORK"); rd.bg:SetColorTexture(0.23, 0.18, 0.17, 1)
+            rd.bg:SetPoint("TOPLEFT", 0, -16); rd.bg:SetPoint("TOPRIGHT", 0, -16); rd.bg:SetHeight(5)
+            rd.f = rd:CreateTexture(nil, "OVERLAY"); rd.f:SetColorTexture(1, 0.62, 0.72, 1)
+            rd.f:SetPoint("TOPLEFT", rd.bg, "TOPLEFT"); rd.f:SetHeight(5)
+            rd:SetScript("OnClick", function()
+                local d = DB(); local G = { 10, 20, 25, 40 }; local cur = d.raidGoal or 40; local nx = G[1]
+                for i, v in ipairs(G) do if v == cur then nx = G[i % #G + 1] end end
+                d.raidGoal = nx; Refresh()
+            end)
+            rd:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+                GameTooltip:AddLine(L("공대 모집"), 1, 1, 1)
+                GameTooltip:AddLine(L("누르면 목표 인원이 바뀌어요 (10 · 20 · 25 · 40) · 다 차면 알림 + 소리"), 0.85, 0.85, 0.85, true)
+                GameTooltip:Show()
+            end)
+            rd:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            hud.rd = rd
+        end
+        local n = GetNumGroupMembers() or 0
+        local goal = DB().raidGoal or 40
+        local tk, hl, dp = 0, 0, 0
+        for i = 1, n do
+            local okR, role = pcall(UnitGroupRolesAssigned, "raid" .. i)
+            if okR and role == "TANK" then tk = tk + 1 elseif okR and role == "HEALER" then hl = hl + 1 elseif okR and role == "DAMAGER" then dp = dp + 1 end
+        end
+        local full = n >= goal
+        hud.rd.t:SetText(L("공대") .. " " .. (full and "|cff8fe08f" or "|cffffffff") .. n .. "|r|cff8a7a74/" .. goal .. "|r" .. (full and ("  |cff8fe08f" .. L("다 찼어요") .. "|r") or ""))
+        hud.rd.r:SetText((tk + hl + dp > 0) and (("%s %d · %s %d · %s %d"):format(L("탱"), tk, L("힐"), hl, L("딜"), dp)) or "")
+        hud.rd.f:SetWidth(math.max(1, (W2 - 2 * X) * math.min(1, n / goal)))
+        if full then hud.rd.f:SetColorTexture(0.56, 0.88, 0.56, 1) else hud.rd.f:SetColorTexture(1, 0.62, 0.72, 1) end
+        Place(hud.rd, X, y); hud.rd:Show()
+        y = y - 26
+    elseif hud.rd then hud.rd:Hide() end
     local showFull = not mini
     for _, o in ipairs({ hud.mh, hud.mo, hud.mk, hud.mr, hud.ms }) do o:SetShown(mini and true or false) end
     hud.s1:SetShown(not mini); hud.s1r:SetShown(not mini)
@@ -3014,4 +3053,63 @@ do
     he:RegisterEvent("PLAYER_LOGIN"); he:RegisterEvent("ADDON_LOADED")
     he:SetScript("OnEvent", function() if WorldMapFrame then Hook() end end)
     if WorldMapFrame then Hook() end
+end
+
+----------------------------------------------------------------------
+-- 공대 모집 알림 (Q3): 채집 길 동안 누가 들어오거나 나가면 화면 위에 짧게 · 목표 인원이 다 차면 큰 알림 + 소리
+----------------------------------------------------------------------
+do
+    local prev, wasFull
+    local toast, big
+    local function Plate(w, h, y, fill, edge)
+        local f = CreateFrame("Frame", nil, UIParent); f.leelKeep = true
+        f:SetSize(w, h); f:SetPoint("TOP", UIParent, "TOP", 0, y); f:SetFrameStrata("HIGH"); f:EnableMouse(false); f:Hide()
+        if ns.RoundPlate then ns.RoundPlate(f, h / 2, fill, edge) end
+        f.t = ns.Font(f, 13, { 1, 0.95, 0.96 }); f.t:SetPoint("CENTER", 0, 0)
+        f:SetScript("OnUpdate", function(self)
+            local left = (self.until_ or 0) - GetTime()
+            if left <= 0 then self:Hide() else self:SetAlpha(math.min(1, left / 0.6)) end
+        end)
+        return f
+    end
+    local function Show(f, txt, secs)
+        f.t:SetText(txt); f:SetWidth(math.max(160, f.t:GetStringWidth() + 40))
+        f.until_ = GetTime() + secs; f:SetAlpha(1); f:Show()
+    end
+    local function Names()
+        local t, n = {}, GetNumGroupMembers() or 0
+        for i = 1, n do
+            local ok, nm = pcall(UnitName, "raid" .. i)
+            if ok and type(nm) == "string" and not Secret(nm) then t[nm] = select(2, UnitClass("raid" .. i)) or true end
+        end
+        return t, n
+    end
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+    ev:SetScript("OnEvent", function()
+        if not (IsInRaid and IsInRaid()) then prev, wasFull = nil, nil; return end
+        local cur, n = Names()
+        local goal = DB().raidGoal or 40
+        local full = n >= goal
+        if prev and On() and route.map then
+            if not toast then toast = Plate(220, 28, -150, { 0.09, 0.07, 0.06, 0.92 }, { 0.42, 0.35, 0.31 }) end
+            for nm, cls in pairs(cur) do
+                if not prev[nm] then
+                    local c = type(cls) == "string" and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
+                    local hex = c and ("|cff%02x%02x%02x"):format(c.r * 255, c.g * 255, c.b * 255) or "|cffffffff"
+                    Show(toast, ("+1 %s%s|r %s · %d/%d"):format(hex, nm, L("들어왔어요"), n, goal), 3.5)
+                end
+            end
+            for nm in pairs(prev) do
+                if not cur[nm] then Show(toast, ("-1 %s %s · %d/%d"):format(nm, L("나갔어요"), n, goal), 3.5) end
+            end
+            if full and not wasFull then
+                if not big then big = Plate(300, 46, -190, { 1, 0.62, 0.72, 0.97 }, { 0.95, 0.5, 0.63 }); big.t:SetTextColor(0.16, 0.06, 0.08); big.t:SetFont(ns.FONT, 18, "") end
+                Show(big, ("%s · %d/%d"):format(L("공대가 다 찼어요"), n, goal), 6)
+                pcall(PlaySound, SOUNDKIT and SOUNDKIT.READY_CHECK or 8960, "Master")
+            end
+        end
+        prev, wasFull = cur, full
+        pcall(Refresh)
+    end)
 end

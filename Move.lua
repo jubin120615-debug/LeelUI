@@ -564,6 +564,10 @@ function ns:SetMoveMode(on)
     if ns.SetPreview then ns:SetPreview(ns.moving) end
     if ns.SetPartyPreview then ns:SetPartyPreview(ns.moving) end
     if ns.SetRaidPreview and not (ns.moving and IsInRaid and IsInRaid()) then ns:SetRaidPreview(ns.moving) end
+    -- 공격대 안에서는 예시 대신 진짜 칸을 그대로 두고 이동 테두리만 (예전엔 테두리가 안 떠서 못 옮겼어요)
+    if ns.raid and ns.raid.mover and IsInRaid and IsInRaid() and not ns.raid.preview then
+        ns.raid.mover:SetShown(ns.moving)
+    end
     if ns.SetChatMoveMode then ns:SetChatMoveMode(ns.moving) end
     if ns.moving then BuildPartMovers(); BuildHub() end
     ns.mover:SetShown(ns.moving)

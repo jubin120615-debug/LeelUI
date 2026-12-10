@@ -6,7 +6,12 @@
 -- 열기: /르엘bis · /leelbis · 캐릭터 창 오른쪽 위 "BiS" 단추
 
 local _, ns = ...
-local C = ns.C
+-- 색: 르엘 던전 창이 와우 모양이면 분홍 대신 금색 (ns.WowOn · 다시 불러오기 뒤에)
+local C = setmetatable({}, { __index = function(_, k)
+    local w = ns.WowOn and ns.WowOn() and ns.C_WOW and ns.C_WOW[k]
+    if w then return w end
+    return ns.C[k]
+end })
 local L = function(s) return ns.L and ns.L(s) or s end
 local B   -- ns.BiSData (BiSData.lua)
 -- 얻는 곳 바로잡기 (2026-12): 같은 지역을 나눠 쓰는 던전(혈투의 전장 · 검은바위 첨탑)에서 날개가 틀린 몹 · 우두머리 자리가 빠진 몹
@@ -627,7 +632,7 @@ local W, H, LW = 960, 610, 420
 local ROWH = 50
 
 local function Bg(f, r)
-    local rim = ns.RoundRect(f, r or 14, { 0.95, 0.70, 0.76 }, "BACKGROUND", 0, 0); rim:SetColor({ 0.95, 0.70, 0.76 }, 0.5)
+    local rim = ns.RoundRect(f, r or 14, C.acc, "BACKGROUND", 0, 0); rim:SetColor(C.acc, 0.5)
     local bg = ns.RoundRect(f, (r or 14) - 1, { 0.094, 0.063, 0.067 }, "BACKGROUND", 1, 1); bg:SetColor({ 0.094, 0.063, 0.067 }, 0.97)
     return { rim, bg }
 end
@@ -922,7 +927,7 @@ local function BuildModel()
     local glow = M:CreateTexture(nil, "BORDER"); glow:SetTexture(ns.MEDIA .. "soft_glow"); glow:SetSize(420, 420); glow:SetPoint("CENTER", 0, 40)
     glow:SetVertexColor(0.71, 0.36, 0.94, 0.28)
     local glow2 = M:CreateTexture(nil, "BORDER"); glow2:SetTexture(ns.MEDIA .. "soft_glow"); glow2:SetSize(240, 44); glow2:SetPoint("BOTTOM", 0, 92)
-    glow2:SetVertexColor(0.95, 0.70, 0.76, 0.35)
+    glow2:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 0.35)
     M.name = ns.Font(M, 13.5); M.name:SetPoint("TOPLEFT", 16, -14)
     M.sub = ns.Font(M, 10.5, DIM); M.sub:SetPoint("TOPLEFT", 16, -32)
     -- 보기 방식: 지금 · 입어 보기 · BiS 전부 (판 오른쪽 위 · 어두운 트랙)
@@ -2209,6 +2214,48 @@ local function DetailGroup(g)
 end
 
 -- C: 던전 목록 · 고른 던전의 우두머리별 드랍
+-- 던전 자료에 한글 이름이 없는 우두머리 · 희귀몹: 게임에게 이름을 물어봐요 (내 클라이언트 언어로)
+ns._bn = { asked = {} }   -- 파일 지역 변수가 200개를 넘지 않게 ns 안에
+ns._bn.npc = {
+    ["Sneed's Shredder"] = { 642 }, ["Deviate Faerie Dragon"] = { 5912 }, ["Deathsworn Captain"] = { 3872 },
+    ["Bruegal Ironknuckle"] = { 1720 }, ["Razorfen Spearhide"] = { 4438 }, ["Earthcaller Halmgar"] = { 4842 },
+    ["Blind Hunter"] = { 4425 }, ["Dark Iron Ambassador"] = { 6228 }, ["Ironspine"] = { 6489 },
+    ["Azshir the Sleepless"] = { 6490 }, ["Fallen Champion"] = { 6488 }, ["Scarlet Commander Mograine"] = { 3976 },
+    ["Zerillis"] = { 10082 }, ["Sergeant Bly"] = { 7604 }, ["Dustwraith"] = { 10081 }, ["Sandarr Dunereaver"] = { 10080 },
+    ["Meshlok the Harvester"] = { 12237 }, ["Warder Stilgiss & Verek"] = { 9041, 9042 }, ["Panzor the Invincible"] = { 8923 },
+    ["Old Ironbark"] = { 11491 }, ["Spirestone Butcher"] = { 9219 }, ["Spirestone Battle Lord, Spirestone Lord Magus"] = { 9218, 9217 },
+    ["Bijou"] = { 10257 }, ["Crystal Fang"] = { 10376 }, ["Bannok Grimaxe"] = { 9596 }, ["Ghok Bashguud"] = { 9718 },
+    ["Solakar Flamewreath"] = { 10264 }, ["Goraluk Anvilcrack"] = { 10899 }, ["Jed Runewatcher"] = { 10509 },
+}
+function ns.NpcName(id)
+    if not id then return nil end
+    ns.db.npcName = ns.db.npcName or {}
+    local loc = (GetLocale and GetLocale()) or "?"
+    local ck = loc .. ":" .. id
+    if ns.db.npcName[ck] then return ns.db.npcName[ck] end
+    local link = "unit:Creature-0-0-0-0-" .. id .. "-0000000000"
+    local name
+    if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
+        local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
+        local l1 = ok and type(data) == "table" and data.lines and data.lines[1]
+        name = l1 and l1.leftText
+    else
+        if not ns._bn.tip then ns._bn.tip = CreateFrame("GameTooltip", "LeelUI_NpcScan", UIParent, "GameTooltipTemplate") end
+        ns._bn.tip:SetOwner(WorldFrame, "ANCHOR_NONE"); ns._bn.tip:ClearLines()
+        pcall(ns._bn.tip.SetHyperlink, ns._bn.tip, link)
+        local fs = _G["LeelUI_NpcScanTextLeft1"]
+        name = fs and fs:GetText()
+        ns._bn.tip:Hide()
+    end
+    if type(name) == "string" and not (issecretvalue and issecretvalue(name)) and name ~= "" and name ~= RETRIEVING_DATA then
+        ns.db.npcName[ck] = name
+        return name
+    end
+    -- 처음엔 서버에 물어보는 중이라 비어 있어요 · 잠깐 뒤 다시
+    if not ns._bn.asked[id] then ns._bn.asked[id] = true; C_Timer.After(2, function() ns._bn.asked[id] = nil end) end
+    return nil
+end
+function ns._bn.hangul(t) return type(t) == "string" and t:find("[\234-\237][\128-\191][\128-\191]") ~= nil end
 local function BossName(key, stop)
     local LD = _G.LeelMapDungeonData
     local route = LD and LD.routes and LD.routes[key]
@@ -2217,6 +2264,14 @@ local function BossName(key, stop)
     local n = 0
     for i = 1, stop do local s2 = route.stops[i]; if s2 and s2[1] == "boss" then n = n + 1 end end
     local nm = (ns.EnOn and ns.EnOn()) and st[6] or st[5]
+    if not (ns.EnOn and ns.EnOn()) and not ns._bn.hangul(nm) then
+        local ids = ns._bn.npc[st[6] or ""]
+        if ids then
+            local parts = {}
+            for _, id in ipairs(ids) do local x = ns.NpcName(id); if x then parts[#parts + 1] = x end end
+            if #parts == #ids then nm = table.concat(parts, " · ") end
+        end
+    end
     return (st[1] == "boss" and (n .. " · ") or "") .. (nm or "")
 end
 -- 검색: 템 이름 · 우두머리 이름 (대소문자 무시)
@@ -3468,7 +3523,7 @@ local function CharButton()
     b:SetFrameLevel(cf:GetFrameLevel() + 20)
     b.bg = ns.RoundRect(b, 10, C.acc, "BACKGROUND", 0, 0)
     b.fs = ns.Font(b, 11.5, { 0.11, 0.08, 0.09 }); b.fs:SetShadowColor(0, 0, 0, 0); b.fs:SetPoint("CENTER"); b.fs:SetText("BiS")
-    b:SetScript("OnClick", ns.BiSToggle)
+    b:SetScript("OnClick", function() ns.BiSToggle() end)
     b:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetText(L("르엘 BiS")); GameTooltip:AddLine(L("칸마다 제일 좋은 템 · 얻는 곳"), 1, 1, 1); GameTooltip:Show() end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
@@ -3618,7 +3673,9 @@ function ns.BiSMinimapButton()
     local b = CreateFrame("Button", "LeelUI_BiSMinimap", Minimap)
     b:SetSize(22, 22)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    b.icon = b:CreateTexture(nil, "OVERLAY"); b.icon:SetTexture(ns.MEDIA .. "li_bis"); b.icon:SetSize(17, 17); b.icon:SetPoint("CENTER")
+    -- 르엘 던전 창을 여는 단추라 던전 아이콘 (끄면 예전 BiS 아이콘)
+    local dIcon = ns.DungeonHubOn and ns.DungeonHubOn()
+    b.icon = b:CreateTexture(nil, "OVERLAY"); b.icon:SetTexture(ns.MEDIA .. (dIcon and "hb_dungeon" or "li_bis")); b.icon:SetSize(17, 17); b.icon:SetPoint("CENTER")
     b.icon:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1)
     b.dot = b:CreateTexture(nil, "OVERLAY", nil, 2); b.dot:SetTexture(ns.MEDIA .. "circle"); b.dot:SetSize(7, 7); b.dot:SetPoint("CENTER", b, "CENTER", 7, 6)
     b.dot:SetVertexColor(GREEN[1], GREEN[2], GREEN[3], 1)
@@ -3627,13 +3684,19 @@ function ns.BiSMinimapButton()
     b.dot:HookScript("OnShow", function() b.rim:Show() end); b.dot:HookScript("OnHide", function() b.rim:Hide() end)
     b.dot:Hide(); b.rim:Hide()
     b:SetScript("OnClick", function(_, btn)
+        -- 르엘 던전 창이 켜져 있으면: 왼쪽 = 르엘 던전 (지금 상황에 맞는 탭) · 오른쪽 = 내 BiS
+        if ns.DungeonToggle and ns.DungeonHubOn and ns.DungeonHubOn() then
+            if btn == "RightButton" then ns.DungeonToggle("bis") else ns.DungeonToggle() end
+            return
+        end
         ns.BiSToggle()
     end)
     b:SetScript("OnEnter", function(self)
         local hi = C.accHi or C.acc
         self.icon:SetVertexColor(hi[1], hi[2], hi[3], 1)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
-        GameTooltip:SetText(L("르엘 BiS"), C.acc[1], C.acc[2], C.acc[3])
+        local hubOn = ns.DungeonHubOn and ns.DungeonHubOn()
+        GameTooltip:SetText(hubOn and L("르엘 던전") or L("르엘 BiS"), C.acc[1], C.acc[2], C.acc[3])
         if #bagUp > 0 then
             GameTooltip:AddLine((L("▲ 가방에 더 좋은 템 %d개")):format(#bagUp), GREEN[1], GREEN[2], GREEN[3])
             for i, u in ipairs(bagUp) do
@@ -3651,7 +3714,8 @@ function ns.BiSMinimapButton()
             local r = ROWS[ri]
             GameTooltip:AddDoubleLine("|cfff4c66a★|r " .. (ItemName(id)), r and L(r.name) or "", 1, 1, 1, 0.66, 0.57, 0.56)
         end
-        GameTooltip:AddLine(L("누르면 열기"), 0.55, 0.48, 0.47)
+        if hubOn then GameTooltip:AddLine(L("왼쪽 클릭 = 르엘 던전 · 오른쪽 클릭 = 내 BiS"), 0.55, 0.48, 0.47)
+        else GameTooltip:AddLine(L("누르면 열기"), 0.55, 0.48, 0.47) end
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function(self) self.icon:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1); GameTooltip:Hide() end)
