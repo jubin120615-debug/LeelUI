@@ -678,8 +678,9 @@ function PaintNeed(r, p, goals)
     local need = (p.kind == "s") and p.offer or p.need
     local label
     local nn0 = p.e and tonumber(p.e.n) or 0
-    if p.kind == "b" and nn0 > 5 and p.roles then need = p.roles; label = L("구성")
-    elseif p.kind == "s" then label = nil
+    local orN = p.kind == "b" and p.e and not p.e.needSaid and p.e.needOr
+    if p.kind == "s" then label = nil
+    elseif orN then label = (L("구함 %d자리")):format(orN)   -- 남은 자리가 적어서 「이 중에서」
     elseif type(need) == "table" and next(need) then label = L("구함") end
     -- 구함 = 주황 알약 (모자란 자리) · 구성 = 파랑 알약 (지금 있는 사람)
     if label then
@@ -687,7 +688,7 @@ function PaintNeed(r, p, goals)
             r.labBg = r:CreateTexture(nil, "ARTWORK"); r.labBg:SetTexture(WHITE)
             r.lab = ns.Font(r, 10.5, TXT); r.lab:SetDrawLayer("OVERLAY")
         end
-        local isNeed = label == L("구함")
+        local isNeed = label ~= L("구성")
         local c = isNeed and { 1, 0.62, 0.3 } or { 0.62, 0.78, 1 }
         r.lab:SetText(label); r.lab:SetTextColor(c[1], c[2], c[3])
         local w = (r.lab:GetStringWidth() or 20) + 10
@@ -707,7 +708,7 @@ function PaintNeed(r, p, goals)
                 local ok = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(ROLE_ATLAS[k]) and pcall(ro.ic.SetAtlas, ro.ic, ROLE_ATLAS[k])
                 ro.ic:ClearAllPoints(); ro.ic:SetPoint("TOPLEFT", r, "TOPLEFT", x, Y); ro.ic:SetShown(ok and true or false); used = true
                 local c = ROLE_COL[k]
-                local txt = ok and ((type(v) == "number" and p.kind ~= "s") and tostring(v) or "") or (L(ROLE_KO[k]) .. ((type(v) == "number" and (v > 1 or label == L("구성")) and p.kind ~= "s") and v or ""))
+                local txt = ok and ((type(v) == "number" and p.kind ~= "s" and not orN) and tostring(v) or "") or (L(ROLE_KO[k]) .. ((type(v) == "number" and (v > 1 or label == L("구성")) and p.kind ~= "s") and v or ""))
                 ro.t:SetText(txt); ro.t:SetTextColor(c[1], c[2], c[3])
                 ro.t:ClearAllPoints(); ro.t:SetPoint("LEFT", ro.ic, ok and "RIGHT" or "LEFT", ok and 1 or 0, 0); ro.t:Show()
                 x = x + (ok and 15 or 0) + math.floor((ro.t:GetStringWidth() or 0) + 0.5) + 6

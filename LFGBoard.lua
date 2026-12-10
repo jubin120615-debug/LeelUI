@@ -343,12 +343,34 @@ local function ReadBlzRaw()
                             base.roles = { T = t, H = h, D = d }
                         end
                     end
-                    if okC and type(mc) == "table" and nm <= 5 then
-                        local t, h, d = mc.TANK or 0, mc.HEALER or 0, mc.DAMAGER or 0
-                        if Secret(t) or Secret(h) or Secret(d) then t, h, d = 1, 1, 3 end
-                        if t < 1 then base.need.T = 1 - t end
-                        if h < 1 then base.need.H = 1 - h end
-                        if d < 3 then base.need.D = 3 - d end
+                    -- 구하는 자리 = 보통 구성 - 지금 구성 (5인 · 공대 똑같이 · 「구함」 하나로)
+                    --   보통 구성: 5인 탱1 힐1 딜3 · 10인 2/3/5 · 20인 3/5/12 · 25인 3/6/16 · 40인 4/10/26
+                    if okC and type(mc) == "table" and base.roles then
+                        local size
+                        for _, aid in ipairs(acts) do
+                            local okA, ai = pcall(C_LFGList.GetActivityInfoTable, aid)
+                            local mx = okA and type(ai) == "table" and ai.maxNumPlayers
+                            if type(mx) == "number" and not Secret(mx) and mx > 0 then size = mx break end
+                        end
+                        if not size or size < nm then size = nm <= 5 and 5 or nm <= 10 and 10 or nm <= 20 and 20 or nm <= 25 and 25 or 40 end
+                        local TPL = { [5] = { 1, 1, 3 }, [10] = { 2, 3, 5 }, [20] = { 3, 5, 12 }, [25] = { 3, 6, 16 }, [40] = { 4, 10, 26 } }
+                        local tp = TPL[size] or (size <= 5 and TPL[5]) or (size <= 10 and TPL[10]) or (size <= 20 and TPL[20]) or (size <= 25 and TPL[25]) or TPL[40]
+                        local t, h, d = base.roles.T, base.roles.H, base.roles.D
+                        if t < tp[1] then base.need.T = tp[1] - t end
+                        if h < tp[2] then base.need.H = tp[2] - h end
+                        if d < tp[3] then base.need.D = tp[3] - d end
+                        base.size = size
+                        -- 남은 자리보다 많이 구한다고 나오면 (예: 9/10 인데 탱1 힐1) → 「1자리 · 탱 또는 힐」
+                        local left = size - nm
+                        local sum = (base.need.T or 0) + (base.need.H or 0) + (base.need.D or 0)
+                        if left <= 0 then base.need = {}
+                        elseif sum > left then base.needOr = left end
+                    end   -- 구성이 숨겨져 오면 구하는 자리는 비워 둬요 (모르는 걸 짐작하지 않아요)
+                    -- 글(제목 · 메모)에 「힐러 구해요」처럼 적어 두었으면 그게 먼저예요 (계산보다 정확)
+                    local said = (base.title or "") .. " " .. (base.note or "")
+                    if said:find("%S") then
+                        local okR, rn = pcall(Roles, Norm(said))
+                        if okR and type(rn) == "table" and next(rn) then base.need = rn; base.needSaid = true end
                     end
                 end
                 for _, k in ipairs(keys) do
