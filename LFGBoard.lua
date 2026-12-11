@@ -1765,16 +1765,31 @@ local function BuildChat()
     end
     -- 입력 (둥근 칸) + 보내기 동그라미
     local function SendNow()
-        local tx = M.eb:GetText(); M.eb:SetText("")
+        local tx = (M.eb:GetText() or ""):gsub("\n", ""); M.eb:SetText("")
         local p = PostOf(chatWith)
         local n = p and p.full or chatWith
         if n and tx and tx ~= "" then Whisper(tx, n) end
     end
+    -- 입력칸: 여러 줄로 늘어나요 (긴 말도 앞이 안 잘리게) · 금색 테두리로 "여기가 쓰는 곳" 이 보이게
     local eb = CreateFrame("EditBox", nil, mn); eb:SetPoint("BOTTOMLEFT", 10, 12); eb:SetPoint("BOTTOMRIGHT", -50, 12); eb:SetHeight(34)
-    eb:SetAutoFocus(false); eb:SetFont(ns.FONT, 13, ""); eb:SetTextInsets(14, 12, 0, 0); eb:SetMaxLetters(240)
-    Rect(eb, 17, { 0.055, 0.042, 0.045 }, 1)
-    eb.ph = Font(eb, 12, C.tx3); eb.ph:SetPoint("LEFT", 14, 0); eb.ph:SetText(L("메시지 입력"))
-    eb:SetScript("OnTextChanged", function(self) self.ph:SetShown(self:GetText() == "") end)
+    eb:SetMultiLine(true); eb:SetAutoFocus(false); eb:SetFont(ns.FONT, 13, ""); eb:SetTextInsets(14, 12, 9, 8); eb:SetMaxLetters(240)
+    eb:SetFrameLevel(mn:GetFrameLevel() + 30)
+    local ebd = CreateFrame("Frame", nil, mn); ebd:SetPoint("TOPLEFT", eb, "TOPLEFT", -1, 1); ebd:SetPoint("BOTTOMRIGHT", eb, "BOTTOMRIGHT", 1, -1)
+    ebd:SetFrameLevel(mn:GetFrameLevel() + 29)
+    eb.edge = Rect(ebd, 12, C.acc, 0.45)
+    Rect(eb, 11, { 0.03, 0.025, 0.025 }, 1)
+    eb.ph = Font(eb, 12, C.tx3); eb.ph:SetPoint("LEFT", 14, 0); eb.ph:SetText(L("여기에 쓰고 Enter"))
+    eb.m = eb:CreateFontString(nil, "OVERLAY"); eb.m:SetFont(ns.FONT, 13, ""); eb.m:SetJustifyH("LEFT"); eb.m:SetWordWrap(true); eb.m:Hide()
+    eb:SetScript("OnTextChanged", function(self)
+        local tx = self:GetText()
+        -- 여러 줄 칸이라 Enter 줄바꿈이 끼어들 수 있어요 → 빼요
+        if tx:find("\n") then self:SetText((tx:gsub("\n", ""))); return end
+        self.ph:SetShown(tx == "")
+        self.m:SetWidth(math.max(40, self:GetWidth() - 26)); self.m:SetText(tx ~= "" and tx or " ")
+        self:SetHeight(math.max(34, math.min(86, math.floor((self.m:GetStringHeight() or 14) + 19))))
+    end)
+    eb:SetScript("OnEditFocusGained", function(self) self.edge:SetColor(C.acc, 1) end)
+    eb:SetScript("OnEditFocusLost", function(self) self.edge:SetColor(C.acc, 0.45) end)
     eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     eb:SetScript("OnEnterPressed", function(self) SendNow(); self:ClearFocus() end)
     M.eb = eb
@@ -2435,6 +2450,19 @@ function ns.LFGWhisper(item)
     if not p then return end
     ns.LFGBoardOpen()
     OpenChat(p)
+    -- 미리 선입 (P1): 빈 입력칸에 「60레벨 조드 입니다. 선입 ○○ 파티 가능한가요?」 · 고쳐서 Enter
+    --   르엘이 채운 말을 손대지 않았으면 그 글의 던전 · 지금 선입으로 새로 채워요 (직접 쓴 말은 그대로)
+    if M and M.eb and ns.DungeonPreMsg then
+        local cur = M.eb:GetText()
+        if cur == "" or cur == M.eb.pre then
+            local msg = ns.DungeonPreMsg(p.key or (item.e and item.e.key))
+            if msg then M.eb:SetText(msg); M.eb.pre = msg; M.eb:SetFocus(); M.eb:SetCursorPosition(#msg) end
+        end
+    end
+end
+-- 다른 던전을 고르면 르엘이 채워 둔 말(손대지 않은 것)은 지워요
+function ns.LFGPreClear()
+    if M and M.eb and M.eb.pre and M.eb:GetText() == M.eb.pre then M.eb:SetText(""); M.eb.pre = nil; M.eb:ClearFocus() end
 end
 function ns.LFGSearchNow() pcall(ReadBlz) end
 

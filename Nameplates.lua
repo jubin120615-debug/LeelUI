@@ -1201,10 +1201,13 @@ local function FNCVars(on)
     --   → 그 안에서만 아군 이름표 대신 게임 머리 위 이름 + 길드 이름을 켜요 (색은 게임 기본 · 다른 길드도 다 보여요)
     FN_CVARS.UnitNamePlayerGuild = nil
     local gm = db.npFNGuild or "all"
-    if InInst() and gm ~= "off" and db.npFNGuildInst ~= false then
+    -- 기본은 꺼짐 (필드 같은 모양 유지) · 허브에서 켠 사람만
+    if InInst() and gm ~= "off" and db.npFNGuildInst == true then
         FN_CVARS[FriendsCVar()] = "0"
         FN_CVARS.UnitNameFriendlyPlayerName = "1"
         FN_CVARS.UnitNamePlayerGuild = "1"
+    elseif db.npFNSaved and db.npFNSaved.UnitNamePlayerGuild then
+        FN_CVARS.UnitNamePlayerGuild = db.npFNSaved.UnitNamePlayerGuild   -- 예전에 켜 둔 길드 표시는 원래대로
     end
     if on then
         db.npFNSaved = db.npFNSaved or {}

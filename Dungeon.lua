@@ -128,6 +128,111 @@ local function ItemName(id)
 end
 
 ----------------------------------------------------------------------
+-- 미리 선입 (P1): 파티 들어가기 전, 혼자일 때 [선입]으로 던전마다 여러 개 골라 두기
+--   → 파티 글 [귓말] 누르면 「60레벨 조드 입니다. 선입 ○○, ○○ 파티 가능한가요?」 가 입력칸에 채워져요
+----------------------------------------------------------------------
+local PRE = {}
+function PRE.List(key)
+    local d = DB(); d.pre = d.pre or {}
+    if not key then return {} end
+    d.pre[key] = d.pre[key] or {}
+    return d.pre[key]
+end
+function PRE.Toggle(key, id)
+    local t = PRE.List(key)
+    for i = #t, 1, -1 do if t[i] == id then table.remove(t, i); return false end end
+    -- 선입은 보통 한 사람 한 개 → 다른 템을 누르면 바꿔요
+    wipe(t); t[1] = id
+    return true
+end
+function PRE.Has(key, id)
+    for _, v in ipairs(PRE.List(key)) do if v == id then return true end end
+    return false
+end
+-- 특성 줄임말 (한국 서버에서 흔히 쓰는 말) · 모르는 특성은 특성 이름 + 직업
+PRE.AB = { [71] = "무전", [72] = "분전", [73] = "방전", [65] = "신기", [66] = "보기", [70] = "징기",
+    [253] = "야냥", [254] = "격냥", [255] = "생냥", [259] = "암살", [260] = "무법", [261] = "잠행",
+    [256] = "수사", [257] = "신사", [258] = "암사", [250] = "혈죽", [251] = "냉죽", [252] = "부죽",
+    [262] = "정술", [263] = "고술", [264] = "복술", [62] = "비법", [63] = "화법", [64] = "냉법",
+    [265] = "고흑", [266] = "악흑", [267] = "파흑", [268] = "양조", [270] = "운무", [269] = "풍운",
+    [102] = "조드", [103] = "야드", [104] = "수드", [105] = "회드", [577] = "파멸악사", [581] = "복수악사",
+    [1467] = "황폐", [1468] = "보존", [1473] = "증강" }
+-- 와우 포에버처럼 전문화가 하나뿐인 판(이름 = 직업 이름)은 특성 계열(가장 많이 찍은 칸)로
+PRE.TREE = { WARRIOR = { "무전", "분전", "방전" }, PALADIN = { "신기", "보기", "징기" }, HUNTER = { "야냥", "격냥", "생냥" },
+    ROGUE = { "암살", "전투", "잠행" }, PRIEST = { "수사", "신사", "암사" }, SHAMAN = { "정술", "고술", "복술" },
+    MAGE = { "비법", "화법", "냉법" }, WARLOCK = { "고흑", "악흑", "파흑" }, DRUID = { "조드", "야드", "회드" } }
+function PRE.Tree()
+    local best, bp = nil, 0
+    if GetNumTalentTabs then
+        local okN, n = pcall(GetNumTalentTabs)
+        for i = 1, (okN and n or 0) do
+            local pts = 0
+            if GetNumTalents and GetTalentInfo then
+                local okC, c = pcall(GetNumTalents, i)
+                for j = 1, (okC and c or 0) do
+                    local okT, _, _, _, _, rank = pcall(GetTalentInfo, i, j)
+                    if okT and type(rank) == "number" then pts = pts + rank end
+                end
+            end
+            if pts == 0 and GetTalentTabInfo then
+                local r = { pcall(GetTalentTabInfo, i) }
+                if r[1] then
+                    if type(r[2]) == "string" and type(r[4]) == "number" then pts = r[4]
+                    elseif type(r[3]) == "string" and type(r[6]) == "number" then pts = r[6] end
+                end
+            end
+            if pts > bp then best, bp = i, pts end
+        end
+    end
+    if not best and ns.GearTraitPoints then
+        local ok, tp = pcall(ns.GearTraitPoints)
+        if ok and type(tp) == "table" then for i = 1, 3 do if (tp[i] or 0) > bp then best, bp = i, tp[i] end end end
+    end
+    return best
+end
+function PRE.Me()
+    local okL, lv = pcall(UnitLevel, "player")
+    local okC, cls, tag = pcall(UnitClass, "player")
+    local ko = GetLocale() == "koKR"
+    local spec
+    -- 1) 전문화가 여러 개인 판: 전문화 번호로
+    local okNS, nspec = pcall(GetNumSpecializations or function() return 0 end)
+    if okNS and type(nspec) == "number" and nspec > 1 then
+        local okS, idx = pcall(GetSpecialization)
+        if okS and type(idx) == "number" and GetSpecializationInfo then
+            local okI, sid, sname = pcall(GetSpecializationInfo, idx)
+            if okI and sid then spec = (ko and PRE.AB[sid]) or (sname and okC and cls and (sname .. " " .. cls)) end
+        end
+    end
+    -- 2) 특성 계열로 (포에버)
+    if not spec and ko and okC and PRE.TREE[tag] then
+        local t = PRE.Tree()
+        if t then spec = PRE.TREE[tag][t] end
+    end
+    spec = spec or (okC and cls) or ""
+    return (okL and tonumber(lv) or 0), spec
+end
+function PRE.Msg(key)
+    local lv, spec = PRE.Me()
+    local names = {}
+    for _, id in ipairs(PRE.List(key)) do
+        local n = ItemName(id)
+        if n and n ~= L("불러오는 중…") then names[#names + 1] = n end
+    end
+    if #names > 0 then
+        return (L("%d레벨 %s 입니다. 선입 %s 파티 가능한가요?")):format(lv, spec, table.concat(names, ", "))
+    end
+    return (L("%d레벨 %s 입니다. 파티 가능한가요?")):format(lv, spec)
+end
+ns.DungeonPre = PRE
+-- 귓말 입력칸에 채울 말 (지금 고른 던전 기준)
+function ns.DungeonPreMsg(key)
+    key = key or (ns.DungeonSelKey and ns.DungeonSelKey())
+    if not key then return nil end
+    return PRE.Msg(key)
+end
+
+----------------------------------------------------------------------
 -- 창
 ----------------------------------------------------------------------
 local S            -- 르엘 던전 창
@@ -362,6 +467,16 @@ local function Dungeons()
         if d.lo <= lvl + 2 and d.hi >= lvl - 1 then fit[#fit + 1] = d else rest[#rest + 1] = d end
     end
     return fit, rest
+end
+-- 파티 글 수 (같은 사람의 채널 글 + 블리자드 파티는 하나로)
+local function PostCount(key)
+    if not ns.LFGPostsFor then return 0 end
+    local seen, n = {}, 0
+    for _, p in ipairs(ns.LFGPostsFor(key)) do
+        local k = p.who or tostring(p)
+        if not seen[k] then seen[k] = true; n = n + 1 end
+    end
+    return n
 end
 local function BisCount(key, g)
     if bisCache[key] then return bisCache[key] end
@@ -1062,6 +1177,7 @@ local function DRow(i)
     r.none = Font(r, 10.5, { 0.55, 0.5, 0.42 }); r.none:SetPoint("TOPLEFT", 12, -26); r.none:SetText(L("파티 글 없음"))
     r.p2 = Pill(r); r.p2:SetPoint("LEFT", r.p1, "RIGHT", 4, 0)
     r:SetScript("OnClick", function(self)
+        if selKey ~= self.key and ns.LFGPreClear then ns.LFGPreClear() end
         selKey = self.key; bscroll = 0; pscroll = 0
         if ns.LFGSelect then ns.LFGSelect(self.key) end
         Paint()
@@ -1100,7 +1216,7 @@ function Paint()
     local cnt = {}
     for _, list in ipairs({ fit, rest }) do
         for _, d in ipairs(list) do
-            cnt[d.key] = { np = ns.LFGPostsFor and #ns.LFGPostsFor(d.key) or 0, nb = BisCount(d.key, g) }
+            cnt[d.key] = { np = PostCount(d.key), nb = BisCount(d.key, g) }
         end
     end
     local mode = DB().sort or "lv"
@@ -1204,7 +1320,7 @@ function Paint()
     local chips = { { lo == hi2 and tostring(hi2) or (lo .. "~" .. hi2) }, { (L("우두머리 %d")):format(nBoss) } }
     if ent.zn then chips[#chips + 1] = { ent.zn } end
     if nb > 0 then chips[#chips + 1] = { (L("내 BiS %d")):format(nb), { 0.97, 0.72, 0.8 }, PINK } end
-    local npp = key and ns.LFGPostsFor and #ns.LFGPostsFor(key) or 0
+    local npp = key and PostCount(key) or 0
     if npp > 0 then chips[#chips + 1] = { (L("파티 %d")):format(npp), { 0.74, 0.82, 1 }, BLUE } end
     hero.SetChips(chips)
     -- 배너 그림: 칸 비율에 맞게 가운데 띠만
@@ -1220,6 +1336,22 @@ function Paint()
     -- 파티 글
     local pb = h.pb
     local posts = key and ns.LFGPostsFor and ns.LFGPostsFor(key) or {}
+    -- 같은 사람이 채널 글 + 블리자드 파티를 둘 다 올렸으면 한 줄로 (블리자드 줄에 채널 글을 붙여요)
+    do
+        local bOf = {}
+        for _, p in ipairs(posts) do if p.kind == "b" and p.who then bOf[p.who] = p end end
+        local o = {}
+        for _, p in ipairs(posts) do
+            if p.kind == "c" and p.who and bOf[p.who] then
+                local b = bOf[p.who]
+                b.chan = p; b.post = p.post or b.post
+                if (p.t or 0) > (b.t or 0) then b.t = p.t end
+            else
+                o[#o + 1] = p
+            end
+        end
+        posts = o
+    end
     -- 파티 글 먼저 · 혼자 찾는 사람은 아래
     do
         local g1, g2 = {}, {}
@@ -1247,7 +1379,7 @@ function Paint()
         local when = m < 1 and L("방금") or (L("%d분")):format(m)
         if p.kind == "b" then
             local nn = tonumber(p.n)
-            r.tag:SetText(L("블리자드") .. " · " .. when .. (nn and ("  ·  " .. L("파티") .. " " .. (nn > 5 and (L("%d명")):format(nn) or (nn .. "/5"))) or ""))
+            r.tag:SetText(L("블리자드") .. (p.chan and (" + " .. L("채널")) or "") .. " · " .. when .. (nn and ("  ·  " .. L("파티") .. " " .. (nn > 5 and (L("%d명")):format(nn) or (nn .. "/5"))) or ""))
             r.tag:SetTextColor(BLUE[1], BLUE[2], BLUE[3])
         elseif p.kind == "s" then
             r.tag:SetText(L("혼자") .. (p.lv and (" · Lv " .. p.lv) or "") .. " · " .. when); r.tag:SetTextColor(DIM[1], DIM[2], DIM[3])
@@ -1256,7 +1388,15 @@ function Paint()
         end
         PaintNeed(r, p, g)
         r.text:ClearAllPoints(); r.text:SetPoint("TOPLEFT", 6, r.line2 and -46 or -28)
-        r.text:SetText(p.text ~= "" and p.text or (p.kind == "s" and L("파티 찾는 중") or ""))
+        local body = p.text ~= "" and p.text or (p.kind == "s" and L("파티 찾는 중") or "")
+        -- 채널 글이 붙었으면: 블리자드 메모 + 채널 글 (같으면 한 번만 · 메모가 없으면 채널 글만)
+        if p.chan and p.chan.text and p.chan.text ~= "" then
+            local ct = p.chan.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1")
+            if body == "" then body = ct
+            elseif ct ~= body then body = body .. "\n|cfff2b07e" .. L("채널") .. "|r  " .. ct end
+        end
+        if r.text.SetMaxLines then r.text:SetMaxLines(p.chan and 3 or 2) end
+        r.text:SetText(body)
         local two = p.kind == "b" or p.kind == "s"
         r.ap:SetShown(two)
         r.ap:SetLabel(p.kind == "s" and L("초대") or L("신청"), true)
@@ -1310,10 +1450,17 @@ function Paint()
             local txt = ItemName(id)
             if g[id] then txt = txt .. "  |cfff29fb8★ BiS|r" end
             local who = owners[id]
+            -- 파티 채팅 선입 목록에 있으면 금색 「목록 · 줄임말」 (짐작이면 흐리게)
+            local pa, pguess = nil, nil
+            if ns.SunipPartyOf then pa, pguess = ns.SunipPartyOf(id) end
+            if pa then txt = txt .. (pguess and ("  |cffb09a60" .. L("목록?") .. " " .. pa .. "|r") or ("  |cffffd36b" .. L("목록") .. " · " .. pa .. "|r")) end
             r.t:SetText(txt); r.t:SetTextColor(QColor(id))
             r.b:Show()
             -- 단추: 비었으면 [선입] · 누가 선입했으면 그 사람 이름 (내 것이면 빨강)
-            if who then
+            local pre = not IsInGroup() and PRE.Has(key, id)
+            if pre then
+                r.b:SetLabel(L("내 선입"), true)
+            elseif who then
                 -- 이름은 넉 자까지 (글자 단위로 잘라요 · 한글이 깨지지 않게)
                 local nm, n = "", 0
                 for ch in who:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
@@ -1324,7 +1471,10 @@ function Paint()
             else
                 r.b:SetLabel(L("선입"), false)
             end
-            r.b:SetScript("OnClick", function(self) ClaimMenu(self, id, key) end)
+            r.b:SetScript("OnClick", function(self)
+                -- 혼자일 때는 미리 선입 (여러 개 · 다시 누르면 빼기) · 파티면 누구 선입인지 고르기
+                if not IsInGroup() then PRE.Toggle(key, id); Paint() else ClaimMenu(self, id, key) end
+            end)
             r:Show()
         end
     end
@@ -1333,7 +1483,20 @@ function Paint()
     for _, c in ipairs(ns.SunipClaimList and ns.SunipClaimList() or {}) do
         parts[#parts + 1] = c.who .. " = " .. ItemName(c.id)
     end
-    bb.foot:SetText(#parts > 0 and (L("파티 선입") .. ": " .. table.concat(parts, "  ·  ")) or L("아직 선입이 없어요 · 템 옆 [선입]을 눌러요"))
+    local pl = ns.db.sunip and ns.db.sunip.partyList
+    local preN = #PRE.List(key)
+    if not IsInGroup() then
+        local lv, spec = PRE.Me()
+        bb.foot:SetText(preN > 0 and (L("미리 고른 선입 · %s · %d레벨 %s · 파티 글 [귓말]에 같이 들어가요")):format(ItemName(PRE.List(key)[1]), lv, spec)
+            or L("혼자일 때 [선입]으로 하나 골라 두면 귓말에 같이 들어가요"))
+    elseif #parts == 0 and pl then
+        -- 파티 채팅으로 받은 선입 목록
+        local f1, f2 = 0, 0
+        for _, e in ipairs(pl.items) do if e.id or e.guess then f1 = f1 + 1 else f2 = f2 + 1 end end
+        bb.foot:SetText((L("파티 채팅 선입 목록 · %s · %d개 (이 던전에서 찾음 %d)")):format(pl.by or "?", #pl.items, f1))
+    else
+        bb.foot:SetText(#parts > 0 and (L("파티 선입") .. ": " .. table.concat(parts, "  ·  ")) or L("아직 선입이 없어요 · 템 옆 [선입]을 눌러요"))
+    end
     bb.say:SetShown(#parts > 0 and IsInGroup() and not IsInRaid())
 end
 
@@ -1517,6 +1680,10 @@ function ns.DungeonShown() return S and S:IsShown() and cur == "home" or false e
 function ns.DungeonClose() if S then S:Hide() end end
 function ns.DungeonSelect(key)
     if not key then return end
+    if selKey ~= key and ns.LFGPreClear then ns.LFGPreClear() end
     selKey = key; bscroll = 0
     if S and S:IsShown() and cur == "home" then Paint() end
 end
+
+function ns.DungeonSelKey() return selKey end
+function ns.DungeonRepaint() if S and S:IsShown() and cur == "home" and Paint then Paint() end end

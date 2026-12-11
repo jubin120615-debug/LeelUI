@@ -1144,3 +1144,204 @@ function ns.SunipClaimFor(who, id, dkey)
         if owner then SetClaim(owner, nil, nil) end
     end
 end
+
+----------------------------------------------------------------------
+-- 파티 채팅 선입 목록 (P1 토스트 + P3 주사위 카드)
+--   "월타 심장, 하늘다리, 오모크 보석,자연어떄,,부네보석 선입입니다~" 같은 파티 · 파티장 채팅을 읽어요
+--   지금 던전 드랍과 맞춰 봐요: 찾음 (한 개) · 짐작 (여러 개 · 오타 한 글자) · 모름
+----------------------------------------------------------------------
+local PL = {}   -- 지역 변수 아끼려고 한 상자에
+-- 한글 한 글자 → 초성 · 중성 · 종성 번호
+function PL.Jamo(ch)
+    if #ch ~= 3 then return nil end
+    local b1, b2, b3 = ch:byte(1, 3)
+    local cp = (b1 - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80)
+    if cp < 0xAC00 or cp > 0xD7A3 then return nil end
+    local s = cp - 0xAC00
+    return math.floor(s / 588), math.floor((s % 588) / 28), s % 28
+end
+-- 모음 무리 (ㅐ ㅒ ㅔ ㅖ · ㅗ ㅛ · ㅜ ㅠ · ㅓ ㅕ · ㅏ ㅑ) 가 같으면 오타로 봐줘요
+PL.VF = { [1] = 1, [3] = 1, [5] = 1, [7] = 1, [0] = 2, [2] = 2, [4] = 3, [6] = 3, [8] = 4, [12] = 4, [13] = 5, [17] = 5 }
+function PL.Near(a, b)
+    if a == b then return true end
+    local c1, j1, o1 = PL.Jamo(a); local c2, j2, o2 = PL.Jamo(b)
+    if not (c1 and c2) or o1 ~= o2 then return false end
+    if c1 == c2 then return true end
+    return PL.VF[j1] ~= nil and PL.VF[j1] == PL.VF[j2]
+end
+-- 줄임말이 이름 안에 순서대로 있나 (오타 한 글자까지 봐줘요) → "exact" / "near" / nil
+function PL.Match(abbr, name)
+    if InOrder(abbr, name) then return "exact" end
+    local a, n = Chars(Norm(abbr)), Chars(Norm(name))
+    if #a < 2 then return nil end
+    -- 글자 하나만 비슷한 걸로 봐줘요 · 같은 글자로 맞출 수 있으면 그쪽 먼저 (뒤로 돌아가며 찾아요)
+    local function Go(i, j, used)
+        if j > #a then return true end
+        if i > #n then return false end
+        if n[i] == a[j] and Go(i + 1, j + 1, used) then return true end
+        if not used and n[i] ~= a[j] and PL.Near(n[i], a[j]) and Go(i + 1, j + 1, true) then return true end
+        return Go(i + 1, j, used)
+    end
+    if #n <= 24 and Go(1, 1, false) then return "near" end
+    return nil
+end
+-- 지금 던전 (던전 안 → 르엘 던전에서 고른 던전 → 파티 찾기에서 고른 던전) 의 드랍
+function PL.Drops()
+    local key = (_G.LeelMap_CurrentDungeonKey and _G.LeelMap_CurrentDungeonKey()) or (ns.DungeonSelKey and ns.DungeonSelKey()) or (ns.LFGCurrentSel and ns.LFGCurrentSel())
+    local out = {}
+    if key and ns.BiSSunipBosses then
+        for _, b in ipairs(ns.BiSSunipBosses(key)) do for _, id in ipairs(b.items) do out[#out + 1] = id end end
+    end
+    return out, key
+end
+local SKIP = { "랜드직", "직행", "가실분", "모십니다", "모셔요", "구해요", "구함", "입니다", "갑니다", "주세요" }
+function PL.Parse(msg)
+    local out = {}
+    local plain = msg:gsub("|c%x+|H(item:[^|]+)|h%[([^%]]+)%]|h|r", function(h, nm)
+        local id = tonumber(h:match("item:(%d+)")); out[#out + 1] = { abbr = nm, id = id }; return ","
+    end)
+    -- 쉼표 · 「/」 로 나눈 목록인지, 띄어쓰기로 나눈 목록인지 (링크 자리는 빼고 봐요)
+    local commaList = (#out > 0 and plain:gsub(",", "", #out) or plain):find("[,/]") or plain:find("·")
+    local cut = commaList and "," or " "
+    -- 「선입 외 몰차비」 · 「… 파멸톱 외 몰차비」 뒷부분은 따로 (RestOf)
+    plain = plain:gsub("선입%s*외%s*[^,/]*", cut):gsub("%s외%s+[^,/]*$", "")
+    for _, w in ipairs({ "선입입니다", "선입이에요", "선입이요", "선입요", "선입임", "선입팟", "선입" }) do plain = plain:gsub(w, cut) end
+    plain = plain:gsub("[~!%.%(%)%[%]:]", cut)
+    local sep = commaList and "[^,/·]+" or "%S+"
+    for tok in plain:gmatch(sep) do
+        local t = Norm(tok)
+        local skip = false
+        for _, w in ipairs(SKIP) do if t:find(w, 1, true) then skip = true end end
+        local n = #Chars(t)
+        if not skip and n >= 2 and n <= 10 then out[#out + 1] = { abbr = t } end
+    end
+    return out
+end
+-- 목록 줄임말마다 템 찾기 (맞춘 짝 기억 → 지금 던전 드랍)
+function PL.Resolve(list)
+    local d = RDB()
+    local drops = PL.Drops()
+    for _, e in ipairs(list) do
+        if not e.id then
+            if d.rmap[e.abbr] then e.id = d.rmap[e.abbr]
+            else
+                local hits, near = {}, nil
+                for _, id in ipairs(drops) do
+                    local nm = ItemName(id)
+                    if nm and not d.rno[e.abbr .. ":" .. id] then
+                        local m = PL.Match(e.abbr, nm)
+                        if m == "exact" then hits[#hits + 1] = id elseif m == "near" and not near then near = id end
+                    end
+                end
+                if #hits == 1 then e.id = hits[1]; e.how = "found"
+                elseif #hits > 1 then e.guess = hits[1]; e.how = "guess"
+                elseif near then e.guess = near; e.how = "guess" end
+            end
+        else e.how = "found" end
+    end
+end
+local ptoast
+function PL.Toast(L0)
+    if not ptoast then
+        ptoast = CreateFrame("Button", "LeelUI_SunipPartyToast", UIParent); ptoast.leelKeep = true
+        ptoast:SetSize(360, 70); ptoast:SetPoint("TOP", 0, -130); ptoast:SetFrameStrata("HIGH"); ptoast:Hide()
+        if ns.RoundPlate then ns.RoundPlate(ptoast, 16, { 0.09, 0.07, 0.06 }, { PINK[1], PINK[2], PINK[3] }) end
+        ptoast.t = ns.Font(ptoast, 14, PINK); ptoast.t:SetPoint("TOP", 0, -10)
+        ptoast.s = ns.Font(ptoast, 10.5, DIM); ptoast.s:SetPoint("TOP", ptoast.t, "BOTTOM", 0, -3)
+        ptoast.c = ns.Font(ptoast, 11.5, { 1, 1, 1 }); ptoast.c:SetPoint("TOP", ptoast.s, "BOTTOM", 0, -6); ptoast.c:SetWidth(336); ptoast.c:SetWordWrap(true)
+        ptoast:SetScript("OnClick", function(self) self:Hide(); if ns.DungeonOpen then ns.DungeonOpen("home") end end)
+        ptoast:SetScript("OnUpdate", function(self) if GetTime() > (self.till or 0) then self:Hide() end end)
+    end
+    local parts = {}
+    for _, e in ipairs(L0.items) do
+        if e.how == "found" then parts[#parts + 1] = "|cffffd36b" .. e.abbr .. "|r"
+        elseif e.how == "guess" then parts[#parts + 1] = "|cffd8b878" .. e.abbr .. "(" .. L("짐작") .. ")|r"
+        else parts[#parts + 1] = "|cff8a8a8a" .. e.abbr .. "?|r" end
+    end
+    ptoast.t:SetText((L("파티 선입 목록을 받았어요 · %d개")):format(#L0.items))
+    ptoast.s:SetText((L0.by or "?") .. (L0.rest and (" · " .. L("선입 외") .. " = " .. L0.rest) or "") .. " · " .. L("이 던전 드랍과 맞춰 봤어요"))
+    ptoast.c:SetText(table.concat(parts, "  "))
+    ptoast:SetHeight(58 + (ptoast.c:GetStringHeight() or 14))
+    ptoast.till = GetTime() + 10; ptoast:Show()
+end
+function PL.OnChat(msg, sender)
+    if not (IsInGroup() and not IsInRaid()) or type(msg) ~= "string" or Secret(msg) or type(sender) ~= "string" or Secret(sender) then return end
+    if not msg:find("선입") then return end
+    local d = RDB()
+    local list = PL.Parse(msg)
+    if #list < 2 then
+        -- 「선입 외 몰차비」 만 따로 온 경우
+        local rest = RestOf(msg)
+        if rest and d.partyList and KeyOf(sender) == d.partyList.by then d.partyList.rest = rest end
+        return
+    end
+    PL.Resolve(list)
+    d.partyList = { by = KeyOf(sender), t = time(), items = list, rest = RestOf(msg) }
+    PL.Toast(d.partyList)
+    if ns.DungeonRepaint then ns.DungeonRepaint() end
+end
+-- 르엘 던전 드랍 목록: 이 템이 파티 목록에 있나 → 줄임말 (찾음) · 줄임말 + 짐작
+function ns.SunipPartyOf(id)
+    local d = ns.db and ns.db.sunip
+    local L0 = d and d.partyList
+    if not (L0 and id) then return nil end
+    for _, e in ipairs(L0.items) do
+        if e.id == id or (d.rmap and d.rmap[e.abbr] == id) then return e.abbr, false end
+    end
+    for _, e in ipairs(L0.items) do if e.guess == id then return e.abbr, true end end
+end
+-- 주사위 카드 (P3)
+local plastGuess = {}
+function ns.SunipPartyRec(link)
+    local d = RDB()
+    local L0 = d.partyList
+    if not (L0 and IsInGroup() and not IsInRaid()) then return nil end
+    local id = ItemIDOf(link); if not id then return nil end
+    for _, e in ipairs(L0.items) do
+        if e.id == id or d.rmap[e.abbr] == id then plastGuess[link] = nil; return "pass", PINK, (L("파티 선입 · %s · 포기해요")):format(e.abbr) end
+    end
+    local name = ItemName(id)
+    for _, e in ipairs(L0.items) do
+        local m = (e.guess == id and "near") or (name and not d.rmap[e.abbr] and not d.rno[e.abbr .. ":" .. id] and PL.Match(e.abbr, name))
+        if m then
+            plastGuess[link] = { abbr = e.abbr, id = id }
+            return "pass", { 1, 0.83, 0.42 }, (L("파티 선입일 수도 있어요 · %s · 누르면 맞아요")):format(e.abbr)
+        end
+    end
+    if L0.rest then return "greed", { 1, 0.83, 0.42 }, (L("%s · 선입 목록에 없어요")):format(L0.rest) end
+    return nil
+end
+do  -- 카드 「…수도 있어요」 누르기: 공대와 같은 길로 (맞춘 짝은 같이 기억해요)
+    local oConfirm, oGuessOf = ns.SunipRaidConfirm, ns.SunipRaidGuessOf
+    function ns.SunipRaidConfirm(link, yes)
+        local g = link and plastGuess[link]
+        if g then
+            local d = RDB()
+            if yes then d.rmap[g.abbr] = g.id else d.rno[g.abbr .. ":" .. g.id] = true end
+            plastGuess[link] = nil
+            if ns.DungeonRepaint then ns.DungeonRepaint() end
+            return true
+        end
+        return oConfirm and oConfirm(link, yes)
+    end
+    function ns.SunipRaidGuessOf(link) return (link and plastGuess[link]) or (oGuessOf and oGuessOf(link)) end
+    -- 주사위 추천: 파티 선입 보드 → 공대 목록 → 파티 채팅 목록
+    local oRaidRec = ns.SunipRaidRec
+    function ns.SunipRaidRec(link)
+        local a, b, c = nil, nil, nil
+        if oRaidRec then a, b, c = oRaidRec(link) end
+        if a then return a, b, c end
+        return ns.SunipPartyRec(link)
+    end
+end
+do
+    local pev = CreateFrame("Frame")
+    for _, e in ipairs({ "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER", "GROUP_ROSTER_UPDATE" }) do pcall(pev.RegisterEvent, pev, e) end
+    pev:SetScript("OnEvent", function(_, e, msg, sender)
+        if e == "GROUP_ROSTER_UPDATE" then
+            if (not IsInGroup() or IsInRaid()) and ns.db and ns.db.sunip then ns.db.sunip.partyList = nil end
+            return
+        end
+        pcall(PL.OnChat, msg, sender)
+    end)
+end

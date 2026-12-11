@@ -852,8 +852,8 @@ local MODULES = {
               options = { { "모두", "all" }, { "내 길드만", "mine" }, { "끄기", "off" } },
               get = function() return ns.db.npFNGuild or "all" end,
               set = function(v) ns.db.npFNGuild = (v ~= "all") and v or nil; if ns.NPFriendNamesApply then ns.NPFriendNamesApply() end end },
-            { sec = 5, t = "toggle", label = "던전 · 공격대 안에서도 길드 이름", hint = "그 안에선 게임이 이름표를 잠가서, 게임 머리 위 이름 + 길드로 바꿔 보여요 (색은 게임 기본 · 모든 길드)",
-              get = function() return ns.db.npFNGuildInst ~= false end,
+            { sec = 5, t = "toggle", label = "던전 · 공격대 안에서도 길드 이름", hint = "켜면 던전 · 공격대 안에선 블리자드 기본 이름(+ 길드)으로 바뀌어요 · 게임이 그 안의 이름표를 잠가서 르엘 모양으론 길드를 못 붙여요 · 끄면 필드 같은 모양",
+              get = function() return ns.db.npFNGuildInst == true end,
               set = function(v) ns.db.npFNGuildInst = v and true or false; if ns.NPFriendNamesApply then ns.NPFriendNamesApply() end end },
             { sec = 5, t = "seg", label = "내 길드 색", options = { { "초록", "green" }, { "금색", "gold" } },
               get = function() return ns.db.npFNGuildCol or "green" end,
@@ -2137,6 +2137,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.90", "파티 채팅 선입 목록 읽기 · 미리 선입 귓말", "파티원이 쓴 선입 목록을 템과 맞춰 알림 · 혼자일 때 [선입] 하나 고르면 귓말에 「60레벨 조드 입니다. 선입 ○○」 · 레이드 길드 이름은 기본 꺼짐" },
     { "1.3.89", "블리자드 파티도 구하는 자리로", "글에 적힌 자리 먼저 · 없으면 지금 구성에서 계산 · 남은 자리가 적으면 「구함 1자리」" },
     { "1.3.88", "르엘 던전 · 파티 찾기 · 선입 · BiS 한 창", "던전 그림 목록 · 파티 글 (구함 / 구성 · 인원 점) · 귓속말 한 사람 · [선입] 파티원 지정 · 입구 지도 · 파티찾기 채널 팝업 · 아군 이름표 길드 이름 · 공대 모집 · 공대 선입 목록" },
     { "1.3.87", "레이드 칸에 버프 · 디버프", "왼쪽 아래 = 내가 건 버프 3칸 · 오른쪽 위 = 걸린 디버프 2칸 · 허브 › 레이드 프레임 에서 끌 수 있어요" },
