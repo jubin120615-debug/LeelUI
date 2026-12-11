@@ -219,6 +219,14 @@ function PRE.Msg(key)
         local n = ItemName(id)
         if n and n ~= L("불러오는 중…") then names[#names + 1] = n end
     end
+    local RXt = ns.DungeonRX
+    if RXt and RXt.Is(key) then
+        local rn = RXt.Name(key)
+        if #names > 0 then
+            return (L("%d레벨 %s 입니다. %s 공대 가능한가요? 선입 %s")):format(lv, spec, rn or "", table.concat(names, ", "))
+        end
+        return (L("%d레벨 %s 입니다. %s 공대 가능한가요?")):format(lv, spec, rn or "")
+    end
     if #names > 0 then
         return (L("%d레벨 %s 입니다. 선입 %s 파티 가능한가요?")):format(lv, spec, table.concat(names, ", "))
     end
@@ -459,12 +467,94 @@ local dscroll, bscroll, pscroll = 0, 0, 0
 local LW = 236
 local bisCache = {}   -- [던전] = 내 BiS 템 수 (창 열 때 다시 셈)
 
+----------------------------------------------------------------------
+-- 공격대 (R1): 왼쪽 [던전 | 공격대] · 모집 글의 인원 · 출발 시간 · 글에 적힌 선입
+----------------------------------------------------------------------
+local RX = {}
+ns.DungeonRX = RX
+-- 와우 포에버 새 공격대 (지도 자료에 아직 없어요 · 이름만) · 지금 열린 공격대 = 지하 심굴 · 하이잘 정상 · 오닉시아
+RX.EXTRA = {
+    { key = "barrowdeeps", ko = "지하 심굴", en = "Barrow Deeps", lv = { 60, 60 }, raid = true },
+    { key = "hyjalsummit", ko = "하이잘 정상", en = "Hyjal Summit", lv = { 60, 60 }, raid = true },
+}
+ns.DungeonExtra = RX.EXTRA
+RX.NOW = { barrowdeeps = 1, hyjalsummit = 2, onyxia = 3 }
+function RX.All()
+    local LD = _G.LeelMapDungeonData
+    local all = {}
+    for _, d in ipairs(RX.EXTRA) do all[#all + 1] = d end
+    if LD then for _, d in ipairs(LD.dungeons) do if d.raid then all[#all + 1] = d end end end
+    return all
+end
+function RX.Set()
+    if RX.set then return RX.set end
+    if not _G.LeelMapDungeonData then return {} end
+    RX.set = {}
+    for i, d in ipairs(RX.All()) do RX.set[d.key] = i end
+    return RX.set
+end
+function RX.Is(key) return key ~= nil and RX.Set()[key] ~= nil end
+RX.SIZE = { barrowdeeps = 10, hyjalsummit = 20, zulgurub = 20, ruinsofahnqiraj = 20 }
+function RX.Size(key) return RX.SIZE[key] or 40 end
+function RX.Tab() return DB().tab == "raid" and "raid" or "dungeon" end
+function RX.Name(key)
+    for _, d in ipairs(RX.All()) do if d.key == key then return (ns.EnOn and ns.EnOn()) and d.en or d.ko end end
+end
+-- 위 = 지금 포에버에 열린 공격대 · 아래 = 예전 공격대 (모집 글이 있을 때만)
+function RX.Raids()
+    local now, old = {}, {}
+    for i, d in ipairs(RX.All()) do
+        local e = { key = d.key, name = (ns.EnOn and ns.EnOn()) and d.en or d.ko, lo = d.lv and d.lv[1] or 60, hi = d.lv and d.lv[2] or 60, ord = RX.NOW[d.key] or (10 + i), raid = true }
+        if RX.NOW[d.key] then now[#now + 1] = e
+        elseif ns.LFGPostsFor and #ns.LFGPostsFor(d.key) > 0 then old[#old + 1] = e end
+    end
+    return now, old
+end
+-- 글에서 「31/40」 (공대 크기만 · 10 · 20 · 25 · 40)
+function RX.Count(text)
+    if type(text) ~= "string" then return nil end
+    for a, b in text:gmatch("(%d+)%s*/%s*(%d+)") do
+        a, b = tonumber(a), tonumber(b)
+        if (b == 10 or b == 20 or b == 25 or b == 40) and a >= 1 and a <= b then return a, b end
+    end
+    return nil
+end
+-- 출발 시간: 「21:00」 · 「9시 반」 · 「21시 30분」 · 「바로 · 즉출 · 지금 출발」
+function RX.When(text)
+    if type(text) ~= "string" then return nil end
+    local hh, mm = text:match("(%d%d?):(%d%d)")
+    if hh and tonumber(hh) <= 24 and tonumber(mm) < 60 then return (L("%s 출발")):format(hh .. ":" .. mm) end
+    local h2, rest = text:match("(%d%d?)%s*시%s*(%S*)")
+    if h2 and tonumber(h2) <= 24 then
+        local m2 = rest and rest:match("^(%d%d?)%s*분")
+        if m2 then return (L("%s 출발")):format(h2 .. ":" .. (#m2 == 1 and ("0" .. m2) or m2)) end
+        if rest and rest:find("^반") then return (L("%s 출발")):format(h2 .. ":30") end
+        return (L("%s 출발")):format(h2 .. L("시"))
+    end
+    for _, w in ipairs({ "즉출", "바로출발", "바로 출발", "지금출발", "지금 출발" }) do
+        if text:find(w, 1, true) then return L("바로 출발") end
+    end
+    return nil
+end
+-- 글에 적힌 선입 (파티 채팅 목록 읽기와 같은 방법 · 같은 글은 한 번만)
+RX.sun = {}
+function RX.Sunip(key, text)
+    if type(text) ~= "string" or not text:find("선입") or not ns.SunipParseList then return nil end
+    local ck = (key or "?") .. "\1" .. text
+    if RX.sun[ck] == nil then
+        local ok, list = pcall(ns.SunipParseList, text)
+        RX.sun[ck] = (ok and type(list) == "table" and #list > 0) and list or false
+    end
+    return RX.sun[ck] or nil
+end
+
 local function Dungeons()
     local list = ns.BiSSunipDungeons and ns.BiSSunipDungeons() or {}
     local lvl = UnitLevel("player") or 60
     local fit, rest = {}, {}
     for _, d in ipairs(list) do
-        if d.lo <= lvl + 2 and d.hi >= lvl - 1 then fit[#fit + 1] = d else rest[#rest + 1] = d end
+        if RX.Is(d.key) then -- 공격대는 [공격대] 쪽으로
+        elseif d.lo <= lvl + 2 and d.hi >= lvl - 1 then fit[#fit + 1] = d else rest[#rest + 1] = d end
     end
     return fit, rest
 end
@@ -512,7 +602,25 @@ function BuildHome()
     left:SetScript("OnMouseWheel", function(_, d) dscroll = math.max(0, dscroll - d * 2); Paint() end)
     h.left = left; h.drows = {}
     -- 던전 검색 (이름 · 영어 · 줄임말 · 초성 ㄱㄹㅇㅇ)
-    local sb = CreateFrame("EditBox", nil, left); sb:SetPoint("TOPLEFT", 8, -8); sb:SetPoint("TOPRIGHT", -8, -8); sb:SetHeight(26)
+    -- [던전 | 공격대]
+    h.tabs = {}
+    local tw = (LW - 16 - 3) / 2
+    for i, e in ipairs({ { "dungeon", "던전" }, { "raid", "공격대" } }) do
+        local b = CreateFrame("Button", nil, left); b:SetSize(tw, 22)
+        Box(b, { 0.08, 0.065, 0.05 }, { 0.36, 0.29, 0.18 }, 1, 1)
+        b.t = ns.Font(b, 12, DIM); b.t:SetPoint("CENTER", 0, 0); b.t:SetText(L(e[2]))
+        b:SetPoint("TOPLEFT", 8 + (i - 1) * (tw + 3), -8)
+        b.mode = e[1]
+        b:SetScript("OnClick", function(self)
+            if RX.Tab() == self.mode then return end
+            DB().tab = self.mode
+            if ns.LFGPreClear then ns.LFGPreClear() end
+            selKey = nil; dscroll = 0; pscroll = 0; bscroll = 0
+            Paint()
+        end)
+        h.tabs[i] = b
+    end
+    local sb = CreateFrame("EditBox", nil, left); sb:SetPoint("TOPLEFT", 8, -36); sb:SetPoint("TOPRIGHT", -8, -36); sb:SetHeight(26)
     Box(sb, { 0.04, 0.035, 0.03 }, { 0.45, 0.37, 0.22 }, 1, 1)
     sb:SetAutoFocus(false); sb:SetFont(ns.FONT, 12.5, ""); sb:SetTextInsets(26, 22, 0, 0); sb:SetMaxLetters(30)
     sb.ic = sb:CreateTexture(nil, "OVERLAY"); sb.ic:SetSize(13, 13); sb.ic:SetPoint("LEFT", 8, 0)
@@ -545,7 +653,7 @@ function BuildHome()
         local b = CreateFrame("Button", nil, left); b:SetSize(sw, 20)
         Box(b, { 0.08, 0.065, 0.05 }, { 0.36, 0.29, 0.18 }, 1, 1)
         b.t = ns.Font(b, 11, DIM); b.t:SetPoint("CENTER", 0, 0); b.t:SetText(L(e[2]))
-        b:SetPoint("TOPLEFT", 8 + (i - 1) * (sw + 3), -38)
+        b:SetPoint("TOPLEFT", 8 + (i - 1) * (sw + 3), -66)
         b.mode = e[1]
         b:SetScript("OnClick", function(self) DB().sort = self.mode; dscroll = 0; Paint() end)
         b:SetScript("OnEnter", function(self)
@@ -1199,7 +1307,23 @@ end
 function Paint()
     if not (S and S.home and S.home:IsShown()) then return end
     local h = S.home
-    local fit, rest = Dungeons()
+    -- 던전 안(공격대 안)이면 그 쪽 탭으로
+    if not selKey then
+        local cur = _G.LeelMap_CurrentDungeonKey and _G.LeelMap_CurrentDungeonKey()
+        if cur then DB().tab = RX.Is(cur) and "raid" or "dungeon" end
+    end
+    local tab = RX.Tab()
+    local isR = tab == "raid"
+    for _, b in ipairs(h.tabs) do
+        local on = b.mode == tab
+        b:SetFill(on and { 0.22, 0.17, 0.06 } or { 0.08, 0.065, 0.05 }, 1); b:SetEdge(on and GOLD2 or { 0.36, 0.29, 0.18 }, 1)
+        b.t:SetTextColor(unpack(on and GOLD or DIM))
+    end
+    h.sb.ph:SetText(isR and L("공격대 검색 (초성도 돼요)") or L("던전 검색 (초성도 돼요)"))
+    local fit, rest
+    if isR then fit, rest = RX.Raids() else fit, rest = Dungeons() end
+    -- 고른 곳이 다른 탭 것이면 이 탭 맨 위로
+    if selKey and RX.Is(selKey) ~= isR then selKey = nil end
     local q = h.q or ""
     if q ~= "" and ns.LFGDungeonMatch then
         local function F2(list) local o = {}; for _, d in ipairs(list) do if ns.LFGDungeonMatch(d.key, q) then o[#o + 1] = d end end; return o end
@@ -1211,7 +1335,7 @@ function Paint()
     end
     -- 왼쪽 목록 (머리 줄 + 던전 줄 · 굴리기)
     local items = {}
-    if #fit > 0 then items[#items + 1] = { head = (L("내 레벨 %d · 갈 만한 던전")):format(UnitLevel("player") or 60) } end
+    if #fit > 0 then items[#items + 1] = { head = isR and L("공격대") or (L("내 레벨 %d · 갈 만한 던전")):format(UnitLevel("player") or 60) } end
     -- 수를 먼저 세고 · 고른 정렬대로
     local cnt = {}
     for _, list in ipairs({ fit, rest }) do
@@ -1233,6 +1357,7 @@ function Paint()
             if mode == "party" and ca.np ~= cb.np then return ca.np > cb.np end
             if mode == "bis" and ca.nb ~= cb.nb then return ca.nb > cb.nb end
             if mode == "name" then return tostring(a.name) < tostring(b.name) end
+            if a.ord and b.ord then return a.ord < b.ord end
             if a.lo ~= b.lo then return a.lo < b.lo end
             if a.hi ~= b.hi then return a.hi < b.hi end
             return tostring(a.name) < tostring(b.name)
@@ -1245,10 +1370,10 @@ function Paint()
         items[#items + 1] = { d = d, np = c.np, nb = c.nb, hh = ROW_H }
     end
     for _, d in ipairs(fit) do Add(d) end
-    if #rest > 0 then items[#items + 1] = { head = L("다른 던전") } end
+    if #rest > 0 then items[#items + 1] = { head = isR and L("예전 공격대 (모집 글이 있을 때만)") or L("다른 던전") } end
     for _, d in ipairs(rest) do Add(d) end
     if #items == 0 and q ~= "" then items[1] = { head = L("찾는 던전이 없어요") } end
-    local avail = (HOME_H - 72)
+    local avail = (HOME_H - 100)
     local maxStart = 1
     do -- 끝까지 굴렸을 때 첫 줄
         local hsum, k = 0, #items
@@ -1262,11 +1387,11 @@ function Paint()
     dscroll = math.min(dscroll, maxStart - 1)
     for _, r in ipairs(h.drows) do r:Hide() end
     for _, t in ipairs(h.dheads or {}) do t:Hide() end
-    local y, ri, hi = -64, 0, 0
+    local y, ri, hi = -92, 0, 0
     for idx = 1 + dscroll, #items do
         local it = items[idx]
         local hh = it.head and 24 or it.hh
-        if -y - 64 + hh > avail then break end
+        if -y - 92 + hh > avail then break end
         if it.head then
             hi = hi + 1
             local t = Head(hi, it.head); t:ClearAllPoints(); t:SetPoint("TOPLEFT", h.left, "TOPLEFT", 12, y - 8)
@@ -1276,7 +1401,7 @@ function Paint()
             local d = it.d
             r.key = d.key
             r:ClearAllPoints(); r:SetPoint("TOPLEFT", h.left, "TOPLEFT", 1, y); r:SetPoint("TOPRIGHT", h.left, "TOPRIGHT", -1, y)
-            r.n:SetText(d.name); r.lv:SetText(d.lo == d.hi and tostring(d.hi) or (d.lo .. "~" .. d.hi))
+            r.n:SetText(d.name); r.lv:SetText(d.raid and (L("%d인")):format(RX.Size(d.key)) or (d.lo == d.hi and tostring(d.hi) or (d.lo .. "~" .. d.hi)))
             local art, _, aspect = nil, nil, nil
             if ns.BiSDungeonArt then art, _, aspect = ns.BiSDungeonArt(d.key) end
             if art then
@@ -1294,7 +1419,7 @@ function Paint()
             r:SetHeight(hh)
             r.p1:Hide(); r.p2:Hide()
             local first
-            if np > 0 then r.p1:Set((L("파티 %d")):format(np), BLUE); r.p1:Show(); first = r.p1 end
+            if np > 0 then r.p1:Set((d.raid and L("모집 %d") or L("파티 %d")):format(np), BLUE); r.p1:Show(); first = r.p1 end
             if nb > 0 then
                 local p = first and r.p2 or r.p1
                 p:Set((L("BiS %d")):format(nb), PINK); p:Show()
@@ -1317,11 +1442,11 @@ function Paint()
     for _, b in ipairs(bosses) do if b.st > 0 then nBoss = nBoss + 1 end end
 
     MiniMap(key, lo == hi2 and tostring(hi2) or (lo .. "-" .. hi2))
-    local chips = { { lo == hi2 and tostring(hi2) or (lo .. "~" .. hi2) }, { (L("우두머리 %d")):format(nBoss) } }
+    local chips = { { isR and (L("%d인")):format(RX.Size(key)) or (lo == hi2 and tostring(hi2) or (lo .. "~" .. hi2)) }, { (L("우두머리 %d")):format(nBoss) } }
     if ent.zn then chips[#chips + 1] = { ent.zn } end
     if nb > 0 then chips[#chips + 1] = { (L("내 BiS %d")):format(nb), { 0.97, 0.72, 0.8 }, PINK } end
     local npp = key and PostCount(key) or 0
-    if npp > 0 then chips[#chips + 1] = { (L("파티 %d")):format(npp), { 0.74, 0.82, 1 }, BLUE } end
+    if npp > 0 then chips[#chips + 1] = { (isR and L("모집 %d") or L("파티 %d")):format(npp), { 0.74, 0.82, 1 }, BLUE } end
     hero.SetChips(chips)
     -- 배너 그림: 칸 비율에 맞게 가운데 띠만
     local art, _, aspect
@@ -1365,6 +1490,7 @@ function Paint()
     pb.s:SetText((L("채널 %d · 블리자드 %d")):format(nc, nbz) .. (nso > 0 and ("  ·  " .. (L("혼자 %d")):format(nso)) or ""))
     -- C1 알림: 채널에 안 들어가 있으면 팝업 (접속마다 한 번 · 다시 안 보기를 안 눌렀을 때)
     pb.warn:Hide()
+    pb.h:SetText(isR and L("공격대 모집 글") or L("파티 글"))
     local nag = not DB().chanNoNag and ns.LFGChannelId and not ns.LFGChannelId()
     if nag and not S.chanAsked then S.chanAsked = true; ChanPopup() end
     for _, r in ipairs(pb.rows) do r:Hide() end
@@ -1387,7 +1513,69 @@ function Paint()
             r.tag:SetText(L("채널") .. " · " .. when); r.tag:SetTextColor(ORANGE[1], ORANGE[2], ORANGE[3])
         end
         PaintNeed(r, p, g)
-        r.text:ClearAllPoints(); r.text:SetPoint("TOPLEFT", 6, r.line2 and -46 or -28)
+        local top = r.line2 and 46 or 28
+        -- 공격대: 인원 막대 · n/max · 출발 시간
+        if not r.rbar then
+            r.rbar = Tex(r, "ARTWORK", { 0.17, 0.13, 0.09 }, 1); r.rbar:SetSize(150, 7)
+            r.rseg = {}
+            for k = 1, 3 do r.rseg[k] = Tex(r, "OVERLAY", { 1, 1, 1 }, 1); r.rseg[k]:SetHeight(7) end
+            r.rcnt = Font(r, 11, TXT)
+            r.rwhen = Font(r, 11, GOLD)
+            r.sun = ns.Font(r, 11, DIM); r.sun:SetJustifyH("LEFT"); r.sun:SetWordWrap(true)
+            if r.sun.SetMaxLines then r.sun:SetMaxLines(2) end
+        end
+        r.rbar:Hide(); r.rcnt:Hide(); r.rwhen:Hide(); r.sun:Hide()
+        for k = 1, 3 do r.rseg[k]:Hide() end
+        local sunL
+        if isR then
+            local txt = (p.text or "") .. " " .. ((p.chan and p.chan.text) or "")
+            local n, mx
+            if p.kind == "b" then n, mx = tonumber(p.n), tonumber(p.max) or (p.e and tonumber(p.e.size)) end
+            if not n then n, mx = RX.Count(txt) end
+            mx = mx or (n and RX.Size(key))
+            local when = RX.When(txt)
+            if n or when then
+                local x = 6
+                if n then
+                    r.rcnt:SetText(n .. "/" .. mx); r.rcnt:ClearAllPoints(); r.rcnt:SetPoint("TOPLEFT", r, "TOPLEFT", x, -top - 1); r.rcnt:Show()
+                    x = x + (r.rcnt:GetStringWidth() or 30) + 6
+                    r.rbar:ClearAllPoints(); r.rbar:SetPoint("TOPLEFT", r, "TOPLEFT", x, -top - 4); r.rbar:Show()
+                    -- 블리자드 = 역할별 (탱 · 힐 · 딜) · 채널 = 한 색
+                    local parts
+                    local ro = p.kind == "b" and p.e and p.e.roles
+                    if type(ro) == "table" and ((ro.T or 0) + (ro.H or 0) + (ro.D or 0)) > 0 then
+                        parts = { { ro.T or 0, ROLE_COL.T }, { ro.H or 0, ROLE_COL.H }, { ro.D or 0, ROLE_COL.D } }
+                    else parts = { { n, GOLD2 } } end
+                    local px = 0
+                    for k, e in ipairs(parts) do
+                        local w = math.floor(150 * math.min(1, e[1] / mx) + 0.5)
+                        if w > 0 and px + w <= 150 then
+                            local sg = r.rseg[k]
+                            sg:SetVertexColor(e[2][1], e[2][2], e[2][3], 1); sg:SetWidth(w)
+                            sg:ClearAllPoints(); sg:SetPoint("TOPLEFT", r.rbar, "TOPLEFT", px, 0); sg:Show()
+                            px = px + w
+                        end
+                    end
+                    x = x + 158
+                end
+                if when then r.rwhen:SetText(when); r.rwhen:ClearAllPoints(); r.rwhen:SetPoint("TOPLEFT", r, "TOPLEFT", x, -top - 1); r.rwhen:Show() end
+                top = top + 18
+            end
+            -- 글에 적힌 선입 → 이 공격대 템 이름으로 (내 BiS 는 분홍 ★)
+            local list = RX.Sunip(key, txt)
+            if list then
+                local parts = {}
+                for _, e in ipairs(list) do
+                    local id = e.id or e.guess
+                    local nm = id and ItemName(id) or e.abbr
+                    if id and g and g[id] then parts[#parts + 1] = "|cfff29fb8" .. nm .. " ★|r"
+                    elseif id then parts[#parts + 1] = "|cffe6dcc6" .. nm .. "|r" end
+                end
+                -- 이 공격대 템으로 찾은 것만 (「선입 있음」 같은 말은 빼요)
+                if #parts > 0 then sunL = "|cffb8a888" .. L("글에 적힌 선입") .. "|r  " .. table.concat(parts, "  ·  ") end
+            end
+        end
+        r.text:ClearAllPoints(); r.text:SetPoint("TOPLEFT", 6, -top)
         local body = p.text ~= "" and p.text or (p.kind == "s" and L("파티 찾는 중") or "")
         -- 채널 글이 붙었으면: 블리자드 메모 + 채널 글 (같으면 한 번만 · 메모가 없으면 채널 글만)
         if p.chan and p.chan.text and p.chan.text ~= "" then
@@ -1408,7 +1596,12 @@ function Paint()
         if two then r.wh:SetPoint("TOPRIGHT", r.ap, "BOTTOMRIGHT", 0, -5) else r.wh:SetPoint("TOPRIGHT", -4, -7) end
         r.wh:SetScript("OnClick", function() if ns.LFGWhisper then ns.LFGWhisper(p) end end)
         local th = r.text:GetStringHeight() or 14
-        local hh = math.max((r.line2 and 46 or 28) + th + 10, two and 64 or 40)
+        if sunL then
+            r.sun:SetWidth(pb.colW - 12 - 12 - 70); r.sun:SetText(sunL)
+            r.sun:ClearAllPoints(); r.sun:SetPoint("TOPLEFT", r.text, "BOTTOMLEFT", 0, -5); r.sun:Show()
+            th = th + 5 + (r.sun:GetStringHeight() or 13)
+        end
+        local hh = math.max(top + th + 10, two and 64 or 40)
         r:SetHeight(hh)
         r:ClearAllPoints(); r:SetPoint("TOPLEFT", pb.clip, "TOPLEFT", 0, -y)
         r:Show()
@@ -1417,7 +1610,7 @@ function Paint()
     end
     local none = #posts == 0
     pb.empty:SetShown(none); pb.post:SetShown(none)
-    if none then pb.empty:SetText(L("지금 이 던전 파티 글이 없어요\n[새로 찾기]로 블리자드 목록을 받거나 내 파티를 올려 보세요")) end
+    if none then pb.empty:SetText(isR and L("지금 이 공격대 모집 글이 없어요\n[새로 찾기]로 블리자드 공격대 목록을 받아 보세요") or L("지금 이 던전 파티 글이 없어요\n[새로 찾기]로 블리자드 목록을 받거나 내 파티를 올려 보세요")) end
     -- 대화 단추: 안 읽은 귓속말 수
     local un = ns.LFGUnread and ns.LFGUnread() or 0
     hero.PaintBtns()
@@ -1681,6 +1874,7 @@ function ns.DungeonClose() if S then S:Hide() end end
 function ns.DungeonSelect(key)
     if not key then return end
     if selKey ~= key and ns.LFGPreClear then ns.LFGPreClear() end
+    DB().tab = RX.Is(key) and "raid" or "dungeon"
     selKey = key; bscroll = 0
     if S and S:IsShown() and cur == "home" then Paint() end
 end

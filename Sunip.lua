@@ -1280,6 +1280,13 @@ function PL.OnChat(msg, sender)
     PL.Toast(d.partyList)
     if ns.DungeonRepaint then ns.DungeonRepaint() end
 end
+-- 공격대 모집 글처럼 남이 쓴 글에서 선입 목록만 읽어요 (알림 · 기억 없이) · 르엘 던전에서 고른 곳 템과 맞춰요
+function ns.SunipParseList(msg)
+    if type(msg) ~= "string" or Secret(msg) then return {} end
+    local list = PL.Parse(msg)
+    if #list > 0 then PL.Resolve(list) end
+    return list
+end
 -- 르엘 던전 드랍 목록: 이 템이 파티 목록에 있나 → 줄임말 (찾음) · 줄임말 + 짐작
 function ns.SunipPartyOf(id)
     local d = ns.db and ns.db.sunip

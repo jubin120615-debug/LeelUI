@@ -2,7 +2,7 @@
 ## Title: |cfff2b3c2르엘|r UI
 ## Notes: 르엘을 위한 연분홍 통합 UI
 ## Author: Leel
-## Version: 1.3.90
+## Version: 1.3.91
 ## X-Curse-Project-ID: 1794148
 ## Category: 르엘 UI
 ## SavedVariables: LeelUIDB
@@ -54,6 +54,7 @@ Roll.lua
 Sunip.lua
 LFGBoard.lua
 Dungeon.lua
+CharItem.lua
 Config.lua
 Hub.lua
 Minimap.lua

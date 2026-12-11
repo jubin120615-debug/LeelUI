@@ -1300,6 +1300,12 @@ local MODULES = {
             { t = "toggle", label = "창 모양을 와우처럼 (금색)", hint = "선입 · 내 BiS · 주사위 기록 창도 금색으로 (/reload 뒤에)",
               get = function() return not (ns.db.dungeon and ns.db.dungeon.look == "leel") end,
               set = function(v) ns.db.dungeon = ns.db.dungeon or {}; ns.db.dungeon.look = (not v) and "leel" or nil end },
+            { t = "toggle", label = "캐릭터 창 칸 위 표시", hint = "템 레벨 · ★ 내 BiS · 「마」 마부 빠짐 · 내구도 막대 · 툴팁에 마부 · 수리 · BiS 한 줄 (살펴보기 창엔 템 레벨 · 마부만)",
+              get = function() return not (ns.db.charItem and ns.db.charItem.slots == false) end,
+              set = function(v) ns.db.charItem = ns.db.charItem or {}; ns.db.charItem.slots = v and true or false; if ns.CharItem then ns.CharItem.Later() end end },
+            { t = "toggle", label = "캐릭터 창 「내 장비 점검」 탭", hint = "능력치 · 칭호 · 장비 관리 옆 네 번째 탭 · 르엘 점수 · 적중 · 마부 · 수리 · 다음 업그레이드 (어디서 · 몇 %) · [선입] · [위치]",
+              get = function() return not (ns.db.charItem and ns.db.charItem.panel == false) end,
+              set = function(v) ns.db.charItem = ns.db.charItem or {}; ns.db.charItem.panel = v and true or false; if ns.CharItem then ns.CharItem.Later() end end },
             { t = "seg", label = "던전 목록 정렬", options = { { "레벨", "lv" }, { "파티", "party" }, { "BiS", "bis" }, { "이름", "name" } },
               get = function() return (ns.db.dungeon and ns.db.dungeon.sort) or "lv" end,
               set = function(v) ns.db.dungeon = ns.db.dungeon or {}; ns.db.dungeon.sort = (v ~= "lv") and v or nil end },
@@ -2137,6 +2143,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.91", "공격대 파티 찾기 · 캐릭터 창 장비 점검", "르엘 던전 [공격대] = 지하 심굴 · 하이잘 정상 · 오닉시아 모집 글 (인원 막대 · 출발 시간 · 글에 적힌 선입) · 캐릭터 칸 위 템 레벨 · ★ BiS · 마부 · 내구도 · 토끼 탭 「내 장비 점검」 = 점수 · 적중 · 다음 업그레이드" },
     { "1.3.90", "파티 채팅 선입 목록 읽기 · 미리 선입 귓말", "파티원이 쓴 선입 목록을 템과 맞춰 알림 · 혼자일 때 [선입] 하나 고르면 귓말에 「60레벨 조드 입니다. 선입 ○○」 · 레이드 길드 이름은 기본 꺼짐" },
     { "1.3.89", "블리자드 파티도 구하는 자리로", "글에 적힌 자리 먼저 · 없으면 지금 구성에서 계산 · 남은 자리가 적으면 「구함 1자리」" },
     { "1.3.88", "르엘 던전 · 파티 찾기 · 선입 · BiS 한 창", "던전 그림 목록 · 파티 글 (구함 / 구성 · 인원 점) · 귓속말 한 사람 · [선입] 파티원 지정 · 입구 지도 · 파티찾기 채널 팝업 · 아군 이름표 길드 이름 · 공대 모집 · 공대 선입 목록" },

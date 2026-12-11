@@ -183,6 +183,7 @@ local function InitAura(size, shape)
         m:SetAllPoints(icon)
         icon:AddMaskTexture(m)
         btn:SetIcon(icon)
+        btn.leelIcon = icon   -- 약화된 영혼 칸이 회색으로 바꿀 때 (레이어 이름은 비밀 값이라 비교 못 해요)
         pcall(btn.EnableMouse, btn, false)
         if btn.SetMouseClickEnabled then pcall(btn.SetMouseClickEnabled, btn, false) end
     end
@@ -193,8 +194,7 @@ local function InitWS(size, shape)
     local base = InitAura(size, shape)
     return function(btn)
         base(btn)
-        local icon
-        for _, r in ipairs({ btn:GetRegions() }) do if r.GetDrawLayer and r:GetDrawLayer() == "ARTWORK" then icon = r end end
+        local icon = btn.leelIcon
         if icon then pcall(icon.SetDesaturated, icon, true) end
         local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
         cd:SetAllPoints(btn)

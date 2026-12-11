@@ -260,6 +260,7 @@ local function HitPct(role)
     if not ok or type(pct) ~= "number" or (issecretvalue and issecretvalue(pct)) then return nil end
     return pct
 end
+ns.GearHitPct = HitPct   -- 캐릭터 창 「내 장비 점검」 적중 막대
 -- 보조 손에 무기를 들었나 (쌍수면 8%를 넘어도 흰 공격 빗나감이 27%까지 줄어요)
 local function DualWielding()
     local l = GetInventoryItemLink and GetInventoryItemLink("player", 17)

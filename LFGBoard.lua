@@ -76,6 +76,8 @@ local ALIAS = {
     ruinsofahnqiraj = { "안퀴폐허", "aq20" },
     templeofahnqiraj = { "안퀴사원", "aq40" },
     naxxramas = { "낙스" },
+    barrowdeeps = { "지하심굴", "심굴", "지심", "barrow" },
+    hyjalsummit = { "하이잘정상", "하이잘", "하정", "hyjal" },
     hallofthanes = { "영주의전당" },
     ruinsoflordaeron = { "로데론폐허", "로데론의폐허", "로폐", "폐허" },
     excavationsite = { "발굴현장", "저습지" },
@@ -97,7 +99,10 @@ local function Dict()
     local LD = _G.LeelMapDungeonData
     if not LD then return {} end
     DICT = {}
-    for _, d in ipairs(LD.dungeons) do
+    local list = {}
+    for _, d in ipairs(LD.dungeons) do list[#list + 1] = d end
+    for _, d in ipairs(ns.DungeonExtra or {}) do list[#list + 1] = d end   -- 포에버 새 공격대 (르엘 던전)
+    for _, d in ipairs(list) do
         INFO[d.key] = { name = (ns.EnOn and ns.EnOn()) and d.en or d.ko, lo = d.lv and d.lv[1] or 0, hi = d.lv and d.lv[2] or 60 }
         DICT[#DICT + 1] = { Norm(d.ko), d.key }
         if d.en then DICT[#DICT + 1] = { Norm(d.en), d.key } end
@@ -961,8 +966,20 @@ local function OpenDMenu(row)
     DMenu:Show()
 end
 
+local function CatName(cid)
+    local okI, info = pcall(C_LFGList.GetLfgCategoryInfo, cid)
+    local nm = okI and type(info) == "table" and info.name
+    if type(nm) == "string" and not Secret(nm) then return nm end
+end
 local function Search()
-    if F.lastSearch and C_LFGList and C_LFGList.Search then
+    -- 르엘 던전 창이 [공격대] 쪽이면 게임의 "공격대" 분류로
+    local raid = ns.DungeonRX and ns.DungeonRX.Tab() == "raid"
+    local function Want(nm)
+        if not nm then return false end
+        if raid then return nm:find("공격대", 1, true) or nm:find("Raid", 1, true) end
+        return nm:find("던전", 1, true) or nm:find("Dungeon", 1, true)
+    end
+    if F.lastSearch and C_LFGList and C_LFGList.Search and Want(C_LFGList.GetLfgCategoryInfo and CatName(F.lastSearch[1])) then
         local ok = pcall(C_LFGList.Search, unpack(F.lastSearch))
         if ok then P(L("블리자드 목록을 다시 찾는 중")) return end
     end
@@ -971,13 +988,12 @@ local function Search()
         local okC, cats = pcall(C_LFGList.GetAvailableCategories)
         if okC and type(cats) == "table" then
             for _, cid in ipairs(cats) do
-                local okI, info = pcall(C_LFGList.GetLfgCategoryInfo, cid)
-                local nm = okI and type(info) == "table" and info.name
-                if type(nm) == "string" and not Secret(nm) and (nm:find("던전", 1, true) or nm:find("Dungeon", 1, true)) then
+                local nm = CatName(cid)
+                if Want(nm) then
                     local lang = C_LFGList.GetLanguageSearchFilter and select(2, pcall(C_LFGList.GetLanguageSearchFilter)) or nil
                     local okS = pcall(C_LFGList.Search, cid, 0, 0, lang)
                     if not okS then okS = pcall(C_LFGList.Search, cid) end
-                    if okS then P(L("블리자드 던전 목록을 찾는 중")); return end
+                    if okS then P(raid and L("블리자드 공격대 목록을 찾는 중") or L("블리자드 던전 목록을 찾는 중")); return end
                 end
             end
         end

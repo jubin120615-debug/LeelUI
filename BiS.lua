@@ -3845,3 +3845,56 @@ SlashCmdList.LEELLFGDUMP = function()
     print(("|cfff2b3c2[르엘 BiS]|r 파티 찾기 목록 %d개를 저장했어요. /reload 하면 파일에 남아요."):format(n))
 end
 
+
+----------------------------------------------------------------------
+-- 캐릭터 창 (CharItem.lua) 이 불러요: 칸마다 BiS 목표 · 다음 업그레이드 · 점수
+--   새 지역 변수를 만들지 않으려고 ns 함수 하나로만 (BiS.lua 는 지역 변수 200개 한도)
+----------------------------------------------------------------------
+function ns.BiSCharInfo()
+    B = B or ns.BiSData
+    if not B or AS then return nil end
+    local now = GetTime()
+    if ns._bn.ci and now - ns._bn.ci.t < 2 then return ns._bn.ci.v end
+    wipe(eqCache)
+    local ok, rows = pcall(BuildRows, DB())
+    if not ok or type(rows) ~= "table" then return nil end
+    local fac = select(3, Me())
+    local lv = select(4, Me())
+    local out = { slots = {}, ups = {}, score = 0, best = 0 }
+    for _, row in ipairs(rows) do
+        local inv = row.inv
+        local e = EqScore(inv) or 0
+        out.score = out.score + e
+        local info = { inv = inv, name = row.r and row.r.name, on = row.status == "on", target = row.target }
+        if row.target and It(row.target) then
+            local src = MainSource(It(row.target), fac)
+            info.src = SourceLine(src)
+            if src and src[1] == "d" then info.key = src[4]; info.stop = src[5] end
+            local ts = Score(row.target, row.sfx)
+            out.best = out.best + math.max(ts, info.on and e or 0)
+        else
+            out.best = out.best + e
+        end
+        out.slots[inv] = info
+        -- 다음 업그레이드: 목표 + 대신 낄 것 중 지금 쓸 수 있고 제일 좋아지는 것 하나
+        -- 점수 차(점)로 골라요 · % 는 그 칸 기준이라 낡은 템이면 수백 % 가 나와서 헷갈려요
+        local bestG, bestId, bestP
+        local cands = { row.target }
+        for _, a in ipairs(row.alts or {}) do cands[#cands + 1] = a end
+        for _, id in ipairs(cands) do
+            if id and It(id) and EqID(inv) ~= id and not Blocked(id, Me(), lv) then
+                local g, sc = Gain(id, inv, id == row.target and row.sfx or nil)
+                local pts = (sc or 0) - (EqID(inv) and e or 0)
+                if pts > 0.5 and (not bestP or pts > bestP) then bestG, bestId, bestP = g, id, pts end
+            end
+        end
+        if bestId then
+            local src = MainSource(It(bestId), fac)
+            out.ups[#out.ups + 1] = { inv = inv, slot = row.r and row.r.name, id = bestId, gain = bestG or 0, src = SourceLine(src),
+                key = src and src[1] == "d" and src[4] or nil, stop = src and src[1] == "d" and src[5] or nil, bis = bestId == row.target, empty = not EqID(inv), pts = bestP }
+        end
+    end
+    table.sort(out.ups, function(a, b) return a.pts > b.pts end)
+    ns._bn.ci = { t = now, v = out }
+    return out
+end
