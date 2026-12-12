@@ -19,7 +19,10 @@ local DEFAULT_LIST = {   -- 직업 추천 (주문 번호는 1랭크 · 이름으
     DRUID = { { 8921, "debuff" } },               -- 달빛 섬광
     PRIEST = { { 589, "debuff" } },               -- 어둠의 권능: 고통
 }
-local KNOWN_DUR = { ["매 부르기"] = 18, ["Summon Hawk"] = 18 }
+local KNOWN_DUR = { ["매 소환"] = 18, ["매 부르기"] = 18, ["Summon Hawk"] = 18 }
+-- 포에버 매 소환: 토템 칸에 안 잡혀요 → 건 순간부터 18초 · 한 번에 2마리까지 (3번째를 부르면 가장 먼저 부른 매가 사라져요)
+local HAWK = { ["매 소환"] = true, ["매 부르기"] = true, ["Summon Hawk"] = true }
+local HAWK_ID = 1293241
 
 local function DB()
     ns.db.timer = ns.db.timer or {}
@@ -66,6 +69,7 @@ end
 local slots = {}        -- [토템 칸] = { name, icon, start, dur }
 local casts = {}        -- [주문 이름] = { start, dur } (버프 · 디버프를 건 순간)
 local lastCast          -- { name, icon, t }
+local hawks = {}        -- { start, dur, icon, name } · 최대 2
 
 local function LearnDur(name, dur)
     if type(name) == "string" and type(dur) == "number" and dur > 0 and not Secret(name) and not Secret(dur) then
@@ -238,10 +242,28 @@ local function Items()
         out[#out + 1] = { key = "p2", kind = "debuff", label = L("독사 쐐기"), icon = 132204, rem = 4.2, total = 15 }
         return out
     end
+    -- 매 소환: 소환물을 켰거나 목록에 매 소환을 넣었으면
+    local wantHawk = d.summon
+    if not wantHawk then
+        for _, e in ipairs(MyList()) do
+            local n = SpellNI(e.id)
+            if e.id == HAWK_ID or (n and HAWK[n]) then wantHawk = true; break end
+        end
+    end
+    for i = #hawks, 1, -1 do if hawks[i].start + hawks[i].dur <= now then table.remove(hawks, i) end end
+    if wantHawk then
+        for i, h in ipairs(hawks) do
+            local rem = h.start + h.dur - now
+            if d.warn == 0 or rem <= d.warn then
+                out[#out + 1] = { key = "hawk" .. h.start, kind = "summon", label = (#hawks > 1 and (h.name .. " " .. i)) or h.name, icon = h.icon, rem = rem, total = h.dur }
+            end
+        end
+    end
     if d.summon then
         local nth = 0
         for i = 1, (MAX_TOTEMS or 4) do
             local s = slots[i]
+            if s and HAWK[s.name or ""] then s = nil end   -- 매는 위에서 따로
             if s then
                 local rem = s.start + s.dur - now
                 if rem <= 0 then slots[i] = nil
@@ -255,7 +277,7 @@ local function Items()
     local inCombat = InCombatLockdown()
     for _, e in ipairs(MyList()) do
         local name, icon = SpellNI(e.id)
-        if name then
+        if name and not HAWK[name] and e.id ~= HAWK_ID then
             local unit, filter = "player", "HELPFUL"
             if e.kind == "debuff" then unit, filter = "target", "HARMFUL|PLAYER" end
             local st, ex, du = FindAura(unit, e.id, name, icon, filter)
@@ -484,6 +506,10 @@ ev:SetScript("OnEvent", function(_, e, a1, _, a3)
         local name, icon = SpellNI(a3)
         if not name or Secret(name) then return end
         lastCast = { name = name, icon = icon, t = GetTime() }
+        if HAWK[name] or a3 == HAWK_ID then
+            hawks[#hawks + 1] = { start = GetTime(), dur = DurOf(name) or 18, icon = icon, name = name }
+            while #hawks > 2 do table.remove(hawks, 1) end
+        end
         -- 고른 버프 · 디버프를 걸었으면: 건 순간부터 세기 (배운 길이로)
         for _, en in ipairs(ns.db and MyList() or {}) do
             local n = SpellNI(en.id)
