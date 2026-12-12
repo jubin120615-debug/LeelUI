@@ -1303,9 +1303,9 @@ local MODULES = {
             { t = "toggle", label = "캐릭터 창 칸 위 표시", hint = "템 레벨 · ★ 내 BiS · 「마」 마부 빠짐 · 내구도 막대 · 툴팁에 마부 · 수리 · BiS 한 줄 (살펴보기 창엔 템 레벨 · 마부만)",
               get = function() return not (ns.db.charItem and ns.db.charItem.slots == false) end,
               set = function(v) ns.db.charItem = ns.db.charItem or {}; ns.db.charItem.slots = v and true or false; if ns.CharItem then ns.CharItem.Later() end end },
-            { t = "toggle", label = "캐릭터 창 「내 장비 점검」 탭", hint = "능력치 · 칭호 · 장비 관리 옆 네 번째 탭 · 르엘 점수 · 적중 · 마부 · 수리 · 다음 업그레이드 (어디서 · 몇 %) · [선입] · [위치]",
+            { t = "toggle", label = "캐릭터 창 「장비」 탭", hint = "오른쪽 세로 탭 맨 아래 토끼 · 누르면 능력치 자리에 · 평균 템 레벨 · 낮은 칸부터 · 마부 없으면 추천 마부 (포에버 · 내 특성 계열) · [복사]",
               get = function() return not (ns.db.charItem and ns.db.charItem.panel == false) end,
-              set = function(v) ns.db.charItem = ns.db.charItem or {}; ns.db.charItem.panel = v and true or false; if ns.CharItem then ns.CharItem.Later() end end },
+              set = function(v) ns.db.charItem = ns.db.charItem or {}; ns.db.charItem.panel = v and true or false; ns.db.charItem.panel2 = true; if ns.CharItem then ns.CharItem.Later() end end },
             { t = "seg", label = "던전 목록 정렬", options = { { "레벨", "lv" }, { "파티", "party" }, { "BiS", "bis" }, { "이름", "name" } },
               get = function() return (ns.db.dungeon and ns.db.dungeon.sort) or "lv" end,
               set = function(v) ns.db.dungeon = ns.db.dungeon or {}; ns.db.dungeon.sort = (v ~= "lv") and v or nil end },
@@ -2143,6 +2143,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.92", "캐릭터 창 「장비」 탭", "오른쪽 세로 탭 맨 아래 금 메달 토끼 · 평균 아이템 레벨 · 부위별 iL · 마부 점 · 마우스 = 내 특성 추천 마부 · 누르면 「마부사 구해요」 복사" },
     { "1.3.91", "공격대 파티 찾기 · 캐릭터 창 장비 점검", "르엘 던전 [공격대] = 지하 심굴 · 하이잘 정상 · 오닉시아 모집 글 (인원 막대 · 출발 시간 · 글에 적힌 선입) · 캐릭터 칸 위 템 레벨 · ★ BiS · 마부 · 내구도 · 토끼 탭 「내 장비 점검」 = 점수 · 적중 · 다음 업그레이드" },
     { "1.3.90", "파티 채팅 선입 목록 읽기 · 미리 선입 귓말", "파티원이 쓴 선입 목록을 템과 맞춰 알림 · 혼자일 때 [선입] 하나 고르면 귓말에 「60레벨 조드 입니다. 선입 ○○」 · 레이드 길드 이름은 기본 꺼짐" },
     { "1.3.89", "블리자드 파티도 구하는 자리로", "글에 적힌 자리 먼저 · 없으면 지금 구성에서 계산 · 남은 자리가 적으면 「구함 1자리」" },
