@@ -111,7 +111,8 @@ function ns:CompartmentLeelFirst()
         local t = type(d) == "table" and d.text
         if d.leelHead then
             -- 예전에 넣은 머리글은 버리고 다시
-        elseif type(t) == "string" and (t:find(L("르엘 허브"), 1, true) or t:find(L("르엘 던전"), 1, true)) then
+        elseif type(t) == "string" and (t:find(L("르엘 허브"), 1, true) or t:find(L("르엘 던전"), 1, true)
+            or t:find("^" .. L("르엘") .. " ") or t:find("^르엘 ") or t:find("^Leel ")) then   -- 단독판 (르엘 프레임 · 르엘 주사위 …)도 르엘 묶음에
             leel[#leel + 1] = d
         else
             rest[#rest + 1] = d
