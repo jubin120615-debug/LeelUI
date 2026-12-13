@@ -789,3 +789,5 @@ E["가장 낮은 %d · 가장 높은 %d"] = E["가장 낮은 %d · 가장 높은
 E["탭 아이콘 고르기"] = E["탭 아이콘 고르기"] or "Pick tab icon"
 E["오른쪽 클릭 = 아이콘 고르기 (지금 %d · %s)"] = E["오른쪽 클릭 = 아이콘 고르기 (지금 %d · %s)"] or "Right-click = pick icon (now %d · %s)"
 E["장비"] = E["장비"] or "Gear"
+E["포에버 파티 찾기는 신청 대신 귓속말로 받아요. 채워 둔 말을 고쳐서 Enter를 누르면 파티장에게 가요."] = "WoW Forever's group finder has no applications, only whispers. Edit the message and press Enter to send it to the leader."
+E["파티장만 초대할 수 있어요. 귓속말로 물어봐 주세요."] = "Only the group leader can invite. Try a whisper instead."

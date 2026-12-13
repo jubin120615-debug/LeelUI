@@ -557,29 +557,23 @@ local function NeedHolder(parent)
 end
 
 local function OpenChat(p) end   -- 아래에서
--- 블리자드 파티에 신청 (게임 신청 창 → 안 되면 바로 신청)
+-- 블리자드 파티에 신청
+--   포에버의 파티 찾기는 「바닐라식」이라 신청 · 신청자 목록이 아예 없어요 (블리자드 창도 「메시지 보내기」 · 「초대」뿐)
+--   예전엔 신청 함수를 불러서 「신청했어요」라고 했지만 파티장에게는 아무것도 안 갔어요 → 이제 [신청] = 귓속말
+--   파티장 귓속말 칸을 열고 「60레벨 조드 입니다. 선입 ○○ 파티 가능한가요?」를 채워 둬요 (고쳐서 Enter = 보내기)
+local applyTold = false
 local function ApplyBlz(e)
-    -- 1) 게임 신청 창 (파티 찾기 창이 아직 안 불러져 있으면 먼저 불러요)
-    if not (LFGListApplicationDialog_Show and LFGListApplicationDialog) then
-        local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
-        if load then
-            for _, a in ipairs({ "Blizzard_GroupFinder_VanillaStyle", "Blizzard_GroupFinder", "Blizzard_LookingForGroup", "Blizzard_LFGList" }) do pcall(load, a) end
-        end
-    end
-    if LFGListApplicationDialog_Show and LFGListApplicationDialog then
+    if not (e and e.who) then return end
+    -- 신청 창이 진짜 있는 판(본섭 방식 파티 찾기)이면 그 창을 써요
+    if LFGListApplicationDialog_Show and LFGListApplicationDialog and C_LFGList and C_LFGList.GetApplications then
         local ok = pcall(LFGListApplicationDialog_Show, LFGListApplicationDialog, e.id)
-        if ok then return end
+        if ok and LFGListApplicationDialog:IsShown() then return end
     end
-    -- 2) 창 없이 바로 신청 (내 역할: 파티 찾기에 정해 둔 역할 · 없으면 공격)
-    if C_LFGList and C_LFGList.ApplyToGroup and e.id then
-        local _, tank, heal, dps = false, false, false, false
-        if GetLFGRoles then _, tank, heal, dps = GetLFGRoles() end
-        if not (tank or heal or dps) then dps = true end
-        local ok = pcall(C_LFGList.ApplyToGroup, e.id, tank and true or false, heal and true or false, dps and true or false)
-        if not ok then ok = pcall(C_LFGList.ApplyToGroup, e.id, "", tank and true or false, heal and true or false, dps and true or false) end
-        if ok then P(L("신청했어요. 파티장이 받아 주면 초대가 와요.")); return end
+    if ns.LFGWhisper then ns.LFGWhisper({ e = e }) end
+    if not applyTold then
+        applyTold = true
+        P(L("포에버 파티 찾기는 신청 대신 귓속말로 받아요. 채워 둔 말을 고쳐서 Enter를 누르면 파티장에게 가요."))
     end
-    P(L("게임 파티 찾기 창에서 신청해 주세요 (이 판에선 바로 신청 창을 못 열어요)"))
 end
 -- 블리자드 파티장과 귓속말할 때 쓰는 글 모양 (채널 글이 있으면 그걸)
 local function BlzPost(e)
@@ -716,8 +710,16 @@ local function Act(r, label, fn)
     end
     r.btn:SetScript("OnClick", fn); r:SetScript("OnClick", fn)
 end
+-- 초대할 수 있는지 (블리자드 창과 같게: 혼자이거나 파티장 · 부공대장일 때만)
+local function CanInvite()
+    if not (IsInGroup and IsInGroup()) then return true end
+    return (UnitIsGroupLeader and UnitIsGroupLeader("player")) or (UnitIsGroupAssistant and UnitIsGroupAssistant("player")) or false
+end
+ns.LFGCanInvite = CanInvite
 local function Invite(n)
-    if n then if C_PartyInfo and C_PartyInfo.InviteUnit then pcall(C_PartyInfo.InviteUnit, n) elseif InviteUnit then pcall(InviteUnit, n) end end
+    if not n then return end
+    if not CanInvite() then P(L("파티장만 초대할 수 있어요. 귓속말로 물어봐 주세요.")); return end
+    if C_PartyInfo and C_PartyInfo.InviteUnit then pcall(C_PartyInfo.InviteUnit, n) elseif InviteUnit then pcall(InviteUnit, n) end
 end
 local function PaintBlz(r, e, pairWith)
     if e.solo then
@@ -725,7 +727,9 @@ local function PaintBlz(r, e, pairWith)
         NeedSet(r.need, e.offerSet or (e.offer and { [e.offer] = 1 }) or {}, true)
         r.src:SetText(e.lv and ("Lv " .. e.lv) or "")
         OneLine(r)
-        Act(r, L("초대"), function() Invite(e.who) end)
+        -- 혼자 올린 사람 = 초대 (내가 파티원이면 초대가 안 돼서 [귓속말])
+        if CanInvite() then Act(r, L("초대"), function() Invite(e.full or e.who) end)
+        else Act(r, L("귓속말"), function() if ns.LFGWhisper then ns.LFGWhisper({ e = e }) end end) end
         -- 한 줄: 이름(최대 110) · Lv 44 · 역할 · ……… [초대]  (레벨이 잘리지 않게)
         local nw = r.name.GetUnboundedStringWidth and r.name:GetUnboundedStringWidth() or r.name:GetStringWidth() or 80
         r.name:SetWidth(math.min(nw, 110) + 2)
@@ -766,8 +770,9 @@ local function PaintBlz(r, e, pairWith)
         if e.title then tt:AddLine(e.title, C.acc[1], C.acc[2], C.acc[3], true) end
         if e.note then tt:AddLine(e.note, C.tx[1], C.tx[2], C.tx[3], true) end
     end
-    Act(r, L("신청"), function() ApplyBlz(e) end)
-    -- 블리자드 글 메모 한 줄 + [귓속말] (신청 말고 먼저 물어보기)
+    -- 포에버엔 신청이 없어서 [신청] · [귓속말]을 하나로: [귓속말] = 파티장 귓속말 칸 + 말 채워 두기
+    Act(r, L("귓속말"), function() ApplyBlz(e) end)
+    -- 블리자드 글 메모 한 줄
     local note = e.title and e.note and (e.title .. "  ·  " .. e.note) or e.note or e.title
     r:SetHeight(68)
     r.btn:ClearAllPoints(); r.btn:SetPoint("TOPRIGHT", -10, -7)
@@ -775,11 +780,7 @@ local function PaintBlz(r, e, pairWith)
         r.desc2:ClearAllPoints(); r.desc2:SetPoint("TOPLEFT", 10, -48)
         r.desc2:SetText(note); r.desc2:Show()
     end
-    if e.who then
-        r.btn2:Label(L("귓속말")); r.btn2:SetWidth(58); r.btn2:Hot(false)
-        r.btn2:ClearAllPoints(); r.btn2:SetPoint("TOPRIGHT", -10, -36); r.btn2:Show()
-        r.btn2:SetScript("OnClick", function() OpenChat(BlzPost(e)) end)
-    end
+    r.btn2:Hide()
     -- 같은 사람이 채널에도 올렸으면 한 덩어리: 이름 한 번 · 블리자드 줄 + 채널 줄 · [신청] [귓속말]
     if pairWith then
         local p = pairWith
@@ -802,9 +803,7 @@ local function PaintBlz(r, e, pairWith)
         end
         r:SetHeight(68)
         r.btn:ClearAllPoints(); r.btn:SetPoint("TOPRIGHT", -10, -7)
-        r.btn2:Label(L("귓속말")); r.btn2:SetWidth(58); r.btn2:Hot(false)
-        r.btn2:ClearAllPoints(); r.btn2:SetPoint("TOPRIGHT", -10, -36); r.btn2:Show()
-        r.btn2:SetScript("OnClick", function() OpenChat(p) end)
+        r.btn2:Hide()   -- 블리자드 · 채널 둘 다 같은 사람이라 [귓속말] 하나면 돼요
         local tip0 = r.tip
         r.tip = function(tt) tip0(tt); tt:AddLine(" "); tt:AddLine(L("채널에도 올린 글:"), C.acc[1], C.acc[2], C.acc[3]); tt:AddLine(Clean(p.text), C.tx[1], C.tx[2], C.tx[3], true) end
     end
@@ -2042,10 +2041,14 @@ function PaintChat()
         cd.tx:SetText(txt ~= "" and txt or L("(메모 없음)"))
         local th = math.min(cd.tx:GetStringHeight() or 14, 30)
         cd:SetHeight(40 + th + 32)
-        cd.ap:SetShown(e and true or false)
-        cd.ap:SetScript("OnClick", function() if e then ApplyBlz(e) end end)
+        -- 이미 귓속말 중이라 [신청]은 빼요 · 혼자 올린 사람이면 [초대] (내가 혼자이거나 파티장일 때)
+        local se = p.e and p.e.solo and p.e or nil
+        local canInv = se and CanInvite()
+        cd.ap:SetShown(canInv and true or false)
+        cd.ap:Label(L("초대"))
+        cd.ap:SetScript("OnClick", function() if se then Invite(se.full or se.who) end end)
         cd.go:ClearAllPoints()
-        if e then cd.go:SetPoint("LEFT", cd.ap, "RIGHT", 6, 0) else cd.go:SetPoint("BOTTOMLEFT", 6, 5) end
+        if canInv then cd.go:SetPoint("LEFT", cd.ap, "RIGHT", 6, 0) else cd.go:SetPoint("BOTTOMLEFT", 6, 5) end
         cd.go:SetScript("OnClick", function()
             sel = p.key
             if ns.DungeonSelect then ns.DungeonSelect(p.key) end

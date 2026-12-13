@@ -1585,7 +1585,9 @@ function Paint()
         end
         if r.text.SetMaxLines then r.text:SetMaxLines(p.chan and 3 or 2) end
         r.text:SetText(body)
-        local two = p.kind == "b" or p.kind == "s"
+        -- 포에버엔 신청이 없어요: 파티 글 = [귓속말] 하나 (말 채워 두기) · 혼자 올린 사람 = [초대] + [귓속말]
+        --   ([초대]는 내가 혼자이거나 파티장일 때만)
+        local two = p.kind == "s" and (not ns.LFGCanInvite or ns.LFGCanInvite())
         r.ap:SetShown(two)
         r.ap:SetLabel(p.kind == "s" and L("초대") or L("신청"), true)
         r.ap:SetScript("OnClick", function()
@@ -1594,7 +1596,10 @@ function Paint()
         end)
         r.wh:ClearAllPoints()
         if two then r.wh:SetPoint("TOPRIGHT", r.ap, "BOTTOMRIGHT", 0, -5) else r.wh:SetPoint("TOPRIGHT", -4, -7) end
-        r.wh:SetScript("OnClick", function() if ns.LFGWhisper then ns.LFGWhisper(p) end end)
+        r.wh:SetScript("OnClick", function()
+            if p.kind == "b" and ns.LFGApply then ns.LFGApply(p)            -- 파티장 귓속말 + 처음 한 번 안내
+            elseif ns.LFGWhisper then ns.LFGWhisper(p) end
+        end)
         local th = r.text:GetStringHeight() or 14
         if sunL then
             r.sun:SetWidth(pb.colW - 12 - 12 - 70); r.sun:SetText(sunL)
