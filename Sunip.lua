@@ -1352,3 +1352,14 @@ do
         pcall(PL.OnChat, msg, sender)
     end)
 end
+
+-- 르엘 주사위(단독판)가 쓰는 선입 문: 주사위 카드 선입 추천 · 선입 보드 미리 보기
+--   (함수가 뒤에서 바뀌기도 해서 부를 때 찾아요)
+_G.LeelDungeon_Sunip = {
+    RollRec = function(...) if ns.SunipRollRec then return ns.SunipRollRec(...) end end,
+    RaidConfirm = function(...) if ns.SunipRaidConfirm then return ns.SunipRaidConfirm(...) end end,
+    RaidGuessOf = function(...) if ns.SunipRaidGuessOf then return ns.SunipRaidGuessOf(...) end end,
+    Peek = function(...) if ns.SunipPeek then return ns.SunipPeek(...) end end,
+    PeekOver = function(...) if ns.SunipPeekOver then return ns.SunipPeekOver(...) end end,
+    Toggle = function(...) if ns.SunipToggle then return ns.SunipToggle(...) end end,
+}

@@ -2780,6 +2780,8 @@ local function BL() ns.db.black = ns.db.black or {}; return ns.db.black end
 local function Key(name) return name and Short(name) or nil end
 function ns.BlackGet(name) local k = Key(name); return k and BL()[k] end
 function ns.IsBlack(name) return ns.BlackGet(name) ~= nil end
+-- 다른 애드온(르엘 UI 파티 창 · 르엘 주사위 단독판일 때)이 블랙리스트를 물어보는 문
+_G.LeelRoll_IsBlack = function(name) return ns.IsBlack(name) end
 
 local function ClassOfName(name)
     if UnitExists("target") and Short(UnitName("target")) == name and UnitIsPlayer("target") then local _, c = UnitClass("target"); return c end
@@ -2796,10 +2798,12 @@ local function ClassHex(cls)
 end
 
 local function BlackChanged()
-    if ns.PartyBlackRefresh then pcall(ns.PartyBlackRefresh) end
+    if ns.PartyBlackRefresh then pcall(ns.PartyBlackRefresh)
+    elseif _G.LeelUI_PartyBlackRefresh then pcall(_G.LeelUI_PartyBlackRefresh) end   -- 르엘 주사위 단독판 → 르엘 UI 파티 창
     if ns.BlackPaint then ns.BlackPaint() end
     for _, f in ipairs(active) do if f.e then Paint(f) end end
     if ns.RollFanPaint then ns.RollFanPaint() end
+    if ns.BlackMarkPaint then ns.BlackMarkPaint() end   -- 르엘 주사위 단독판: 블리자드 파티 창 표시
 end
 
 function ns.BlackAdd(name, note)

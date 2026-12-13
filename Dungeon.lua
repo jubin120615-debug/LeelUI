@@ -288,6 +288,24 @@ local TABS = {
     { id = "log", label = "주사위 기록" },
     { id = "set", label = "설정" },
 }
+-- 다른 애드온이 붙이는 탭 (르엘 주사위 「주사위 기록」 · 르엘 UI 「내 BiS」 …)
+--   LeelDungeon_AddTab({ id = "log", label = "주사위 기록", frame = function() return 창 end })
+--   frame() 이 돌려준 창을 르엘 던전 창 안에 붙여요 (설정 탭 앞에 놓여요)
+local EXT = {}
+local MakeTabButtons     -- 아래에서
+function ns.DungeonAddTab(t)
+    if type(t) ~= "table" or not t.id or type(t.frame) ~= "function" then return false end
+    EXT[t.id] = t
+    for _, x in ipairs(TABS) do if x.id == t.id then return true end end   -- 이미 있는 탭이면 붙이는 법만 바꿔요
+    local pos = #TABS + 1
+    for i, x in ipairs(TABS) do if x.id == "set" then pos = i break end end
+    table.insert(TABS, pos, { id = t.id, label = t.label or t.id })
+    if S and MakeTabButtons then MakeTabButtons() end
+    return true
+end
+_G.LeelDungeon_AddTab = function(t) return ns.DungeonAddTab(t) end
+_G.LeelDungeon_Open = function(tab) if ns.DungeonOpen then ns.DungeonOpen(tab) end end
+
 local HOME_W, HOME_H = 1120, 700
 local RCOL = 300   -- 오른쪽 칸 (우두머리 · 템 / 대화 · 모집 글)
 local HERO_H, MAP_W = 130, 420          -- 머리 칸 높이 · 작은 지도를 그리는 크기 (배지만큼 잘라서 보여요)
@@ -344,7 +362,8 @@ local function ShowTab(id)
     if id == "lfg" then id = "home" end   -- 파티 찾기는 「던전」 탭 안으로 들어왔어요
     switching = true
     cur = id
-    if docked and not ((id == "lfg" and docked == _G.LeelUI_LFGBoard) or (id == "sunip" and docked == _G.LeelUI_Sunip) or (id == "bis" and docked == _G.LeelUI_BiS) or (id == "log" and docked == _G.LeelUI_RollLog)) then
+    local ext = EXT[id]
+    if docked and not ((id == "lfg" and docked == _G.LeelUI_LFGBoard) or (id == "sunip" and docked == _G.LeelUI_Sunip) or (id == "bis" and docked == _G.LeelUI_BiS) or (id == "log" and docked == _G.LeelUI_RollLog) or (ext and docked == ext.cur)) then
         docked:Hide(); docked = nil
     end
     S.home:Hide(); S.set:Hide()
@@ -359,6 +378,17 @@ local function ShowTab(id)
     elseif id == "log" then
         if oRollLog then oRollLog(true) end
         Dock(_G.LeelUI_RollLog)
+    elseif ext then
+        -- 다른 애드온이 붙인 탭
+        local ok, fr = pcall(ext.frame)
+        if ok and fr then
+            ext.cur = fr
+            fr:Show()
+            Dock(fr)
+        else
+            cur = "home"
+            Fit(HOME_W, HOME_H); S.home:Show(); Paint()
+        end
     elseif id == "set" then
         Fit(SET_W, SET_H); S.set:Show(); S.set.Paint()
     else
@@ -381,6 +411,8 @@ local function AutoTab()
     if IsInRaid and IsInRaid() then return "home" end
     -- 던전에서 막 나왔으면 (10분) 주사위 기록부터
     if ns.dungeonLeftAt and time() - ns.dungeonLeftAt < 600 then return "log" end
+    -- 다른 애드온이 붙인 주사위 기록 탭 (르엘 주사위)
+    if EXT.rolllog and ns.dungeonLeftAt and time() - ns.dungeonLeftAt < 600 then return "rolllog" end
     if IsInGroup() then return "sunip" end
     return "home"
 end
@@ -395,6 +427,33 @@ do  -- 던전에서 나온 때 기억
         if nowIn then ns.dungeonLeftAt = nil end
         wasIn = nowIn and true or false
     end)
+end
+
+-- 탭 줄 (다른 애드온이 탭을 붙이면 다시 그려요)
+function MakeTabButtons()
+    for _, b in ipairs(S.tabs) do b:Hide() end
+    local prev
+    for i, t in ipairs(TABS) do
+        local b = S.tabs[i]
+        if not b then
+            b = CreateFrame("Button", nil, S); b:SetHeight(24)
+            Box(b, { 0.1, 0.08, 0.06 }, { 0.36, 0.29, 0.18 }, 1, 1)
+            b.t = ns.Font(b, 12.5, GOLD); b.t:SetPoint("CENTER", 0, 0)
+            b:SetScript("OnClick", function(self)
+                DB().pick = self.id; DB().pickT = time()
+                ShowTab(self.id)
+            end)
+            S.tabs[i] = b
+        end
+        b.t:SetText(L(t.label))
+        b:SetWidth(math.max(64, (b.t:GetStringWidth() or 40) + 28))
+        b:ClearAllPoints()
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT", 10, -36) end
+        b.id = t.id
+        b:Show()
+        prev = b
+    end
+    if cur then PaintTabs() end
 end
 
 local BuildHome, BuildSet
@@ -422,20 +481,7 @@ local function Build()
     x:SetScript("OnClick", function() S:Hide() end)
     -- 탭 줄
     S.tabs = {}
-    local prev
-    for i, t in ipairs(TABS) do
-        local b = CreateFrame("Button", nil, S); b:SetHeight(24)
-        Box(b, { 0.1, 0.08, 0.06 }, { 0.36, 0.29, 0.18 }, 1, 1)
-        b.t = ns.Font(b, 12.5, GOLD); b.t:SetPoint("CENTER", 0, 0); b.t:SetText(L(t.label))
-        b:SetWidth(math.max(64, (b.t:GetStringWidth() or 40) + 28))
-        if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT", 10, -36) end
-        b.id = t.id
-        b:SetScript("OnClick", function(self)
-            DB().pick = self.id; DB().pickT = time()
-            ShowTab(self.id)
-        end)
-        S.tabs[i] = b; prev = b
-    end
+    MakeTabButtons()
     local tl2 = Tex(S, "ARTWORK", { 0.36, 0.29, 0.18 }, 1); tl2:SetPoint("TOPLEFT", 3, -(TOP - 3)); tl2:SetPoint("TOPRIGHT", -3, -(TOP - 3)); tl2:SetHeight(1)
     tinsert(UISpecialFrames, "LeelUI_Dungeon")
     S:SetScript("OnHide", function()

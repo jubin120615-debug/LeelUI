@@ -821,7 +821,8 @@ local function UpdateInfo(f)
     ns.SetText(f.name, nm)
     -- 블랙리스트 (주사위 창 토끼 단추): 빨간 테 + 표시
     local raw = UnitName(u)
-    f.blackOn = raw and not ns.IsSecret(raw) and ns.IsBlack and ns.IsBlack(raw) or false
+    local isBlack = ns.IsBlack or _G.LeelRoll_IsBlack   -- 주사위가 르엘 주사위 단독판으로 가도 표시돼요
+    f.blackOn = raw and not ns.IsSecret(raw) and isBlack and isBlack(raw) or false
     if f.blackOn and not f.blackIc then
         local b = f:CreateTexture(nil, "OVERLAY", nil, 6)
         b:SetTexture(ns.MEDIA .. "roll_ban"); b:SetSize(14, 14); b:SetPoint("TOPRIGHT", -4, -4)
@@ -863,6 +864,7 @@ function ns.PartyBlackRefresh()
     if not members then return end
     for _, f in ipairs(members) do if f.unit and UnitExists(f.unit) then UpdateInfo(f); PaintRim(f) end end
 end
+_G.LeelUI_PartyBlackRefresh = function() return ns.PartyBlackRefresh() end
 
 local function UpdateThreat(f)
     local ok, s = pcall(UnitThreatSituation, f.unit)

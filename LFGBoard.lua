@@ -1916,8 +1916,27 @@ local function HideBubble(b) b:Hide(); b.av:Hide(); b.ini:Hide(); b.time:Hide();
 -- 대화 상대의 르엘 메신저 기록 · 안 읽은 말 수
 function R.Cv(who)
     local p = PostOf(who)
-    local key = ns.MsgrKeyOf and ns.MsgrKeyOf(p and p.full or who)
-    return key and ns.MsgrDB and ns.MsgrDB().convs[key] or nil
+    if not (ns.MsgrKeyOf and ns.MsgrDB) then
+        -- 르엘 메신저가 없을 때 (르엘 던전 단독판): 여기서 따로 적어 둔 귓속말
+        local w = Short(p and p.full or who)
+        return w and R.wlog[w] or nil
+    end
+    local key = ns.MsgrKeyOf(p and p.full or who)
+    return key and ns.MsgrDB().convs[key] or nil
+end
+-- 르엘 메신저가 없을 때 쓰는 귓속말 기록 (이번 접속 동안 · 사람마다 최근 40줄)
+R.wlog = {}
+function R.WLog(name, me, text, cls)
+    if ns.MsgrKeyOf and ns.MsgrDB then return end
+    if type(name) ~= "string" or Secret(name) or type(text) ~= "string" or Secret(text) then return end
+    local w = Short(name)
+    if not w then return end
+    local cv = R.wlog[w]
+    if not cv then cv = { lines = {} }; R.wlog[w] = cv end
+    if cls then cv.cls = cls end
+    cv.lines[#cv.lines + 1] = { me = me, x = text, t = time() }
+    while #cv.lines > 40 do table.remove(cv.lines, 1) end
+    cv.t = time()
 end
 function R.Conv(who)
     local cv = R.Cv(who)
@@ -2041,14 +2060,10 @@ function PaintChat()
         cd.tx:SetText(txt ~= "" and txt or L("(메모 없음)"))
         local th = math.min(cd.tx:GetStringHeight() or 14, 30)
         cd:SetHeight(40 + th + 32)
-        -- 이미 귓속말 중이라 [신청]은 빼요 · 혼자 올린 사람이면 [초대] (내가 혼자이거나 파티장일 때)
-        local se = p.e and p.e.solo and p.e or nil
-        local canInv = se and CanInvite()
-        cd.ap:SetShown(canInv and true or false)
-        cd.ap:Label(L("초대"))
-        cd.ap:SetScript("OnClick", function() if se then Invite(se.full or se.who) end end)
-        cd.go:ClearAllPoints()
-        if canInv then cd.go:SetPoint("LEFT", cd.ap, "RIGHT", 6, 0) else cd.go:SetPoint("BOTTOMLEFT", 6, 5) end
+        -- 이미 귓속말 중이라 [신청]은 빼요 · 오른쪽 [초대]는 내가 혼자이거나 파티장일 때만
+        cd.ap:Hide()
+        cd.go:ClearAllPoints(); cd.go:SetPoint("BOTTOMLEFT", 6, 5)
+        cd.inv:SetShown(CanInvite() and true or false)
         cd.go:SetScript("OnClick", function()
             sel = p.key
             if ns.DungeonSelect then ns.DungeonSelect(p.key) end
@@ -2271,6 +2286,10 @@ ev:SetScript("OnEvent", function(_, e, ...)
                 local ok, _, c = pcall(GetPlayerInfoByGUID, guid)
                 if ok and type(c) == "string" and not Secret(c) and c ~= "" then R.wcls[w] = c end
             end
+        end
+        do   -- 르엘 메신저가 없으면 여기서 대화를 적어요 (받은 말 · 내가 보낸 말)
+            local text, who = ...
+            R.WLog(who, e == "CHAT_MSG_WHISPER_INFORM", text, nil)
         end
         if e == "CHAT_MSG_WHISPER" then
             local _, from = ...
