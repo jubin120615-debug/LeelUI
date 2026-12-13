@@ -2422,7 +2422,17 @@ end
 do
     local pe = CreateFrame("Frame")
     pe:RegisterEvent("PLAYER_ENTERING_WORLD"); pe:RegisterEvent("GROUP_ROSTER_UPDATE"); pe:RegisterEvent("CHAT_MSG_WHISPER")
-    pe:SetScript("OnEvent", function() C_Timer.After(0.2, ns.LFGPillUpdate) end)
+    pe:SetScript("OnEvent", function(_, e)
+        -- 5인 파티가 다 차면 모집을 알아서 마쳐요 (알약 · 다시 올리기 · 블리자드 목록 내리기)
+        if e == "GROUP_ROSTER_UPDATE" and MyLive() and not (IsInRaid and IsInRaid()) then
+            local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+            if n >= 5 and R and R.Drop then
+                R.Drop()
+                P(L("파티가 다 모여서 모집을 마쳤어요"))
+            end
+        end
+        C_Timer.After(0.2, ns.LFGPillUpdate)
+    end)
 end
 
 SLASH_LEELLFGB1 = "/파찾"
