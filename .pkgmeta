@@ -11,6 +11,7 @@ ignore:
   - CHANGELOG.md
   - "*.bak"
   - docs
+  - LeelMap/tools
 
 manual-changelog:
   filename: CHANGELOG.md
