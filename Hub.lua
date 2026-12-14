@@ -923,7 +923,7 @@ local MODULES = {
             { sec = 2, t = "seg", label = "체력 줄", hl = "hp", hint = "툴팁 아래 얇은 체력 바",
               options = { { "바 + %", "both" }, { "바만", "bar" }, { "끔", "off" } }, get = function() return ns.TipOpt and ns.TipOpt("hpBar") end, set = function(v) if ns.SetTipOpt then ns.SetTipOpt("hpBar", v) end end },
             { sec = 2, t = "toggle", label = "길드 이름", hl = "guild", hint = "플레이어 툴팁의 길드 줄", get = function() return ns.TipOpt and ns.TipOpt("guild") end, set = function(v) if ns.SetTipOpt then ns.SetTipOpt("guild", v) end end },
-            { sec = 2, t = "toggle", label = "아이템 레벨", hl = "ilvl", hint = "아이템 툴팁에 한 줄", get = function() return ns.TipOpt and ns.TipOpt("ilvl") end, set = function(v) if ns.SetTipOpt then ns.SetTipOpt("ilvl", v) end end },
+            { sec = 2, t = "toggle", label = "아이템 레벨", hl = "ilvl", hint = "장비 툴팁 이름 바로 아래 금색 한 줄", get = function() return ns.TipOpt and ns.TipOpt("ilvl") end, set = function(v) if ns.SetTipOpt then ns.SetTipOpt("ilvl", v) end end },
             { sec = 3, t = "slider", label = "툴팁 크기", hl = "all", min = 60, max = 150, step = 5, fmt = "%d%%", noPeek = true, get = function() return ns.TipOpt and ns.TipOpt("scale") end, set = function(v) if ns.SetTipOpt then ns.SetTipOpt("scale", v) end end },
             { sec = 3, t = "seg", label = "관계 표시", hl = "rel", hint = "적대 · 중립 · 우호",
               options = { { "이름 옆 칩", "chip" }, { "왼쪽 색 줄", "stripe" }, { "끔", "off" } }, get = function() return ns.TipOpt and ns.TipOpt("rel") end, set = function(v) if ns.SetTipOpt then ns.SetTipOpt("rel", v) end end },
@@ -2143,6 +2143,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.101", "던전 퀘스트", "르엘 던전 [퀘스트] · 연퀘 카드 · 받으러 가는 길 (추적 창 던전 준비) · 지도 핀 · 툴팁 아이템 레벨" },
     { "1.3.100", "Leel Frame 같이 담기", "그래픽 · 프레임 맞춤 Leel Frame 이 르엘 UI 안에 같이 들어 있어요 (/lframe)" },
     { "1.3.99", "던전 지도 새 모양", "금테 메달 · 발자국 길 · 던전 진행 카드 · 처치 알림 · 「지금 여기쯤」" },
     { "1.3.98", "파티 다 차면 모집 끝", "5인 파티가 다 차면 「모집 중」 알약이 알아서 꺼져요" },

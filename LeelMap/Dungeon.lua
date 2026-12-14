@@ -1386,6 +1386,7 @@ function ns.DungeonCardPaint()
     if not card then CardBuild() end
     local run = Run(key)
     run.t0 = run.t0 or time()
+    run.t = time()   -- 던전 안에 있는 동안 「마지막으로 본 때」
     local nextIdx = NextBoss(run, bosses)
     local near = (seen.key == key and seen.s and GetTime() - seen.t < 30) and seen.s or nil
     local doneN = 0
@@ -1641,6 +1642,13 @@ SlashCmdList.LEELDPOS = function(msg)
         if DB().dcard == false then DB().dcard = nil else DB().dcard = false end
         print("|cfff2b3c2[르엘 지도]|r " .. (DB().dcard == false and T("던전 진행 카드: 꺼짐") or T("던전 진행 카드: 켜짐")))
         if ns.DungeonCardPaint then ns.DungeonCardPaint() end
+    elseif msg == "새판" or msg == "new" then
+        DB().drun = nil
+        local key = CurrentKey()
+        if key then Run(key) end
+        print("|cfff2b3c2[르엘 지도]|r " .. T("던전 기록을 새로 시작했어요 (잡은 우두머리 · 시간)"))
+        if ns.DungeonCardPaint then ns.DungeonCardPaint() end
+        if V and V:IsShown() then Paint() end
     elseif msg == "알림" or msg == "toast" then
         if DB().dtoast == false then DB().dtoast = nil else DB().dtoast = false end
         print("|cfff2b3c2[르엘 지도]|r " .. (DB().dtoast == false and T("처치 알림: 꺼짐") or T("처치 알림: 켜짐")))
@@ -1852,8 +1860,12 @@ ev:SetScript("OnEvent", function(_, e, a1, _, _, _, a5)
         local key = CurrentKey()
         if key then
             local r = DB().drun
-            if r and (r.key ~= key or r.stale or (time() - (r.t or 0)) > 3 * 3600) then DB().drun = nil end
-            local rr = Run(key); rr.t = time(); rr.t0 = rr.t0 or time(); rr.kt = rr.kt or {}
+            -- 던전 밖에 30분 넘게 있었으면 새 판 (던전 안에 있는 동안은 진행 카드가 1초마다 r.t 를 새로 적어요)
+            if r and (r.key ~= key or r.stale or (time() - (r.t or 0)) > 30 * 60) then DB().drun = nil end
+            local rr = Run(key)
+            -- 아직 아무도 안 잡았으면 시계는 지금부터
+            if not next(rr.done) then rr.t0 = time() end
+            rr.t = time(); rr.t0 = rr.t0 or time(); rr.kt = rr.kt or {}
         end
     else
         if V and V:IsShown() then Paint() end

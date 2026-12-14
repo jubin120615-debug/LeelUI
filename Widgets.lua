@@ -353,10 +353,12 @@ do
     local HOSTILE, NEUTRAL, FRIEND = { 1, 0.54, 0.54 }, { 1, 0.85, 0.42 }, { 0.62, 0.92, 0.66 }
 
     -- 허브 > 툴팁 세부 설정 (기본값 = 지금 모습)
-    local TIP_DEF = { tot = false, hpBar = "both", guild = true, ilvl = false, scale = 100, rel = "chip",
+    local TIP_DEF = { tot = false, hpBar = "both", guild = true, ilvl = true, scale = 100, rel = "chip",
                       bunny = true, bgA = 97, quality = false, pos = "br", combat = "show", ids = false, mine = false }
     local function TO(k)
         local t = ns.db and ns.db.tipO
+        -- 1.3.101: 아이템 레벨을 기본으로 켜면서, 예전 기본값(꺼짐)이 저장돼 있던 것을 한 번 풀어요
+        if t and not t.ilvlMig then t.ilvlMig = true; if t.ilvl == false then t.ilvl = nil end end
         local v = t and t[k]
         if v == nil then return TIP_DEF[k] end
         return v
@@ -698,6 +700,78 @@ do
                     chip:Hide()
                 end
             end)
+            -- A안 아이템 레벨: 이름 바로 아래 금색 한 줄 「아이템 레벨 15」 (장비만 · 르엘 툴팁을 꺼도 나와요)
+            local EQ = { INVTYPE_HEAD = 1, INVTYPE_NECK = 1, INVTYPE_SHOULDER = 1, INVTYPE_CLOAK = 1, INVTYPE_CHEST = 1, INVTYPE_ROBE = 1,
+                INVTYPE_WRIST = 1, INVTYPE_HAND = 1, INVTYPE_WAIST = 1, INVTYPE_LEGS = 1, INVTYPE_FEET = 1, INVTYPE_FINGER = 1, INVTYPE_TRINKET = 1,
+                INVTYPE_WEAPON = 1, INVTYPE_2HWEAPON = 1, INVTYPE_WEAPONMAINHAND = 1, INVTYPE_WEAPONOFFHAND = 1, INVTYPE_SHIELD = 1, INVTYPE_HOLDABLE = 1,
+                INVTYPE_RANGED = 1, INVTYPE_RANGEDRIGHT = 1, INVTYPE_THROWN = 1, INVTYPE_RELIC = 1 }
+            function ns.IlvlTipLine(tt, link)
+                local gi = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
+                local loc = gi and select(4, gi(link))
+                if not (loc and EQ[loc]) then return end
+                local lv = ns.CharItem and ns.CharItem.Level and ns.CharItem.Level(link)
+                if not lv or lv <= 1 then return end
+                local Lf = ns.L or function(x) return x end
+                local str = "|cffffd100" .. Lf("아이템 레벨") .. " " .. lv .. "|r"
+                local nm = tt.GetName and tt:GetName()
+                if not nm then return end
+                -- 비교 툴팁은 첫 줄이 「현재 착용 중」이라 이름이 둘째 줄
+                --   (르엘 툴팁은 그 줄을 위 「착장」 칩으로 옮겨서 이름이 첫 줄일 수도 있어요 → 첫 줄 글로 판단)
+                local first = 1
+                local l1 = _G[nm .. "TextLeft1"]
+                local t1 = l1 and l1:GetText()
+                if t1 and (t1 == CURRENTLY_EQUIPPED or t1 == (IDS_CURRENTLY_EQUIPPED or "") or (EQUIPPED_FIRST and t1 == EQUIPPED_FIRST)) then first = 2 end
+                local lf = _G[nm .. "TextLeft" .. (first + 1)]
+                local rf = _G[nm .. "TextRight" .. (first + 1)]
+                local rt = rf and rf:IsShown() and rf:GetText()
+                if lf and lf:IsShown() and (not rt or rt == "") then
+                    local t = lf:GetText() or ""
+                    if t:find(str, 1, true) == 1 then return end
+                    lf:SetText(str .. "\n" .. t)
+                    if lf.SetMaxLines then pcall(lf.SetMaxLines, lf, 0) end
+                    tt:Show()
+                else
+                    tt:AddLine(str); tt:Show()
+                end
+            end
+            -- 비교 툴팁(착장)은 위 처리에서 빠질 때가 있어서: 보일 때 한 번 더 (다음 프레임)
+            local function LinkOf(tt, data)
+                local link
+                if tt.GetItem then link = select(2, tt:GetItem()) end   -- 비교 툴팁엔 GetItem 이 없어요
+                data = data or (tt.GetTooltipData and tt:GetTooltipData())
+                if not link and data then
+                    if data.guid and C_Item and C_Item.GetItemLinkByGUID then link = C_Item.GetItemLinkByGUID(data.guid) end
+                    if not link and data.hyperlink then link = data.hyperlink end
+                    if not link and data.id then link = select(2, ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(data.id)) end
+                end
+                return link
+            end
+            for _, n in ipairs({ "ShoppingTooltip1", "ShoppingTooltip2" }) do
+                local st = _G[n]
+                if st then
+                    st:HookScript("OnShow", function(self)
+                        C_Timer.After(0, function()
+                            if not self:IsShown() or not TO("ilvl") then return end
+                            local ok, err = pcall(function()
+                                local link = LinkOf(self)
+                                if ns.db then ns.db.ilvlDbg = n .. " " .. tostring(link) end
+                                if link then ns.IlvlTipLine(self, link) end
+                            end)
+                            if not ok and ns.db then ns.db.ilvlErr = tostring(err) end
+                        end)
+                    end)
+                end
+            end
+            if Enum.TooltipDataType.Item then
+                TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, data)
+                    if not tt or not TO("ilvl") then return end
+                    local ok, err = pcall(function()
+                        local link = LinkOf(tt, data)
+                        if link then ns.IlvlTipLine(tt, link) end
+                    end)
+                    if not ok and ns.db then ns.db.ilvlErr = tostring(err) end
+                end)
+            end
             -- 아이템: 품질 테두리 · 아이템 레벨 · 번호
             if Enum.TooltipDataType.Item then
                 TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, data)
@@ -710,7 +784,6 @@ do
                             local r, g, b = GetItemQualityColor(q)
                             tt.leelEdge:SetColor({ r, g, b }, 0.95)
                         end
-                        if TO("ilvl") and ilvl and ilvl > 1 then ns.TAdd(tt, "아이템 레벨 " .. ilvl, 1, 0.84, 0.54) end
                         if TO("ids") then
                             local id = tonumber(link:match("item:(%d+)"))
                             if id then ns.TAdd(tt, "아이템 번호 " .. id, 0.55, 0.48, 0.47) end

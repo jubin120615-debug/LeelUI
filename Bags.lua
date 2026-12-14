@@ -1715,9 +1715,24 @@ do
         local r = { pcall(GetItemInfo, link) }
         return r[1] and r[18] and true or false   -- 17번째 값 = 제작 재료
     end
+    -- 그 자리가 진짜 「재료 가방」인지: 영혼의 주머니 · 화살통 · 약초 가방처럼 넣을 것이 정해진 가방이면 아니에요
+    --   (포에버는 5번 자리에 흑마법사 영혼의 주머니 등이 끼워질 수 있어요)
+    local function IsReagBag()
+        if not (REAG and NumSlots and (NumSlots(REAG) or 0) > 0) then return false end
+        local _, fam = NumFree(REAG)
+        if fam and fam ~= 0 then return false end
+        local inv = CC.ContainerIDToInventoryID and select(2, pcall(CC.ContainerIDToInventoryID, REAG))
+        local id = type(inv) == "number" and GetInventoryItemID and GetInventoryItemID("player", inv)
+        if id and GetItemInfoInstant then
+            local _, _, _, _, _, classID, sub = GetItemInfoInstant(id)
+            -- 가방(1) 중 재료 가방(11)만 · 모르면(값 없음) 막아요
+            if classID ~= 1 or sub ~= 11 then return false end
+        elseif not id then return false end
+        return true
+    end
     local function FreeReagSlots()
         local t = {}
-        if not (REAG and NumSlots) then return t end
+        if not (REAG and NumSlots) or not IsReagBag() then return t end
         for slot = 1, (NumSlots(REAG) or 0) do
             local info = CC.GetContainerItemInfo and CC.GetContainerItemInfo(REAG, slot)
             if not info then t[#t + 1] = slot end
@@ -1748,13 +1763,13 @@ do
         end
         if #jobs == 0 then return false end
         moving = true
-        local i = 0
+        local i, moved = 0, 0
         local function Step()
             i = i + 1
             local j, to = jobs[i], room[i]
             if not j or InCombatLockdown() then
                 moving = false
-                local n = i - 1
+                local n = moved
                 if n > 0 and ns.PillToast then
                     ns.PillToast((ns.L("재료 %d개를 재료 가방으로 옮겨서 %d칸 생겼어요")):format(n, n), "hb_bag")
                 end
@@ -1764,7 +1779,13 @@ do
             if not (CursorHasItem and CursorHasItem()) then
                 pcall(Pick, j[1], j[2])
                 if CursorHasItem and CursorHasItem() then pcall(Pick, REAG, to) end
-                if CursorHasItem and CursorHasItem() and ClearCursor then ClearCursor() end
+                if CursorHasItem and CursorHasItem() then
+                    -- 안 들어갔어요 (그 가방에 못 넣는 템) → 되돌리고 그만
+                    if ClearCursor then ClearCursor() end
+                    jobs = {}
+                else
+                    moved = moved + 1
+                end
             end
             C_Timer.After(0.15, Step)
         end

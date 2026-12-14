@@ -4602,6 +4602,171 @@ local function MakeTracker()
     dx:SetScript("OnLeave", function() GameTooltip:Hide() end)
     dbd:Hide()
     trk.dunBand = dbd
+    -- 던전 준비 모드 (C안 · 르엘 던전 [받으러 가는 길] → [따라가기]): 그 던전 퀘를 다 받는 길 (연퀘 · 보고 포함)
+    --   다 받으면 원래 목록으로 · [원래 목록]을 누르면 위에 작은 띠만 남아요
+    local function SmallBtn(parent, text, w, fn)
+        local b = CreateFrame("Button", nil, parent); b:SetSize(w, 18)
+        RR(b, 6, { 0.114, 0.082, 0.078, 0.75 }, "BACKGROUND", 0, 0)
+        b.t = Font(b, 11, P.tx2); b.t:SetPoint("CENTER", 0, 0); b.t:SetText(text)
+        b:SetScript("OnClick", fn)
+        return b
+    end
+    local function BandBG(f)
+        local g = f:CreateTexture(nil, "BACKGROUND"); g:SetTexture(WHITE); g:SetAllPoints()
+        g:SetVertexColor(P.acc[1], P.acc[2], P.acc[3], 0.14)
+        if CreateColor then pcall(g.SetGradient, g, "HORIZONTAL", CreateColor(P.acc[1], P.acc[2], P.acc[3], 0.26), CreateColor(P.acc[1], P.acc[2], P.acc[3], 0.04)) end
+        local l = f:CreateTexture(nil, "ARTWORK"); l:SetTexture(WHITE); l:SetWidth(3)
+        l:SetPoint("TOPLEFT"); l:SetPoint("BOTTOMLEFT"); l:SetVertexColor(P.acc[1], P.acc[2], P.acc[3], 1)
+    end
+    local pp = CreateFrame("Frame", nil, trk)
+    local ph = CreateFrame("Frame", nil, pp); ph:SetHeight(56); ph:SetPoint("TOPLEFT"); ph:SetPoint("TOPRIGHT")
+    BandBG(ph)
+    local pi = ph:CreateTexture(nil, "ARTWORK"); pi:SetTexture(FLM_ICONS .. "ic_dungeon"); pi:SetSize(16, 16); pi:SetPoint("TOPLEFT", 8, -6)
+    pp.t = Font(ph, 12.5, P.accHi); pp.t:SetPoint("LEFT", pi, "RIGHT", 6, 0); pp.t:SetPoint("RIGHT", ph, "RIGHT", -50, 0)
+    pp.t:SetJustifyH("LEFT"); pp.t:SetWordWrap(false); pp.t:SetShadowColor(0, 0, 0, 1)
+    pp.c = Num(ph, 13, P.tx); pp.c:SetPoint("TOPRIGHT", -8, -7)
+    pp.bar = ph:CreateTexture(nil, "ARTWORK"); pp.bar:SetTexture(WHITE); pp.bar:SetHeight(4)
+    pp.bar:SetPoint("TOPLEFT", 8, -26); pp.bar:SetPoint("TOPRIGHT", -8, -26); pp.bar:SetHeight(3); pp.bar:SetVertexColor(0.227, 0.169, 0.157, 1)
+    pp.fill = ph:CreateTexture(nil, "ARTWORK", nil, 1); pp.fill:SetTexture(WHITE); pp.fill:SetHeight(4)
+    pp.fill:SetHeight(3); pp.fill:SetPoint("TOPLEFT", pp.bar, "TOPLEFT", 0, 0); pp.fill:SetVertexColor(P.acc[1], P.acc[2], P.acc[3], 1)
+    pp.back = SmallBtn(ph, "원래 목록", 62, function() trk.prepOff = true; RefreshTracker() end); pp.back:SetPoint("BOTTOMLEFT", 8, 6)
+    pp.nx = SmallBtn(ph, "건너뛰기", 56, function() local d = trk.prepData; if d and d.next then pcall(d.next) end; RefreshTracker() end); pp.nx:SetPoint("LEFT", pp.back, "RIGHT", 4, 0)
+    pp.x = SmallBtn(ph, "그만", 40, function() local d = trk.prepData; if d and d.stop then pcall(d.stop) end; RefreshTracker() end); pp.x:SetPoint("LEFT", pp.nx, "RIGHT", 4, 0)
+    pp.sum = Font(ph, 11, P.tx2); pp.sum:SetPoint("BOTTOMRIGHT", -8, 9); pp.sum:SetJustifyH("RIGHT")
+    -- 안내 두 줄: 경로에 안 넣은 퀘 · 다른 곳에 보고할 완료 퀘 (폴스타처럼)
+    pp.info = {}
+    for k = 1, 2 do
+        local b = CreateFrame("Button", nil, pp); b:SetHeight(16)
+        b.fs = Font(b, 11, P.tx2); b.fs:SetPoint("LEFT", 6, 0); b.fs:SetPoint("RIGHT", -2, 0); b.fs:SetJustifyH("LEFT"); b.fs:SetWordWrap(false)
+        b:SetScript("OnEnter", function(self)
+            if not self.lines then return end
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT"); GameTooltip:SetText(self.head or "", 1, 0.82, 0)
+            for _, l in ipairs(self.lines) do GameTooltip:AddLine(l, 0.9, 0.9, 0.9, true) end
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:Hide()
+        pp.info[k] = b
+    end
+    pp.rows = {}
+    function pp.Row(i)
+        local r = pp.rows[i]
+        if r then return r end
+        r = CreateFrame("Frame", nil, pp); r:SetHeight(36); r:EnableMouse(true)
+        r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetTexture(WHITE); r.bg:SetPoint("TOPLEFT", -4, 2); r.bg:SetPoint("BOTTOMRIGHT", 0, -2)
+        r.bg:SetVertexColor(P.acc[1], P.acc[2], P.acc[3], 0.08)
+        -- 금테 번호 (던전 지도 메달과 같은 느낌)
+        r.rim = r:CreateTexture(nil, "BORDER"); r.rim:SetTexture(MEDIA .. "circle"); r.rim:SetSize(22, 22); r.rim:SetPoint("TOPLEFT", 0, -1)
+        r.rim:SetVertexColor(0.79, 0.59, 0.24, 1)
+        r.disc = r:CreateTexture(nil, "ARTWORK"); r.disc:SetTexture(MEDIA .. "circle"); r.disc:SetPoint("TOPLEFT", r.rim, 2, -2); r.disc:SetPoint("BOTTOMRIGHT", r.rim, -2, 2)
+        r.disc:SetVertexColor(0.165, 0.11, 0.07, 1)
+        r.nt = Num(r, 12, { 1, 0.906, 0.64 }); r.nt:SetPoint("CENTER", r.rim, "CENTER", 0, 0); r.nt:SetShadowColor(0, 0, 0, 0)
+        r.title = Font(r, 13.5, P.tx); r.title:SetPoint("TOPLEFT", 28, 0); r.title:SetJustifyH("LEFT"); r.title:SetWordWrap(true)
+        if r.title.SetMaxLines then r.title:SetMaxLines(2) end
+        r.title:SetShadowColor(0, 0, 0, 1); r.title:SetShadowOffset(1, -1)
+        r.sub = Font(r, 11.5, P.tx2); r.sub:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -3); r.sub:SetJustifyH("LEFT"); r.sub:SetWordWrap(false)
+        -- 가는 방법 (지금 단계만): 지하철 노선도 — 나 ● ─ 비행 4:20 ─ ● 오그리마 ─ 비행선 3:30 ─ ● 언더시티 …
+        local sw = CreateFrame("Frame", nil, r); sw:SetHeight(44); sw:Hide()
+        sw.base = sw:CreateTexture(nil, "BORDER"); sw.base:SetTexture(WHITE); sw.base:SetHeight(3); sw.base:SetVertexColor(0.35, 0.28, 0.27, 1)
+        sw.cur = sw:CreateTexture(nil, "ARTWORK"); sw.cur:SetTexture(WHITE); sw.cur:SetHeight(3); sw.cur:SetVertexColor(P.acc[1], P.acc[2], P.acc[3], 1)
+        sw.dots, sw.names, sw.segs = {}, {}, {}
+        function sw.Dot(i)
+            local d = sw.dots[i]
+            if d then return d end
+            d = CreateFrame("Frame", nil, sw); d:SetSize(14, 14); d:EnableMouse(true)
+            d.rim = d:CreateTexture(nil, "ARTWORK"); d.rim:SetTexture(MEDIA .. "circle"); d.rim:SetAllPoints()
+            d.in_ = d:CreateTexture(nil, "OVERLAY"); d.in_:SetTexture(MEDIA .. "circle"); d.in_:SetPoint("TOPLEFT", 3, -3); d.in_:SetPoint("BOTTOMRIGHT", -3, 3)
+            d:SetScript("OnEnter", function(self)
+                if not self.tip then return end
+                GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(self.tip, 1, 1, 1, 1, true); GameTooltip:Show()
+            end)
+            d:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            sw.dots[i] = d
+            return d
+        end
+        function sw.Name(i)
+            local f = sw.names[i]
+            if not f then f = Font(sw, 10, P.tx2); f:SetJustifyH("CENTER"); f:SetWordWrap(false); sw.names[i] = f end
+            return f
+        end
+        function sw.Seg(i)
+            local f = sw.segs[i]
+            if not f then f = Font(sw, 10, P.accHi or P.acc); f:SetJustifyH("CENTER"); f:SetWordWrap(false); sw.segs[i] = f end
+            return f
+        end
+        r.sw = sw
+        -- 할 일 줄 (A): [받기] [하기] [보고] 칩 + 퀘 이름 + 오른쪽 「연퀘 1/3」
+        local al = CreateFrame("Frame", nil, r); al:Hide()
+        al.lines = {}
+        function al.Line(i)
+            local l = al.lines[i]
+            if l then return l end
+            l = CreateFrame("Frame", nil, al); l:SetHeight(16)
+            l.cb = l:CreateTexture(nil, "BACKGROUND"); l.cb:SetTexture(WHITE); l.cb:SetPoint("LEFT", 0, 0); l.cb:SetHeight(14)
+            l.c = Font(l, 10, P.tx); l.c:SetPoint("CENTER", l.cb, "CENTER", 0, 0)
+            l.tag = Font(l, 10, { 0.9, 0.71, 0.94 }); l.tag:SetPoint("RIGHT", l, "RIGHT", -2, 0); l.tag:SetJustifyH("RIGHT")
+            l.t = Font(l, 11.5, P.tx); l.t:SetPoint("LEFT", l.cb, "RIGHT", 6, 0); l.t:SetPoint("RIGHT", l.tag, "LEFT", -4, 0); l.t:SetJustifyH("LEFT"); l.t:SetWordWrap(false)
+            al.lines[i] = l
+            return l
+        end
+        al.more = Font(al, 10.5, P.tx2); al.more:SetJustifyH("LEFT")
+        r.al = al
+        -- 입구 단계: 던전 안에서 받을 퀘 (보라 상자 · 금테 우두머리 번호 = 르엘 지도)
+        local inb = CreateFrame("Frame", nil, r); inb:Hide()
+        inb.bg = inb:CreateTexture(nil, "BACKGROUND"); inb.bg:SetTexture(WHITE); inb.bg:SetAllPoints(); inb.bg:SetVertexColor(0.59, 0.43, 0.86, 0.13)
+        inb.bar = inb:CreateTexture(nil, "BORDER"); inb.bar:SetTexture(WHITE); inb.bar:SetWidth(2); inb.bar:SetPoint("TOPLEFT"); inb.bar:SetPoint("BOTTOMLEFT"); inb.bar:SetVertexColor(0.66, 0.54, 0.88, 0.9)
+        inb.h = Font(inb, 10.5, { 0.8, 0.7, 0.96 }); inb.h:SetPoint("TOPLEFT", 8, -4)
+        inb.lines = {}
+        function inb.Line(i)
+            local l = inb.lines[i]
+            if l then return l end
+            l = CreateFrame("Frame", nil, inb); l:SetHeight(16)
+            l.c = l:CreateTexture(nil, "ARTWORK"); l.c:SetTexture(MEDIA .. "circle"); l.c:SetSize(14, 14); l.c:SetPoint("LEFT", 0, 0); l.c:SetVertexColor(0.165, 0.11, 0.07, 1)
+            l.r = l:CreateTexture(nil, "OVERLAY"); l.r:SetTexture("Interface\\AddOns\\LeelMap\\media\\med_rim"); l.r:SetPoint("TOPLEFT", l.c, -2, 2); l.r:SetPoint("BOTTOMRIGHT", l.c, 2, -2)
+            l.n = Num(l, 10, { 1, 0.906, 0.64 }); l.n:SetPoint("CENTER", l.c, "CENTER", 0, 0); l.n:SetShadowColor(0, 0, 0, 0)
+            l.t = Font(l, 11.5, P.tx); l.t:SetPoint("LEFT", l.c, "RIGHT", 6, 0); l.t:SetWordWrap(false); l.t:SetJustifyH("LEFT")
+            l.k = Font(l, 10, { 0.95, 0.75, 0.45 }); l.k:SetPoint("RIGHT", -4, 0)
+            inb.lines[i] = l
+            return l
+        end
+        r.inb = inb
+        r.dist = Num(r, 15, { 1, 0.945, 0.957 }); r.dist:SetPoint("RIGHT", r, "TOPRIGHT", -2, -12); r.dist:SetWidth(40); r.dist:SetJustifyH("LEFT")
+        r.distKo = Font(r, 13, CARROT); r.distKo:SetPoint("RIGHT", r, "TOPRIGHT", -2, -12); r.distKo:SetJustifyH("RIGHT"); r.distKo:Hide()
+        r.ring = NavRing(r, 26); r.ring:SetPoint("RIGHT", r.dist, "LEFT", -5, 0)
+        r:SetScript("OnEnter", function(self)
+            local d, st = trk.prepData, self.st
+            if not (d and st) then return end
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetText((st.where or ns.T("어디서든")) .. (st.who and (" · " .. st.who) or ""), 1, 0.82, 0)
+            for _, a in ipairs(st.acts or {}) do
+                local ok = d.actDone and d.actDone(a)
+                GameTooltip:AddLine((ok and "|cff8fdc9b" or "|cffffffff") .. (d.actText and d.actText(a) or "") .. (ok and (" · " .. ns.T("함")) or "") .. "|r")
+            end
+            local pl = d.plan and d.plan[self.k]
+            if pl and pl.legs then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine(ns.T("가는 방법") .. (pl.t and (" · " .. ns.T("약") .. " " .. d.clock(pl.t)) or ""), 1, 0.6, 0.24)
+                for _, l in ipairs(pl.legs) do GameTooltip:AddLine("  " .. l, 0.85, 0.85, 0.85, true) end
+            end
+            GameTooltip:AddLine(" ")
+            ns.T.Add(GameTooltip, "르엘 던전 퀘스트 탭에서 짠 길 · 퀘 자료: Questie", 0.6, 0.6, 0.6)
+            GameTooltip:Show()
+        end)
+        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        pp.rows[i] = r
+        return r
+    end
+    pp:Hide()
+    trk.prep = pp
+    -- [원래 목록]일 때 위에 남는 작은 띠
+    local pm = CreateFrame("Frame", nil, trk); pm:SetHeight(24)
+    BandBG(pm)
+    local pmi = pm:CreateTexture(nil, "ARTWORK"); pmi:SetTexture(FLM_ICONS .. "ic_dungeon"); pmi:SetSize(16, 16); pmi:SetPoint("LEFT", 8, 0)
+    pm.t = Font(pm, 12, P.accHi); pm.t:SetPoint("LEFT", pmi, "RIGHT", 6, 0); pm.t:SetPoint("RIGHT", -52, 0)
+    pm.t:SetJustifyH("LEFT"); pm.t:SetWordWrap(false)
+    pm.b = SmallBtn(pm, "보기", 44, function() trk.prepOff = nil; RefreshTracker() end); pm.b:SetPoint("RIGHT", -4, 0)
+    pm:Hide()
+    trk.prepMini = pm
     -- 근처 반납을 알아서 길 앞으로 (C안): 싸우는 중이 아니고, 아직 앞에 없을 때만
     function trk.AutoFront(g)
         if not g or InCombatLockdown() or UnitAffectingCombat("player") then return end
@@ -4726,6 +4891,57 @@ local function MakeTracker()
         end
         if acc < 0.1 then return end
         acc = 0
+        if self.prep and self.prep:IsShown() then
+            local r = self.prep.rows[1]
+            local st = r and r:IsShown() and r.cur and r.st
+            local tg = self.prepData and self.prepData.target
+            if not (st and tg) then r.ring.carrot:Hide(); r.ring:SetProgress(0); r.dist:SetText(""); return end
+            local m = PlayerMap()
+            local px, py = PlayerXY(m)
+            local pc, pv
+            if px and C_Map.GetWorldPosFromMapPos and CreateVector2D then
+                local okW, c0, v0 = pcall(C_Map.GetWorldPosFromMapPos, m, CreateVector2D(px / 100, py / 100))
+                if okW then pc, pv = c0, v0 end
+            end
+            if not pv or pc ~= tg.c then
+                -- 다른 대륙 (언더시티 ↔ 칼림도어 등): 방향 대신 「다른 대륙」
+                r.ring.carrot:Hide(); r.ring:SetProgress(0); r.dist:SetText("")
+                if pv and pc ~= tg.c then r.distKo:SetText(ns.T("다른 대륙")); r.distKo:Show(); r.ring:Hide() else r.distKo:Hide() end
+                return
+            end
+            r.ring:Show()
+            local dx, dy = tg.x - pv.x, tg.y - pv.y
+            local yd = math.sqrt(dx * dx + dy * dy)
+            local ang = math.atan2(dy, dx)
+            local f = GetPlayerFacing and GetPlayerFacing()
+            if f and not (issecretvalue and issecretvalue(f)) then
+                local want = ang - f
+                local cur = self.prepAng or want
+                local dd = (want - cur + math.pi) % (2 * math.pi) - math.pi
+                if math.abs(dd) >= 0.03 then cur = cur + dd * 0.35 end
+                self.prepAng = cur
+                r.ring.carrot:SetRotation(cur); r.ring.carrot:Show()
+            else r.ring.carrot:Hide() end
+            -- 조각이 바뀌면 (비행 조련사 도착 → 다음) 링을 다시 처음부터
+            local tk = ("%d:%d"):format(tg.x, tg.y)
+            if self.prepTk ~= tk then self.prepTk = tk; self.prepMax = yd; RefreshTracker() end
+            -- 노선도 첫 구간이 걷기면 거리도 실시간 · 띠 전체 시간은 5초마다 다시
+            local sw = r.sw
+            local pl = self.prepData and self.prepData.plan and self.prepData.plan[r.k]
+            if sw and sw:IsShown() and sw.segs[1] and pl and pl.segs and pl.segs[1] and pl.segs[1].kind == "walk" then
+                sw.segs[1]:SetText(yd >= 1000 and ("%.1fkm"):format(yd / 1000) or ("%dm"):format(yd))
+            end
+            self.prepRef = (self.prepRef or 0) + 0.1
+            if self.prepRef > 5 then self.prepRef = 0; RefreshTracker() end
+            if yd then
+                if yd > (self.prepMax or 0) then self.prepMax = yd end
+                local p = (yd < 15) and 1 or (1 - yd / math.max(self.prepMax, 1))
+                r.ring:SetProgress(math.floor(p * 40 + 0.5) / 40)
+                if yd < 15 then r.dist:SetText(""); r.distKo:SetText(ns.T("여기")); r.distKo:Show()
+                else r.distKo:Hide(); r.dist:SetText(yd >= 1000 and ("%.1fk"):format(yd / 1000) or ("%dm"):format(yd)) end
+            end
+            return
+        end
         local r = self.rows[1]
         local e = r and r:IsShown() and r.cur and r.e
         if not e then return end
@@ -5249,6 +5465,228 @@ RefreshTracker = function()
         trk.dunBand:Hide()
     end
     trk.dunBackN = backN
+    -- 던전 준비 모드 (르엘 던전이 짠 길)
+    local PR
+    if _G.LeelDungeonPrep then local okP, v = pcall(_G.LeelDungeonPrep); if okP and type(v) == "table" then PR = v end end
+    trk.prepData = PR
+    if not PR then trk.prepOff = nil end
+    trk.prepMini:Hide()
+    if PR and not trk.prepOff and not DB.trkFold then
+        for _, r in ipairs(trk.rows) do r:Hide(); r.e = nil; r.cur = nil end
+        trk.more:Hide(); trk.hint:Hide(); trk.pick:Hide(); trk.grip:Hide()
+        local pp = trk.prep
+        pp:ClearAllPoints()
+        pp:SetPoint("TOPLEFT", trk.head, "BOTTOMLEFT", 0, -6 - nearH); pp:SetPoint("TOPRIGHT", trk.head, "BOTTOMRIGHT", 0, -6 - nearH)
+        pp.t:SetText(ns.T("%s 가기 전"):format(PR.name or ""))
+        pp.c:SetText(("%d / %d"):format(PR.i, PR.n))
+        local bw = (trk:GetWidth() or 260) - 16
+        pp.fill:SetWidth(math.max(1, bw * (PR.i - 1) / math.max(1, PR.n)))
+        local y, shown = -64, 0
+        local plan = PR.plan
+        if plan and plan.total and plan.total > 0 then
+            pp.sum:SetText(ns.T("약") .. " " .. PR.clock(plan.total) .. "  ·  " .. PR.yd(plan.yd or 0))
+        else pp.sum:SetText("") end
+        -- 안내 줄
+        local il = 0
+        local ex = PR.excl
+        local exN = ex and (#(ex.lvl or {}) + #(ex.item or {}) + #(ex.no or {})) or 0
+        for _, b in ipairs(pp.info) do b:Hide() end
+        if exN > 0 then
+            il = il + 1
+            local b = pp.info[il]
+            local parts = {}
+            if #ex.lvl > 0 then parts[#parts + 1] = ns.T("레벨 부족") .. " " .. #ex.lvl end
+            if #ex.item > 0 then parts[#parts + 1] = ns.T("던전에서 템 줍기") .. " " .. #ex.item end
+            if #ex.no > 0 then parts[#parts + 1] = ns.T("지금은 못 받음") .. " " .. #ex.no end
+            b.fs:SetText("|cff8a7a76×|r " .. ns.T("길에 안 넣은 퀘 %d"):format(exN) .. "  |cff8a7a76" .. table.concat(parts, " · ") .. "|r")
+            b.head = ns.T("길에 안 넣은 퀘")
+            b.lines = {}
+            for _, k2 in ipairs({ "lvl", "item", "no" }) do
+                for _, t in ipairs(ex[k2] or {}) do
+                    b.lines[#b.lines + 1] = t .. "  |cff8a7a76" .. (k2 == "lvl" and ns.T("레벨 부족") or k2 == "item" and ns.T("던전에서 템 줍기") or ns.T("지금은 못 받음")) .. "|r"
+                end
+            end
+        end
+        local pe = PR.pending
+        if pe and pe.n > 0 then
+            il = il + 1
+            local b = pp.info[il]
+            b.fs:SetText("|cffffd36b?|r " .. ns.T("다른 곳에 보고할 완료 퀘 %d"):format(pe.n) .. (pe.onWay > 0 and ("  |cff8fdc9b" .. ns.T("가는 길에 %d"):format(pe.onWay) .. "|r") or ""))
+            b.head = ns.T("아직 남은 일")
+            b.lines = {}
+            for _, q in ipairs(pe.list) do
+                b.lines[#b.lines + 1] = (q.way and "|cff8fdc9b" or "") .. q.title .. "|r  |cff8a7a76" .. (q.where or "?") .. (q.who and (" · " .. q.who) or "") .. "|r"
+            end
+        end
+        il = 0   -- 안내 두 줄은 쓰지 않아요 (퀘스트 탭 · 르엘 퀘스트 원래 목록과 겹쳐서)
+        for k2 = 1, il do
+            local b = pp.info[k2]
+            b:ClearAllPoints(); b:SetPoint("TOPLEFT", pp, "TOPLEFT", 0, y + 2); b:SetPoint("RIGHT", pp, "RIGHT", 0, 0)
+            b:Show()
+            y = y - 17
+        end
+        if il > 0 then y = y - 4 end
+        for k = PR.i, math.min(PR.n, PR.i + 5) do
+            local st = PR.steps[k]
+            shown = shown + 1
+            local r = pp.Row(shown)
+            r.st, r.cur, r.k = st, (k == PR.i), k
+            r:ClearAllPoints(); r:SetPoint("TOPLEFT", pp, "TOPLEFT", 4, y); r:SetPoint("RIGHT", pp, "RIGHT", 0, 0)
+            r.nt:SetText(k)
+            -- 제목 = 어디 · 누구 · 아래 = 할 일 줄 (퀘 하나씩)
+            local title = st.entrance and (ns.T("던전 입구") .. " · " .. (st.who or "")) or (st.where and (st.where .. (st.who and (" · " .. st.who) or "")) or ns.T("목표 하기 (퀘스트 목록)"))
+            r.title:SetText(title)
+            r.sub:SetText(st.entrance and ((r.cur and "▶ " or "") .. (st.where or "")) or "")
+            r.subH = 14
+            r.al:Hide()
+            if not st.entrance then
+                local al = r.al
+                for _, l in ipairs(al.lines) do l:Hide() end
+                al.more:Hide()
+                al.todo = {}
+                for _, a in ipairs(st.acts or {}) do if not (PR.actDone and PR.actDone(a)) then al.todo[#al.todo + 1] = a end end
+                if #al.todo == 0 then al.todo = st.acts or {} end
+                al:ClearAllPoints(); al:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -3); al:SetWidth((trk:GetWidth() or 260) - 40)
+                for li, a in ipairs(al.todo) do
+                    if li > 3 then break end
+                    local l = al.Line(li)
+                    l:ClearAllPoints(); l:SetPoint("TOPLEFT", al, "TOPLEFT", 0, -(li - 1) * 17); l:SetPoint("RIGHT", al, "RIGHT", 0, 0)
+                    local vc = a.k == "accept" and { 0.29, 0.22, 0.09, 1, 0.85, 0.42 } or a.k == "turnin" and { 0.12, 0.23, 0.16, 0.55, 0.89, 0.65 } or { 0.12, 0.23, 0.29, 0.62, 0.85, 0.94 }
+                    l.c:SetText(PR.verb and PR.verb(a.k) or a.k); l.c:SetTextColor(vc[4], vc[5], vc[6])
+                    l.cb:SetVertexColor(vc[1], vc[2], vc[3], 1); l.cb:SetWidth((l.c:GetStringWidth() or 24) + 10)
+                    l.t:SetText(a.title or "?")
+                    l.tag:SetText(a.cp and ns.T("연퀘 %d/%d"):format(a.cp[1], a.cp[2]) or "")
+                    l:Show()
+                end
+                local nL = math.min(3, #al.todo)
+                r.subH = nL * 17
+                if #al.todo > 3 then
+                    al.more:ClearAllPoints(); al.more:SetPoint("TOPLEFT", al, "TOPLEFT", 4, -nL * 17)
+                    al.more:SetText(ns.T("+%d개 더"):format(#al.todo - 3)); al.more:Show()
+                    r.subH = r.subH + 14
+                end
+                al:SetHeight(math.max(1, r.subH))
+                al:Show()
+            end
+            r.bg:SetShown(r.cur)
+            local nav = r.cur and st.ui and true or false
+            r.ring:SetShown(nav); r.dist:SetShown(nav); if not nav then r.distKo:Hide(); r.dist:SetText("") end
+            local tw = (trk:GetWidth() or 260) - 40 - (nav and 76 or 0)
+            r.title:SetWidth(tw); r.sub:SetWidth((trk:GetWidth() or 260) - 40 - (nav and 76 or 0))
+            r:SetAlpha(r.cur and 1 or 0.72)
+            local pl = r.cur and plan and plan[k]
+            local chipH = 0
+            local sw = r.sw
+            sw:Hide()
+            local onlyWalk = pl and pl.segs and #pl.segs == 1 and pl.segs[1].kind == "walk"
+            if pl and pl.segs and #pl.segs > 0 and not onlyWalk then
+                local W = (trk:GetWidth() or 260) - 34 - 8
+                local tH = (r.title:GetStringHeight() or 16) + 3 + (r.subH or 14) + 2
+                sw:ClearAllPoints(); sw:SetPoint("TOPLEFT", r, "TOPLEFT", 28, -tH); sw:SetWidth(W)
+                local n = #pl.segs + 1
+                local gap = (W - 14) / math.max(1, n - 1)
+                local LY = -19   -- 선 높이 (위에 구간 글 · 아래에 역 이름)
+                sw.base:ClearAllPoints(); sw.base:SetPoint("LEFT", sw, "TOPLEFT", 7, LY); sw.base:SetWidth(W - 14)
+                sw.cur:ClearAllPoints(); sw.cur:SetPoint("LEFT", sw, "TOPLEFT", 7, LY); sw.cur:SetWidth(math.max(1, gap))
+                for _, t in ipairs(sw.dots) do t:Hide() end
+                for _, t in ipairs(sw.names) do t:Hide() end
+                for _, t in ipairs(sw.segs) do t:Hide() end
+                local many = n > 6
+                for i = 1, n do
+                    local x = 7 + (i - 1) * gap
+                    local d = sw.Dot(i)
+                    d:ClearAllPoints(); d:SetPoint("CENTER", sw, "TOPLEFT", x, LY)
+                    local me = i == 1
+                    d.rim:SetVertexColor(unpack(me and { 1, 1, 1 } or { 0.79, 0.59, 0.24 }))
+                    d.in_:SetVertexColor(unpack(me and P.acc or { 0.11, 0.08, 0.075 }))
+                    local nm
+                    if me then nm = ns.T("나")
+                    elseif i == n then nm = st.who or st.where or ""
+                    else nm = pl.segs[i - 1].stop or "" end
+                    d.tip = (i > 1 and pl.segs[i - 1].text) or nil
+                    if i == n then d.tip = (d.tip and (d.tip .. "\n") or "") .. (st.where or "") .. (st.who and (" · " .. st.who) or "") end
+                    d:Show()
+                    if not many or me or i == n then
+                        local f = sw.Name(i)
+                        f:SetWidth(math.max(30, gap + 6)); f:SetText(nm)
+                        f:ClearAllPoints()
+                        if i == n then f:SetJustifyH("RIGHT"); f:SetPoint("TOPRIGHT", sw, "TOPLEFT", x + 7, LY - 9)
+                        elseif me then f:SetJustifyH("LEFT"); f:SetPoint("TOPLEFT", sw, "TOPLEFT", x - 7, LY - 9)
+                        else f:SetJustifyH("CENTER"); f:SetPoint("TOP", sw, "TOPLEFT", x, LY - 9) end
+                        f:SetTextColor(unpack(me and { 1, 0.84, 0.88 } or P.tx2))
+                        f:Show()
+                    end
+                    if i < n then
+                        local sg = pl.segs[i]
+                        local lab
+                        if sg.kind == "fly" then lab = ns.T("비행") .. " " .. PR.clock(sg.t or 0)
+                        elseif sg.kind == "boat" then lab = (sg.zep and ns.T("비행선") or ns.T("배")) .. " " .. PR.clock(sg.t or 0)
+                        elseif sg.kind == "hearth" then lab = ns.T("귀환석")
+                        elseif sg.kind == "far" then lab = ns.T("다른 대륙")
+                        else lab = sg.short or "" end   -- 걷기: 거리 (지금 구간은 링처럼 실시간)
+                        local f = sw.Seg(i)
+                        f:SetWidth(math.max(28, gap - 4)); f:SetText(lab)
+                        f:SetTextColor(unpack(i == 1 and { 1, 0.84, 0.88 } or { 0.75, 0.66, 0.63 }))
+                        f:ClearAllPoints(); f:SetPoint("BOTTOM", sw, "TOPLEFT", x + gap / 2, LY + 4)
+                        f:Show()
+                    end
+                end
+                sw:Show()
+                chipH = 40
+            end
+            -- 입구 단계 · 안에서 받을 퀘
+            local inb = r.inb
+            inb:Hide()
+            local inH = 0
+            if st.entrance and type(st.inside) == "table" and #st.inside > 0 then
+                local W = (trk:GetWidth() or 260) - 34 - 4
+                local tH = (r.title:GetStringHeight() or 16) + 3 + (r.subH or 14) + 4 + (chipH > 0 and (chipH + 4) or 0)
+                inb:ClearAllPoints(); inb:SetPoint("TOPLEFT", r, "TOPLEFT", 28, -tH); inb:SetWidth(W)
+                inb.h:SetText(ns.T("안에서 받기 %d · 번호 = 르엘 지도 우두머리"):format(#st.inside))
+                for _, l in ipairs(inb.lines) do l:Hide() end
+                local y = -20
+                for li, q in ipairs(st.inside) do
+                    if li > 5 then break end
+                    local l = inb.Line(li)
+                    l:ClearAllPoints(); l:SetPoint("TOPLEFT", inb, "TOPLEFT", 8, y); l:SetPoint("RIGHT", inb, "RIGHT", -2, 0)
+                    -- 번호 = 금테 · 못 찾으면 보라 「?」
+                    local hasN = q.boss and true or false
+                    l.c:Show(); l.r:Show()
+                    l.n:SetText(hasN and q.boss or "?")
+                    l.r:SetDesaturated(not hasN); l.r:SetVertexColor(unpack(hasN and { 1, 1, 1 } or { 0.75, 0.62, 1 }))
+                    l.c:SetVertexColor(unpack(hasN and { 0.165, 0.11, 0.07 } or { 0.14, 0.1, 0.2 }))
+                    l.n:SetTextColor(unpack(hasN and { 1, 0.906, 0.64 } or { 0.84, 0.77, 1 }))
+                    l.t:ClearAllPoints(); l.t:SetPoint("LEFT", l, "LEFT", 20, 0); l.t:SetPoint("RIGHT", l.k, "LEFT", -4, 0)
+                    l.t:SetText(q.title or "?")
+                    l.k:SetText(q.after and ns.T("앞 퀘 보고 뒤") or q.item and ns.T("템 줍기") or "")
+                    l:Show()
+                    y = y - 18
+                end
+                inH = -y + 4
+                inb:SetHeight(inH)
+                inb:Show()
+            end
+            local rh = math.max(36, math.ceil((r.title:GetStringHeight() or 16) + 3 + (r.subH or 14) + (chipH > 0 and (chipH + 4) or 0) + (inH > 0 and (inH + 6) or 0)))
+            r:SetHeight(rh)
+            r:Show()
+            y = y - rh - 6
+        end
+        for i = shown + 1, #pp.rows do pp.rows[i]:Hide() end
+        pp:SetHeight(-y)
+        pp:Show()
+        trk.count:SetText("")   -- 숫자는 분홍 띠에만 (두 번 안 나오게)
+        local h = 38 + nearH + 6 - y + 6
+        ns.TrkH(h); trk.contentH = h
+        return
+    end
+    trk.prep:Hide()
+    if PR and not DB.trkFold then
+        trk.prepMini.t:SetText(ns.T("%s 가기 전 · %d / %d"):format(PR.name or "", PR.i, PR.n))
+        trk.prepMini:ClearAllPoints()
+        trk.prepMini:SetPoint("TOPLEFT", trk.head, "BOTTOMLEFT", 0, -6 - nearH); trk.prepMini:SetPoint("TOPRIGHT", trk.head, "BOTTOMRIGHT", 0, -6 - nearH)
+        trk.prepMini:Show()
+        nearH = nearH + 30
+    end
     local total = math.max(CDB.total or #route, #route)
     for _, r in ipairs(trk.rows) do r:Hide(); r.e = nil; r.cur = nil end
     trk.more:Hide()
@@ -5561,6 +5999,7 @@ do
         if trk.oHead then trk.oHead:Hide() end
         if trk.oMore then trk.oMore:Hide() end
         if DB.trkFold or not trk:IsShown() then return end
+        if trk.prep and trk.prep:IsShown() then return end   -- 던전 준비 모드에선 「그 밖의 퀘」도 숨겨요
         local inRoute = {}
         for _, id in ipairs(CDB.route or {}) do inRoute[id] = true end
         local here = MapName(PlayerMap()) or ZoneText()
@@ -5740,8 +6179,14 @@ end
 ----------------------------------------------------------------------
 -- 세계 지도 · 미니맵 위 분홍 점선 길 (따라가는 중일 때만)
 ----------------------------------------------------------------------
+ns.LQPrepOn = function() return trk and trk.prepData and not trk.prepOff and true or false end   -- (main 지역 변수 200개 한도 때문에 ns 에)
 local function RoutePoints(m)
     -- { {x, y, n, done}, ... }  지도 % (위치 아는 것만)
+    -- 던전 준비 모드: 르엘 던전이 짠 길 (비행 조련사 · 타는 곳 · 퀘 주는 사람 · 다음 단계들)
+    if ns.LQPrepOn() and trk.prepData.points then
+        local okP, pts = pcall(trk.prepData.points, m)
+        if okP and type(pts) == "table" then return pts end
+    end
     local out = {}
     local doneN = math.max(0, (CDB.total or 0) - #Route())
     for i, e in ipairs(Route()) do
@@ -6075,7 +6520,7 @@ local function PaintMinimap()
     local m = PlayerMap()
     local px, py = PlayerXY(m)
     local route = Route()
-    if not (px and #route > 0) then mmLayer:Finish(); return end
+    if not (px and (#route > 0 or ns.LQPrepOn())) then mmLayer:Finish(); return end
     local pn, pw = World(m, px, py)
     if not pn then mmLayer:Finish(); return end
     local zoom = mm:GetZoom() or 0
@@ -6126,7 +6571,7 @@ lineTicker:SetScript("OnUpdate", function(_, el)
     if lineAcc < 0.15 then return end
     lineAcc = 0
     if not CDB then return end
-    local active = CDB.route and #CDB.route > 0 and DB.mapLines ~= false
+    local active = ((CDB.route and #CDB.route > 0) or ns.LQPrepOn()) and DB.mapLines ~= false
     if active then
         PaintMinimap()
         if _G.WorldMapFrame and _G.WorldMapFrame:IsShown() then PaintWorldMap() end
@@ -6515,6 +6960,7 @@ _G.LeelQuestSetScale = function(v)
     end
 end
 _G.LeelQuestRefresh = function() if trk and RefreshTracker then pcall(RefreshTracker) end end
+_G.LeelQuestTrackerShown = function() return trk and trk:IsShown() and true or false end
 -- 큰 지도(Leel Map)가 따라가는 길을 그릴 때 씀: 내 지역 지도 번호와 길 점들 (0~1, 옆 지역은 범위 밖 값)
 _G.LeelQuestRoute = function()
     if not (CDB and CDB.route and #CDB.route > 0 and DB.mapLines ~= false) then return end

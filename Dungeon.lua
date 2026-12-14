@@ -102,6 +102,7 @@ local function Btn(p, text, red, w)
     b:SetScript("OnLeave", function(self) self.hi:SetVertexColor(1, 1, 1, 0) end)
     return b
 end
+ns.DUI = { Tex = Tex, Box = Box, Font = Font, Btn = Btn }   -- DungeonQuest.lua 도 같은 단추 · 글씨
 local function ClassRGB(file)
     local c = file and RAID_CLASS_COLORS and RAID_CLASS_COLORS[file]
     if c then return c.r, c.g, c.b end
@@ -742,17 +743,24 @@ function BuildHome()
             else c:Hide() end
         end
     end
-    -- 단추: [위치] [드랍템] [대화] [내 파티 올리기]
+    -- 단추: [위치] [드랍템] [퀘스트] [대화] [내 파티 올리기]
     hero.find = Btn(hero, L("내 파티 올리기"), true, 104); hero.find:SetPoint("BOTTOMRIGHT", -14, 13)
     hero.chat = Btn(hero, L("대화"), false, 64); hero.chat:SetPoint("RIGHT", hero.find, "LEFT", -6, 0)
-    hero.drop = Btn(hero, L("드랍템"), false, 64); hero.drop:SetPoint("RIGHT", hero.chat, "LEFT", -6, 0)
+    hero.quest = Btn(hero, L("퀘스트"), false, 64); hero.quest:SetPoint("RIGHT", hero.chat, "LEFT", -6, 0)
+    hero.drop = Btn(hero, L("파티 찾기"), false, 72); hero.drop:SetPoint("RIGHT", hero.quest, "LEFT", -6, 0)
+    -- 퀘스트 = 아래 몸통 전체를 퀘스트 화면으로 (다시 누르면 파티 글로)
+    hero.quest:SetScript("OnClick", function()
+        DB().qtop = not DB().qtop
+        local M = _G.LeelUI_LFGChat
+        if DB().qtop and M and M:IsShown() then M:Hide() end
+        Paint()
+    end)
     hero.loc = Btn(hero, L("위치"), false, 58); hero.loc:SetPoint("RIGHT", hero.drop, "LEFT", -6, 0)
-    hero.loc:SetScript("OnClick", function()
-        if not (selKey and ns.BiSShowEntrance) then return end
-        -- 큰 지도가 이 창 뒤로 숨지 않게: 잠깐 접었다가 지도를 닫으면 다시 열어요
+    -- 큰 지도가 이 창 뒤로 숨지 않게: 잠깐 접었다가 지도를 닫으면 다시 열어요 (퀘스트 [지도]도 같이 써요)
+    ns.DungeonMapPeek = function(fn)
         S.backAfterMap = true
         S:Hide()
-        ns.BiSShowEntrance(selKey)
+        pcall(fn)
         local wm = _G.WorldMapFrame
         if wm and not S.mapHooked then
             S.mapHooked = true
@@ -762,6 +770,10 @@ function BuildHome()
             end)
         end
         if not (wm and wm:IsShown()) then S.backAfterMap = false; S:Show() end
+    end
+    hero.loc:SetScript("OnClick", function()
+        if not (selKey and ns.BiSShowEntrance) then return end
+        ns.DungeonMapPeek(function() ns.BiSShowEntrance(selKey) end)
     end)
     hero.loc:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(L("던전 입구"), 1, 0.82, 0)
@@ -772,7 +784,7 @@ function BuildHome()
     end)
     hero.loc:HookScript("OnLeave", function() GameTooltip:Hide() end)
     -- 지금 오른쪽 칸에 떠 있는 것 = 그 단추가 켜진 모양 (금테 · 밑줄)
-    for _, b in ipairs({ hero.drop, hero.chat, hero.find }) do
+    for _, b in ipairs({ hero.drop, hero.quest, hero.chat, hero.find }) do
         b.act = b:CreateTexture(nil, "OVERLAY"); b.act:SetTexture(WHITE); b.act:SetHeight(2)
         b.act:SetPoint("BOTTOMLEFT", 1, 1); b.act:SetPoint("BOTTOMRIGHT", -1, 1); b.act:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 1); b.act:Hide()
     end
@@ -781,7 +793,8 @@ function BuildHome()
         local mOn = M and M:IsVisible()
         local mode = mOn and M.mode or nil
         local un = ns.LFGUnread and ns.LFGUnread() or 0
-        local st = { [hero.drop] = not mOn, [hero.chat] = mode == "chat", [hero.find] = mode == "post" }
+        local qOn = DB().qtop and ns.DQPaint and true or false
+        local st = { [hero.drop] = not mOn and not qOn, [hero.quest] = qOn and not mOn, [hero.chat] = mode == "chat", [hero.find] = mode == "post" }
         -- 고른 것 = 빨간 단추 · 나머지 = 회색 (안 읽은 귓말이 있으면 [대화] 글씨만 분홍)
         for b, on in pairs(st) do
             b.act:Hide()
@@ -801,6 +814,7 @@ function BuildHome()
         local M = _G.LeelUI_LFGChat
         if M and M:IsShown() then M:Hide() end
         if h.bb then h.bb:Show() end
+        if DB().qtop then DB().qtop = false; Paint() end
     end)
     -- 작은 입구 지도 배지 (오른쪽 위)
     local mm = CreateFrame("Button", nil, hero); mm:SetPoint("RIGHT", -12, 0); mm:SetSize(BADGE_W, BADGE_H)
@@ -847,10 +861,12 @@ function BuildHome()
     hero.mm = mm
     mm:Hide()   -- 머리 칸 지도는 뺐어요 · [위치]가 큰 지도로 (거리 · 지역은 계속 계산해 툴팁에)
     hero.find:SetScript("OnClick", function()
+        if DB().qtop then DB().qtop = false; Paint() end
         if ns.LFGSelect then ns.LFGSelect(selKey) end
         if ns.LFGPost then ns.LFGPost(selKey) end
     end)
     hero.chat:SetScript("OnClick", function()
+        if DB().qtop then DB().qtop = false; Paint() end
         local M = _G.LeelUI_LFGChat
         if M and M:IsShown() and M.mode == "chat" then M:Hide() elseif ns.LFGChatOpen then ns.LFGChatOpen() end
     end)
@@ -890,9 +906,23 @@ function BuildHome()
     -- 우두머리 · 나오는 템 칸
     local rc = CreateFrame("Frame", nil, h); rc:SetPoint("TOPLEFT", pb, "TOPRIGHT", 10, 0); rc:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -10, 10)
     h.rc = rc
+    -- 퀘스트 화면 (파티 글 + 오른쪽 칸 자리를 다 써요 · DungeonQuest.lua 가 채워요)
+    local qp = CreateFrame("Frame", nil, h); qp:SetPoint("TOPLEFT", pb, "TOPLEFT", 0, 0); qp:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -10, 10)
+    Box(qp, { 0.085, 0.07, 0.055 }, { 0.24, 0.19, 0.12 }, 1, 1)
+    qp.h = Font(qp, 13.5, GOLD); qp.h:SetPoint("TOPLEFT", 12, -10); qp.h:SetText(L("퀘스트"))
+    qp.s = Font(qp, 11, DIM); qp.s:SetPoint("TOPRIGHT", -12, -12); qp.s:SetJustifyH("RIGHT")
+    qp.foot = Font(qp, 11, DIM); qp.foot:SetPoint("BOTTOMLEFT", 12, 12); qp.foot:SetPoint("RIGHT", qp, "RIGHT", -130, 0)
+    qp:Hide()
+    h.qp = qp
     local bb = CreateFrame("Frame", nil, rc); bb:SetAllPoints()
     Box(bb, { 0.085, 0.07, 0.055 }, { 0.24, 0.19, 0.12 }, 1, 1)
     bb.h = Font(bb, 13.5, GOLD); bb.h:SetPoint("TOPLEFT", 12, -10); bb.h:SetText(L("우두머리 · 나오는 템"))
+    -- 위 탭: 우두머리 · 템 / 퀘스트 (DungeonQuest.lua)
+    bb.tl = Btn(bb, L("우두머리 · 템"), false, 92); bb.tl:SetHeight(20); bb.tl:SetPoint("TOPLEFT", 8, -7)
+    bb.tq = Btn(bb, L("퀘스트"), false, 70); bb.tq:SetHeight(20); bb.tq:SetPoint("LEFT", bb.tl, "RIGHT", 4, 0)
+    bb.tl:SetScript("OnClick", function() DB().rtab = "loot"; bscroll = 0; Paint() end)
+    bb.tq:SetScript("OnClick", function() DB().rtab = "quest"; Paint() end)
+    bb.tl:Hide(); bb.tq:Hide()   -- 퀘스트는 위 [퀘스트] 단추로 옮겼어요
     bb.s = Font(bb, 11, DIM); bb.s:SetPoint("TOPRIGHT", -12, -12); bb.s:SetJustifyH("RIGHT"); bb.s:SetText(L("★ = 내 BiS"))
     bb:EnableMouseWheel(true)
     bb:SetScript("OnMouseWheel", function(_, d) bscroll = math.max(0, bscroll - d * 3); Paint() end)
@@ -1667,6 +1697,17 @@ function Paint()
     hero.PaintBtns()
     -- 우두머리 · 템
     local bb = h.bb
+    -- 탭: 퀘스트면 그쪽이 그리고 끝
+    local qmode = DB().qtop and ns.DQPaint and true or false
+    h.pb:SetShown(not qmode); h.rc:SetShown(not qmode); h.qp:SetShown(qmode)
+    hero.PaintBtns()
+    if qmode then
+        local ok, foot = pcall(ns.DQPaint, h.qp, key)
+        h.qp.foot:SetText(ok and (foot or "") or "")
+        return
+    end
+    if ns.DQHide then ns.DQHide() end
+    bb.s:Show()
     local mine = ns.SunipMyClaim and ns.SunipMyClaim()
     local owners = {}
     for _, c in ipairs(ns.SunipClaimList and ns.SunipClaimList() or {}) do owners[c.id] = c.who end

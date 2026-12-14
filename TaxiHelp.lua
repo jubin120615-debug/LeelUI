@@ -389,6 +389,9 @@ local function PortW(k)
     return portW[k] or nil
 end
 
+-- 르엘 던전 「받으러 가는 길」도 같은 배 · 비행선 노선을 써요
+function ns.TaxiTransports() return PORTS, BOATS, PortW end
+
 local function Via(title)
     local cont, x, y = ZoneCenter(title)
     local fm = UnknownFM(title)
@@ -1097,6 +1100,7 @@ end
 ----------------------------------------------------------------------
 -- 열기 · 닫기
 ----------------------------------------------------------------------
+local PrepPaint   -- 아래 (C안 · 던전 길 갈 지점)
 local function Open()
     if not On() then return end
     P = P or Build()
@@ -1143,9 +1147,111 @@ local function Open()
     -- 새 비행 지도는 핀이 조금 늦게 깔려요
     C_Timer.After(0.15, function() if P:IsShown() then pcall(PaintBadges) end end)
     C_Timer.After(0.6, function() if P:IsShown() then pcall(PaintBadges) end end)
+    C_Timer.After(0.3, function() if MapFrame() then pcall(PrepPaint) end end)
 end
+----------------------------------------------------------------------
+-- C안 · 르엘 던전 「받으러 가는 길」: 비행 지도에서 갈 지점만 크게 · 나머지는 흐리게
+--   갈 지점 = 던전 길 지금 단계의 비행 조각 도착지 (세계 좌표로 가장 가까운 아는 지점)
+--   [다 보기] 를 누르면 이번에 연 동안은 흐림을 풀어요
+----------------------------------------------------------------------
+local LMM = "Interface\\AddOns\\LeelMap\\media\\"
+local pf          -- 표시 틀 (갈 지점에 붙어요)
+local pfState = {}
+local function PrepDest()
+    local G = _G.LeelDungeonPrep
+    if not G then return end
+    local ok, PR = pcall(G)
+    if not (ok and type(PR) == "table" and PR.plan) then return end
+    local p1 = PR.plan[PR.i]
+    local fly
+    for _, sg in ipairs((p1 and p1.segs) or {}) do if sg.kind == "fly" then fly = sg; break end end
+    if not (fly and fly.to) then return end
+    local best, bd
+    for _, nd in ipairs(nodes) do
+        local w = NodeW(nd)
+        if w and w[1] == fly.to.c and w[2] then
+            local d = (w[2] - fly.to.x) ^ 2 + (w[3] - fly.to.y) ^ 2
+            if not bd or d < bd then best, bd = nd, d end
+        end
+    end
+    if best and bd < 400 * 400 and not best.here then return best, PR end
+end
+function PrepPaint()
+    if pfState.off then return end
+    local dest, PR = PrepDest()
+    if not dest then
+        if pf then pf:Hide() end
+        for _, v in ipairs(pfState.veil or {}) do v:Hide() end
+        pfState.dest = nil; return
+    end
+    local pin = PinOf(dest.slot)
+    if not pin then return end
+    pfState.dest = dest.slot
+    -- 나머지 지점 흐리게: 핀 위에 어두운 동그라미를 덮어요 (게임이 핀 투명도를 다시 칠해도 그대로)
+    pfState.veil = pfState.veil or {}
+    local vi = 0
+    for _, nd in ipairs(nodes) do
+        local pn = PinOf(nd.slot)
+        if pn and nd.slot ~= dest.slot and not nd.here then
+            vi = vi + 1
+            local v = pfState.veil[vi]
+            if not v then
+                v = CreateFrame("Frame", nil, UIParent); v:SetFrameStrata("FULLSCREEN_DIALOG"); v:EnableMouse(false)
+                v.t = v:CreateTexture(nil, "ARTWORK"); v.t:SetTexture(ns.MEDIA .. "circle"); v.t:SetAllPoints(); v.t:SetVertexColor(0.16, 0.12, 0.08, 0.72)
+                pfState.veil[vi] = v
+            end
+            local w = math.max(18, math.min(40, (pn:GetWidth() or 24) + 6))
+            v:SetSize(w, w); v:ClearAllPoints(); v:SetPoint("CENTER", pn, "CENTER", 0, 0); v:Show()
+        end
+    end
+    for i = vi + 1, #pfState.veil do pfState.veil[i]:Hide() end
+    if not pf then
+        pf = CreateFrame("Button", nil, UIParent)
+        pf:SetFrameStrata("FULLSCREEN_DIALOG"); pf:SetSize(60, 60)
+        pf.glow = pf:CreateTexture(nil, "BACKGROUND"); pf.glow:SetTexture(LMM .. "glow_soft"); pf.glow:SetBlendMode("ADD")
+        pf.glow:SetPoint("CENTER"); pf.glow:SetSize(70, 70); pf.glow:SetVertexColor(1, 0.6, 0.72, 0.45)
+        pf.ring = pf:CreateTexture(nil, "ARTWORK"); pf.ring:SetTexture(LMM .. "med_rim"); pf.ring:SetPoint("CENTER"); pf.ring:SetSize(46, 46)
+        pf.ring:SetDesaturated(true); pf.ring:SetVertexColor(1, 0.72, 0.8, 1)
+        -- 금테 단계 번호
+        pf.bd = CreateFrame("Frame", nil, pf); pf.bd:SetSize(24, 24); pf.bd:SetPoint("CENTER", pf, "CENTER", 30, 6)
+        pf.bdc = pf.bd:CreateTexture(nil, "ARTWORK"); pf.bdc:SetTexture(ns.MEDIA .. "circle"); pf.bdc:SetAllPoints(); pf.bdc:SetVertexColor(0.165, 0.11, 0.07, 1)
+        pf.bdr = pf.bd:CreateTexture(nil, "OVERLAY"); pf.bdr:SetTexture(LMM .. "med_rim"); pf.bdr:SetPoint("TOPLEFT", -2, 2); pf.bdr:SetPoint("BOTTOMRIGHT", 2, -2)
+        pf.n = ns.Font(pf.bd, 12, { 1, 0.906, 0.64 }); pf.n:SetPoint("CENTER", 0, 0)
+        -- 이름 + 작은 글
+        pf.t = ns.Font(pf, 15, { 1, 1, 1 }); pf.t:SetPoint("TOP", pf, "BOTTOM", 0, 2); pf.t:SetShadowColor(0.16, 0.1, 0.12, 1); pf.t:SetShadowOffset(1, -1)
+        pf.s = ns.Font(pf, 11, { 1, 0.75, 0.82 }); pf.s:SetPoint("TOP", pf.t, "BOTTOM", 0, -2); pf.s:SetShadowColor(0, 0, 0, 1)
+        -- [다 보기]
+        pf.all = CreateFrame("Button", nil, pf); pf.all:SetSize(56, 18); pf.all:SetPoint("TOP", pf.s, "BOTTOM", 0, -4)
+        pf.all.bg = pf.all:CreateTexture(nil, "BACKGROUND"); pf.all.bg:SetTexture(ns.MEDIA .. "pill22"); pf.all.bg:SetAllPoints(); pf.all.bg:SetVertexColor(0.1, 0.07, 0.07, 0.85)
+        pf.all.t = ns.Font(pf.all, 11, { 0.85, 0.8, 0.78 }); pf.all.t:SetPoint("CENTER"); pf.all.t:SetText(L("다 보기"))
+        pf.all:SetScript("OnClick", function()
+            pfState.off = true; pf:Hide()
+            for _, v in ipairs(pfState.veil or {}) do v:Hide() end
+        end)
+        pf:EnableMouse(false)   -- 지점 핀 클릭은 그대로 (이 틀이 가로막지 않게)
+        local acc = 0
+        pf:SetScript("OnUpdate", function(self, el)
+            acc = acc + el
+            local k = 1 + 0.08 * math.sin(GetTime() * 4)
+            self.ring:SetSize(46 * k, 46 * k)
+            if acc > 0.5 then acc = 0; pcall(PrepPaint) end   -- 지도 확대 · 이동 · 핀 다시 깔림
+        end)
+    end
+    pf:ClearAllPoints(); pf:SetPoint("CENTER", pin, "CENTER", 0, 0)
+    pf.n:SetText(PR.i)
+    pf.t:SetText(dest.short or dest.name or "")
+    pf.s:SetText((L("던전 길 · %s 가기 전")):format(PR.name or ""))
+    pf:Show()
+end
+local function PrepClear()
+    if pf then pf:Hide() end
+    for _, v in ipairs(pfState.veil or {}) do v:Hide() end
+    local keep = pfState.veil
+    pfState = { veil = keep }
+end
+
 local function Close()
-    Unhover(); HideVia()
+    Unhover(); HideVia(); PrepClear()
     if P then P:Hide(); P.eb:ClearFocus() end
     if card then card:Hide() end
     HideBadges()
