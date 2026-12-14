@@ -5731,12 +5731,18 @@ RefreshTracker = function()
             items[#items + 1] = it
         end
     end
+    -- 다 반납이면 위 숫자를 「반납 5 · 들를 곳 3」으로 (줄 수와 퀘 수가 달라 헷갈리지 않게)
+    do
+        local allG, nq = #items > 0, 0
+        for _, it in ipairs(items) do if it.group then nq = nq + #it.group else allG = false end end
+        if allG and nq > #items then trk.count:SetText(ns.T("반납 %d · 들를 곳 %d"):format(nq, #items)) end
+    end
     local nearG = (DB.groupTurnin ~= false) and NearTurnins() or nil
     for k = 1, math.min(#items, maxq) do
         local it = items[k]
         local i = it.idx
         local e = it.e
-        local need = 20 + math.max(1, e.done and 1 or #e.objs) * 15 + 8
+        local need = 20 + math.max(1, it.group and math.min(#it.group, 5) or (e.done and 1 or #e.objs)) * 15 + 8
         if shown > 0 and (-y + need + 22) > room then break end
         shown = shown + 1
         local r = trk.rows[shown] or MakeRow(shown)
@@ -5758,7 +5764,7 @@ RefreshTracker = function()
             if newAt[ge.id] and (GetTime() - newAt[ge.id]) < 60 then isNew = true end
         end
         if it.group then
-            r.title:SetText(ns.T("%s에게 반납 %d"):format(it.npc, #it.group) .. (isNew and " |cff8fdc9b새 반납|r" or ""))
+            r.title:SetText(ns.T("%s에게 반납"):format(it.npc) .. "  |cffe8c98a" .. ns.T("퀘 %d개"):format(#it.group) .. "|r" .. (isNew and " |cff8fdc9b새 반납|r" or ""))
         else
             r.title:SetText(isNew and (e.title .. " |cff8fdc9b새 퀘|r") or e.title)
         end
@@ -5814,13 +5820,13 @@ RefreshTracker = function()
         local lines = {}
         if it.group then
             -- 상자: 퀘 이름들 한 줄 + NPC 앞이면 안내
-            local names = {}
-            for _, ge in ipairs(it.group) do
-                names[#names + 1] = ge.title
+            -- 퀘 이름 한 줄씩 (4개 넘으면 「+n개 더」)
+            for gi, ge in ipairs(it.group) do
+                if gi > 4 and #it.group > 5 then lines[#lines + 1] = { ns.T("+%d개 더"):format(#it.group - 4), true }; break end
+                lines[#lines + 1] = { "· " .. ge.title, false }
             end
-            lines[1] = { table.concat(names, " · "), false }
             if nearG and nearG.npc == it.npc and nearG.d < 15 then
-                lines[2] = { #it.group > 1 and ns.T("▶ 말 걸면 %d개 다 반납할 수 있어요"):format(#it.group) or "▶ 말 걸면 반납할 수 있어요", false, "next" }
+                lines[#lines + 1] = { #it.group > 1 and ns.T("▶ 말 걸면 %d개 다 반납할 수 있어요"):format(#it.group) or "▶ 말 걸면 반납할 수 있어요", false, "next" }
             end
         elseif e.done then
             local g = guide[e.key]
