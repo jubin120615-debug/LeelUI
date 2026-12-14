@@ -4,6 +4,7 @@ move-folders:
   LeelUI/LeelMap: LeelMap
   LeelUI/LeelMark: LeelMark
   LeelUI/LeelSpot: LeelSpot
+  LeelUI/LeelFrame: LeelFrame
   LeelUI/ForgLeveling: ForgLeveling
 
 ignore:
@@ -12,6 +13,7 @@ ignore:
   - "*.bak"
   - docs
   - LeelMap/tools
+  - tools
 
 manual-changelog:
   filename: CHANGELOG.md

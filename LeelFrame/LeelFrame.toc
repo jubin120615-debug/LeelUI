@@ -1,0 +1,25 @@
+## Interface: 16001
+## Title: |cfff2b3c2Leel|r Frame
+## Notes: 르엘 프레임: 내 컴퓨터를 진단해서 화질과 프레임을 둘 다 잡는 그래픽 설정을 한 번에 맞춰요.
+## Notes-enUS: Leel Frame: checks your PC and sets WoW Forever graphics for both good looks and smooth frames in one click.
+## Author: 슈엘
+## Version: 0.1.1
+## Category: 르엘 UI
+## Group: LeelUI
+## SavedVariables: LeelFrameDB
+## OptionalDeps: LeelUI
+## IconTexture: Interface\AddOns\LeelFrame\media\icon
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
+Libs\LeelLauncher-1.0\LeelLauncher-1.0.lua
+
+Compat.lua
+Widgets.lua
+Data.lua
+Core.lua
+UI.lua
+Meter.lua
+Launcher.lua

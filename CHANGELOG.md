@@ -1,5 +1,11 @@
 > 🎀 질문 · 제보 · 새 소식은 [채채TV](https://www.youtube.com/channel/UCgIMsz7rfmveQr2jCmH2hWg)에서
 
+# 1.3.100
+
+- 르엘 UI 통합판에 Leel Frame (그래픽 · 프레임 맞춤) 을 같이 담았어요 · 르엘 UI 하나만 받아도 르엘 애드온이 다 들어 있어요
+- 하나씩 쓰고 싶으면 Leel Frame · Leel Dungeon · Leel Roll · Leel Spot 단독판도 그대로 있어요
+- 채집 자리 자료: GatherLite (MIT 라이선스 · Wuild) 의 Forever 자료를 고맙게 쓰고 있어요
+
 # 1.3.99
 
 - 던전 경로 지도 새 모양: 우두머리는 금테 해골 메달 + 번호 리본 · 잡은 메달은 회색 · 다음 우두머리는 깃발 이름표
