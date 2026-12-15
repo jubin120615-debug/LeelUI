@@ -1540,14 +1540,26 @@ function R.Active()
     return ok and v == true
 end
 -- 블리자드 목록에 내 역할 (안 정하면 게임이 "공격"으로 올려요) · 허브 "내 역할" / 장비로 고른 역할
-function R.SetRoles()
-    local r = MyRole()
+function R.SetRoles(force)
+    local r = force or MyRole()
     local t, h, d = r == "T", r == "H", r == "D"
-    if C_LFGList and C_LFGList.SetRoles then pcall(C_LFGList.SetRoles, { tank = t, healer = h, dps = d }) end
+    if C_LFGList and C_LFGList.SetRoles then
+        pcall(C_LFGList.SetRoles, { tank = t, healer = h, dps = d })
+    end
     -- 새 게임은 파티 찾기 역할을 여기에 저장해요 (lfgSelectedRoles)
     if SetLFGRoles then
         local okL, leader = pcall(GetLFGRoles); if not okL then leader = false end
         pcall(SetLFGRoles, leader and true or false, t, h, d)
+    end
+    -- 게임 등록 창의 역할 체크도 같이 맞춰요: 등록이 바뀔 때 그 창이 자기 체크 상태로 역할을 다시 저장해서, 안 맞추면 예전 역할로 덮여요
+    local LF = _G.LFGListingFrame
+    local SB = type(LF) == "table" and LF.SoloRoleButtons
+    if type(SB) == "table" then
+        for k, on in pairs({ Tank = t, Healer = h, DPS = d }) do
+            local cb = type(SB[k]) == "table" and SB[k].CheckButton
+            if cb and cb.SetChecked then pcall(cb.SetChecked, cb, on) end
+        end
+        if LF.SaveSoloRoles then pcall(LF.SaveSoloRoles, LF) end
     end
 end
 function R.ListBlizz(key, text)
@@ -1569,6 +1581,65 @@ function R.ListBlizz(key, text)
             R.OpenBlizz(key, text)
         end
     end)
+end
+-- 혼자 등록 (「파티 구해요」): 내 역할로 블리자드 목록에 · 던전 여러 개 (판이 안 받으면 첫 던전만)
+function R.SoloList(keys, role, chanText)
+    if IsInGroup() then P(L("파티 중에는 혼자 등록을 못 해요 · [파티원 구해요]를 써 주세요")) return end
+    local aids, names = {}, {}
+    for _, k in ipairs(keys) do
+        local a = R.ActOf(k)
+        if a then aids[#aids + 1] = a; names[#names + 1] = R.ShortD(k) end
+    end
+    if #aids == 0 then
+        P(L("블리자드 목록에서 이 던전을 못 찾았어요 · 등록 창을 열게요")); R.OpenBlizz(keys[1], chanText or ""); return
+    end
+    local fn = R.Active() and C_LFGList.UpdateListing or C_LFGList.CreateListing
+    if not fn then R.OpenBlizz(keys[1], chanText or ""); return end
+    R.SetRoles(role)
+    local ok, res = pcall(fn, { activityIDs = aids })
+    if not ok or res == false then ok, res = pcall(fn, aids) end
+    local onlyFirst = false
+    if (not ok or res == false) and #aids > 1 then
+        onlyFirst = true
+        ok, res = pcall(fn, { activityIDs = { aids[1] } })
+        if not ok or res == false then pcall(fn, { aids[1] }) end
+    end
+    if chanText and chanText ~= "" then
+        local id = R.Channel()
+        local last = DB().soloChanT or 0
+        if not id then P(L("파티찾기 채널에 들어가 있지 않아요 · 채팅창에서 /join 파티찾기"))
+        elseif time() - last < 120 then P((L("도배 방지로 %d초 뒤에 다시 올릴 수 있어요")):format(120 - (time() - last)))
+        else
+            local say = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+            if pcall(say, R.Cut(chanText, 250), "CHANNEL", nil, id) then DB().soloChanT = time() end
+        end
+    end
+    C_Timer.After(1.2, function()
+        if R.Active() then
+            DB().solo = { keys = keys, role = role, t = time() }
+            DB().roleDbg, DB().roleLog, DB().whoDbg = nil, nil, nil   -- 예전 점검 기록 치우기
+            P((L("블리자드 목록에 혼자 등록했어요 · %s")):format(onlyFirst and names[1] or table.concat(names, " · ")))
+            if onlyFirst then P(L("이 게임판은 한 번에 던전 하나만 등록돼요 · 첫 던전만 올렸어요")) end
+        else
+            P(L("블리자드 목록에 바로 올리지 못했어요 · 등록 창을 열게요"))
+            R.OpenBlizz(keys[1], chanText or "")
+        end
+        Refresh(); PaintRight()
+    end)
+end
+function R.SoloDrop(quiet)
+    DB().solo = nil
+    if R.Active() and C_LFGList.RemoveListing then
+        pcall(C_LFGList.RemoveListing)
+        if not quiet then C_Timer.After(1, function() if R.Active() then P(L("블리자드 목록은 게임 파티 찾기 창에서 [목록에서 내리기]를 눌러 주세요")) end end) end
+    end
+    Refresh(); PaintRight()
+end
+function R.SoloText()
+    local names = {}
+    for _, k in ipairs(M.soloKeys or {}) do names[#names + 1] = R.ShortD(k) end
+    local r = M.soloRole or MyRole()
+    return L(r == "T" and "탱커" or r == "H" and "힐러" or "딜러") .. " " .. table.concat(names, " · ") .. " " .. L("갑니다") .. " " .. L("귓주세요")
 end
 function R.Post()
     local d = DB()
@@ -1816,7 +1887,86 @@ local function BuildChat()
     M.empty = Font(ch, 12, C.tx3); M.empty:SetPoint("CENTER", 0, 20); M.empty:SetWidth(CW - 60)
     M.empty:SetText(L("글 줄의 [귓속말]을 누르면\n여기서 바로 대화해요"))
     -- 모집 글 쪽
-    local po = CreateFrame("Frame", nil, M); po:SetPoint("TOPLEFT", 0, -40); po:SetPoint("BOTTOMRIGHT")
+    -- [파티원 구해요 | 파티 구해요 (혼자)]
+    local seg = CreateFrame("Frame", nil, M); seg:SetHeight(26); seg:SetPoint("TOPLEFT", 14, -46); seg:SetPoint("TOPRIGHT", -14, -46)
+    M.seg = seg; seg.b = {}
+    for i, v in ipairs({ { "party", "파티원 구해요" }, { "solo", "파티 구해요 (혼자)" } }) do
+        local b = CreateFrame("Button", nil, seg); b:SetHeight(26)
+        b:SetPoint(i == 1 and "LEFT" or "RIGHT", seg, i == 1 and "LEFT" or "RIGHT", 0, 0); b:SetPoint(i == 1 and "RIGHT" or "LEFT", seg, "CENTER", i == 1 and -2 or 2, 0)
+        b.edge = Rect(b, 6, C.acc, 1, "ARTWORK", 0)
+        b.fill = RR2(b, 5, C.bg, "ARTWORK", 1, 1)
+        b.t = Font(b, 12, C.acc); b.t:SetPoint("CENTER"); b.t:SetText(L(v[2]))
+        b.kind = v[1]
+        b:SetScript("OnClick", function() M.postKind = v[1]; PaintRight() end)
+        seg.b[i] = b
+    end
+    -- 혼자 등록 칸
+    local so = CreateFrame("Frame", nil, M); so:SetPoint("TOPLEFT", 0, -76); so:SetPoint("BOTTOMRIGHT"); so:Hide()
+    M.solo = so
+    local sl1 = Font(so, 11, C.tx3); sl1:SetPoint("TOPLEFT", 16, -12); sl1:SetText(L("내 역할"))
+    so.rb = {}
+    for i, r in ipairs({ "T", "H", "D" }) do
+        local b = CreateFrame("Button", nil, so); b:SetHeight(30)
+        b.edge = Rect(b, 6, C.acc, 1, "ARTWORK", 0)
+        b.fill = RR2(b, 5, C.bg, "ARTWORK", 1, 1)
+        b.t = Font(b, 12, C.tx2); b.t:SetPoint("CENTER"); b.t:SetText(L(r == "T" and "탱커" or r == "H" and "힐러" or "딜러"))
+        b.r = r
+        b:SetScript("OnClick", function(self)
+            if self.off then P(L("내 직업은 이 역할로 등록할 수 없어요")) return end
+            M.soloRole = r
+            R.SetRoles(r); M.soloRoleSent = r   -- 역할은 고를 때 바로 게임에 보내요 (등록 직전에 보내면 예전 역할로 올라가요)
+            PaintRight()
+        end)
+        b:SetScript("OnEnter", function(self) if self.off then GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(L("내 직업은 이 역할로 등록할 수 없어요"), 1, 1, 1); GameTooltip:Show() end end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        so.rb[i] = b
+    end
+    so.rb[1]:SetPoint("TOPLEFT", 14, -30); so.rb[1]:SetPoint("RIGHT", so, "LEFT", (CW - 28) / 3 + 10, 0)
+    so.rb[3]:SetPoint("TOPRIGHT", -14, -30); so.rb[3]:SetPoint("LEFT", so, "RIGHT", -((CW - 28) / 3 + 10), 0)
+    so.rb[2]:SetPoint("TOPLEFT", so.rb[1], "TOPRIGHT", 6, 0); so.rb[2]:SetPoint("TOPRIGHT", so.rb[3], "TOPLEFT", -6, 0)
+    local sl2 = Font(so, 11, C.tx3); sl2:SetPoint("TOPLEFT", 16, -74); sl2:SetText(L("갈 던전 (여러 개 돼요)"))
+    so.lv = Font(so, 10.5, C.tx3); so.lv:SetPoint("TOPRIGHT", -16, -74)
+    so.dl = {}
+    for i = 1, 7 do
+        local b = CreateFrame("Button", nil, so); b:SetHeight(26); b:SetPoint("TOPLEFT", 14, -90 - (i - 1) * 27); b:SetPoint("TOPRIGHT", -14, -90 - (i - 1) * 27)
+        Under(b, 0.1)
+        b.b = CreateFrame("Frame", nil, b); b.b:SetSize(16, 16); b.b:SetPoint("LEFT", 2, 0)
+        b.bb = Rect(b.b, 4, C.acc, 1)
+        b.v = b.b:CreateTexture(nil, "OVERLAY"); b.v:SetTexture("Interface\\Buttons\\UI-CheckBox-Check"); b.v:SetSize(16, 16); b.v:SetPoint("CENTER", 1, 0)
+        b.v:SetDesaturated(true); b.v:SetVertexColor(C.ink[1], C.ink[2], C.ink[3], 1)
+        b.t = Font(b, 12.5); b.t:SetPoint("LEFT", 26, 0)
+        b.s = Font(b, 10.5, C.tx3); b.s:SetPoint("RIGHT", -2, 0)
+        b:SetScript("OnClick", function(self)
+            if not self.key then return end
+            M.soloPick = M.soloPick or {}
+            M.soloPick[self.key] = not M.soloPick[self.key]
+            PaintRight()
+        end)
+        so.dl[i] = b
+    end
+    local sck = CreateFrame("Button", nil, so); sck:SetSize(240, 22); sck:SetPoint("BOTTOMLEFT", 14, 84)
+    sck.b = CreateFrame("Frame", nil, sck); sck.b:SetSize(18, 18); sck.b:SetPoint("LEFT")
+    sck.bb = Rect(sck.b, 4, C.acc, 1)
+    sck.v = sck.b:CreateTexture(nil, "OVERLAY"); sck.v:SetTexture("Interface\\Buttons\\UI-CheckBox-Check"); sck.v:SetSize(18, 18); sck.v:SetPoint("CENTER", 1, 0)
+    sck.v:SetDesaturated(true); sck.v:SetVertexColor(C.ink[1], C.ink[2], C.ink[3], 1)
+    sck.t = Font(sck, 12, C.tx2); sck.t:SetPoint("LEFT", 24, 0); sck.t:SetText(L("채널에도 한 줄 올리기"))
+    sck:SetScript("OnClick", function() DB().soloChan = not DB().soloChan; PaintRight() end)
+    so.ck = sck
+    so.pv = Font(so, 11, C.tx3); so.pv:SetPoint("BOTTOMLEFT", 16, 60); so.pv:SetPoint("RIGHT", so, "RIGHT", -14, 0); so.pv:SetJustifyH("LEFT"); so.pv:SetWordWrap(false)
+    local sgo = CreateFrame("Button", nil, so); sgo:SetHeight(38); sgo:SetPoint("BOTTOMLEFT", 14, 12); sgo:SetPoint("BOTTOMRIGHT", -14, 12)
+    sgo.edge = Rect(sgo, 6, C.acc, 1, "ARTWORK", 0)
+    sgo.fill = RR2(sgo, 5, C.bg, "ARTWORK", 1, 1)
+    sgo.t = Font(sgo, 13, C.acc); sgo.t:SetPoint("CENTER")
+    sgo:SetScript("OnClick", function()
+        local cur = DB().solo
+        if cur and R.Active() and cur.role == (M.soloRole or cur.role) then R.SoloDrop() return end
+        if #(M.soloKeys or {}) == 0 then P(L("갈 던전을 하나 이상 골라 주세요")) return end
+        R.SoloList(M.soloKeys, M.soloRole or MyRole(), DB().soloChan and R.SoloText() or nil)
+    end)
+    sgo:SetScript("OnEnter", function(self) self.over = true; PaintRight() end)
+    sgo:SetScript("OnLeave", function(self) self.over = false; PaintRight() end)
+    so.go = sgo
+    local po = CreateFrame("Frame", nil, M); po:SetPoint("TOPLEFT", 0, -70); po:SetPoint("BOTTOMRIGHT")
     M.post = po
     M.cnt = R.DefaultCnt(); M.sunip = false
     local lab = Font(po, 11, C.tx3); lab:SetPoint("TOPLEFT", 16, -18); lab:SetText(L("던전"))
@@ -2151,6 +2301,69 @@ function PaintChat()
     end
 end
 
+-- 내 직업이 할 수 있는 역할 (게임이 못 하는 역할은 등록에서 받지 않아요 · 예: 흑마법사 = 딜러만)
+function R.CanRoles()
+    if UnitGetAvailableRoles then
+        local ok, t, h, d = pcall(UnitGetAvailableRoles, "player")
+        if ok and (t or h or d) then return { T = t and true or false, H = h and true or false, D = d and true or false } end
+    end
+    local _, cls = UnitClass("player")
+    local by = { WARRIOR = "TD", PALADIN = "THD", DRUID = "THD", PRIEST = "HD", SHAMAN = "THD", MONK = "THD", DEATHKNIGHT = "TD", DEMONHUNTER = "TD" }
+    local sv = by[cls or ""] or "D"
+    return { T = sv:find("T") and true or false, H = sv:find("H") and true or false, D = true }
+end
+-- 혼자 등록 칸 그리기
+function R.PaintSolo()
+    local so = M.solo
+    Dict()
+    local can = R.CanRoles()
+    M.soloRole = M.soloRole or MyRole()
+    if not can[M.soloRole] then M.soloRole = can.D and "D" or can.H and "H" or "T" end
+    if M.soloRoleSent ~= M.soloRole then M.soloRoleSent = M.soloRole; R.SetRoles(M.soloRole) end
+    for _, b in ipairs(so.rb) do
+        local on = b.r == M.soloRole
+        local okR = can[b.r]
+        b.edge:SetColor(on and C.acc or C.edge, on and 1 or (okR and 0.25 or 0.08)); b.fill:SetColor(on and C.raise or C.bg, 1)
+        local c = on and C.acc or (okR and C.tx2 or C.tx3)
+        b.t:SetTextColor(c[1], c[2], c[3]); b:SetAlpha(okR and 1 or 0.45)
+        b.off = not okR
+    end
+    local lvl = UnitLevel("player") or 60
+    so.lv:SetText((L("내 레벨 %d")):format(lvl))
+    -- 목록: 지금 고른 던전 먼저 + 내 레벨에 맞는 던전 (낮은 순 · 7줄까지)
+    local list, seen = {}, {}
+    if sel and INFO[sel] then list[1] = sel; seen[sel] = true end
+    local fit = {}
+    for k, v in pairs(INFO) do if not seen[k] and v.lo <= lvl and lvl <= v.hi and v.hi > v.lo then fit[#fit + 1] = k end end
+    table.sort(fit, function(a, b) if INFO[a].lo ~= INFO[b].lo then return INFO[a].lo < INFO[b].lo end return a < b end)
+    for _, k in ipairs(fit) do if #list < 7 then list[#list + 1] = k end end
+    M.soloPick = M.soloPick or {}
+    if sel and M.soloSel ~= sel then M.soloSel = sel; M.soloPick[sel] = true end   -- 보고 있는 던전은 처음에 골라 둬요
+    M.soloKeys = {}
+    for i, b in ipairs(so.dl) do
+        local k = list[i]
+        b.key = k
+        if k then
+            local on = M.soloPick[k] and true or false
+            if on then M.soloKeys[#M.soloKeys + 1] = k end
+            b.bb:SetColor(on and C.acc or C.raise, 1); b.v:SetShown(on)
+            b.t:SetText(R.ShortD(k)); b.s:SetText(INFO[k].lo .. "~" .. INFO[k].hi)
+            b:Show()
+        else b:Hide() end
+    end
+    local d = DB()
+    so.ck.bb:SetColor(d.soloChan and C.acc or C.raise, 1); so.ck.v:SetShown(d.soloChan and true or false)
+    so.pv:SetText(d.soloChan and #M.soloKeys > 0 and ("「" .. R.SoloText() .. "」") or "")
+    if d.solo and not R.Active() and time() - (d.solo.t or 0) > 5 then d.solo = nil end   -- 게임이 내렸으면 정리
+    local live = d.solo and R.Active()
+    local grp = IsInGroup()
+    local hot = so.go.over and not grp
+    so.go.edge:SetColor(grp and C.edge or C.acc, grp and 0.15 or 1); so.go.fill:SetColor(hot and C.acc or C.bg, 1)
+    local fg = grp and C.tx3 or (hot and C.ink or C.acc)
+    so.go.t:SetTextColor(fg[1], fg[2], fg[3])
+    so.go.t:SetText(grp and L("파티 중에는 혼자 등록을 못 해요") or (live and d.solo.role ~= M.soloRole) and L("이 역할로 다시 등록") or live and L("혼자 등록 중 · 눌러서 내리기") or (#M.soloKeys > 1 and (L("블리자드 목록에 혼자 등록 · 던전 %d개")):format(#M.soloKeys) or L("블리자드 목록에 혼자 등록")))
+end
+
 local function PaintPost()
     M.key = sel
     M.dname:SetText(sel and R.ShortD(sel) or L("왼쪽에서 던전을 골라 주세요"))
@@ -2192,12 +2405,20 @@ function PaintRight()
     local un = 0
     for _, w in ipairs(chatTabs) do un = un + R.Unread(w) end
     M.mt[1].t:SetText(L("대화") .. (un > 0 and (" |cfff0a6b8" .. un .. "|r") or (#chatTabs > 0 and (" " .. #chatTabs) or "")))
-    M.chat:SetShown(mode == "chat"); M.post:SetShown(mode == "post")
+    local kind = M.postKind or "party"
+    M.chat:SetShown(mode == "chat"); M.post:SetShown(mode == "post" and kind == "party")
+    M.solo:SetShown(mode == "post" and kind == "solo"); M.seg:SetShown(mode == "post")
+    for _, b in ipairs(M.seg.b) do
+        local on = b.kind == kind
+        b.edge:SetColor(on and C.acc or C.edge, on and 1 or 0.25); b.fill:SetColor(on and C.acc or C.bg, 1)
+        local c = on and C.ink or C.tx2
+        b.t:SetTextColor(c[1], c[2], c[3])
+    end
     if M.ttl then
         M.ttl:SetShown(M.hosted and true or false)
-        M.ttl:SetText(mode == "chat" and L("귓속말 대화") or L("내 파티 올리기"))
+        M.ttl:SetText(mode == "chat" and L("귓속말 대화") or L("올리기"))
     end
-    if mode == "chat" then PaintChat() else PaintPost() end
+    if mode == "chat" then PaintChat() elseif kind == "solo" then R.PaintSolo() else PaintPost() end
 end
 
 function OpenChat(p)
@@ -2424,6 +2645,10 @@ do
     pe:RegisterEvent("PLAYER_ENTERING_WORLD"); pe:RegisterEvent("GROUP_ROSTER_UPDATE"); pe:RegisterEvent("CHAT_MSG_WHISPER")
     pe:SetScript("OnEvent", function(_, e)
         -- 5인 파티가 다 차면 모집을 알아서 마쳐요 (알약 · 다시 올리기 · 블리자드 목록 내리기)
+        if e == "GROUP_ROSTER_UPDATE" and DB().solo and IsInGroup() and R and R.SoloDrop then
+            R.SoloDrop(true)
+            P(L("파티에 들어가서 혼자 등록을 내렸어요"))
+        end
         if e == "GROUP_ROSTER_UPDATE" and MyLive() and not (IsInRaid and IsInRaid()) then
             local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
             if n >= 5 and R and R.Drop then
@@ -2477,7 +2702,12 @@ function ns.LFGPostsFor(key)
             local note = e.title and e.note and (e.title .. "  ·  " .. e.note) or e.note or e.title
             local cls = e.members and e.members[1] ~= "?" and e.members[1] or nil
             if e.solo then
-                out[#out + 1] = { kind = "s", who = e.who, text = note or "", class = cls, t = now - (tonumber(e.age) or 0), lv = e.lv, offer = e.offerSet or (e.offer and { [e.offer] = 1 }) or {}, e = e }
+                local offer = e.offerSet or (e.offer and { [e.offer] = 1 }) or {}
+                -- 내 혼자 등록: 목록은 [새로 찾기] 전까지 예전 역할을 보여 줘서, 방금 등록한 역할로 그려요
+                local sm = DB().solo
+                local me = UnitName("player") or ""
+                if sm and sm.role and type(e.who) == "string" and (e.who == me or e.who:sub(1, #me + 1) == me .. " ") then offer = { [sm.role] = 1 } end
+                out[#out + 1] = { kind = "s", who = e.who, text = note or "", class = cls, t = now - (tonumber(e.age) or 0), lv = e.lv, offer = offer, e = e }
             else
                 out[#out + 1] = { kind = "b", who = e.who, text = note or "", class = cls, t = now - (tonumber(e.age) or 0), n = e.n, max = e.max, need = e.need, roles = e.roles, e = e }
             end

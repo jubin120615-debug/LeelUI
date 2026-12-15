@@ -1652,7 +1652,14 @@ function Paint()
             end
         end
         r.text:ClearAllPoints(); r.text:SetPoint("TOPLEFT", 6, -top)
-        local body = p.text ~= "" and p.text or (p.kind == "s" and L("파티 찾는 중") or "")
+        -- 내가 혼자 올린 등록: 단추 없이 「내 등록」
+        local mine = false
+        if p.kind == "s" and type(p.who) == "string" and ns.db and ns.db.lfgb and ns.db.lfgb.solo then
+            -- 이 게임판은 이름 뒤에 성이 붙어요 (「슈엘 유일」) · UnitName 은 앞 이름만 줘요
+            local me = UnitName("player") or ""
+            mine = p.who == me or p.who:sub(1, #me + 1) == me .. " "
+        end
+        local body = p.text ~= "" and p.text or (p.kind == "s" and (mine and ("|cffffd96a" .. L("내 등록") .. "|r · " .. L("파티 찾는 중")) or L("파티 찾는 중")) or "")
         -- 채널 글이 붙었으면: 블리자드 메모 + 채널 글 (같으면 한 번만 · 메모가 없으면 채널 글만)
         if p.chan and p.chan.text and p.chan.text ~= "" then
             local ct = p.chan.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1")
@@ -1663,8 +1670,9 @@ function Paint()
         r.text:SetText(body)
         -- 포에버엔 신청이 없어요: 파티 글 = [귓속말] 하나 (말 채워 두기) · 혼자 올린 사람 = [초대] + [귓속말]
         --   ([초대]는 내가 혼자이거나 파티장일 때만)
-        local two = p.kind == "s" and (not ns.LFGCanInvite or ns.LFGCanInvite())
+        local two = p.kind == "s" and not mine and (not ns.LFGCanInvite or ns.LFGCanInvite())
         r.ap:SetShown(two)
+        r.wh:SetShown(not mine)
         r.ap:SetLabel(p.kind == "s" and L("초대") or L("신청"), true)
         r.ap:SetScript("OnClick", function()
             if p.kind == "s" then if ns.LFGInvite then ns.LFGInvite(p) end
