@@ -5565,6 +5565,13 @@ RefreshTracker = function()
                     al.more:SetText(ns.T("+%d개 더"):format(#al.todo - 3)); al.more:Show()
                     r.subH = r.subH + 14
                 end
+                -- 걸어가는 구간 안내 (가까운 아는 비행 지점 등) · 지금 단계만
+                local altT = r.cur and PR.plan and PR.plan[PR.i] and PR.plan[PR.i].alt
+                if altT and #al.todo <= 3 then
+                    al.more:ClearAllPoints(); al.more:SetPoint("TOPLEFT", al, "TOPLEFT", 4, -nL * 17)
+                    al.more:SetText("|cffe8c98a" .. altT .. "|r"); al.more:Show()
+                    r.subH = r.subH + 14
+                end
                 al:SetHeight(math.max(1, r.subH))
                 al:Show()
             end

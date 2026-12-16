@@ -1165,7 +1165,11 @@ local function PrepDest()
     local p1 = PR.plan[PR.i]
     local fly
     for _, sg in ipairs((p1 and p1.segs) or {}) do if sg.kind == "fly" then fly = sg; break end end
-    if not (fly and fly.to) then return end
+    if not (fly and fly.to) then
+        -- 비행 구간이 없는 단계: 왜 표시가 없는지 알려 주려고 (걸어가는 구간)
+        local w = p1 and p1.segs and p1.segs[1]
+        return nil, PR, (w and w.kind == "walk") and (w.short or "") or nil
+    end
     local best, bd
     for _, nd in ipairs(nodes) do
         local w = NodeW(nd)
@@ -1178,7 +1182,23 @@ local function PrepDest()
 end
 function PrepPaint()
     if pfState.off then return end
-    local dest, PR = PrepDest()
+    local dest, PR, walk = PrepDest()
+    -- 걸어가는 구간이면 지도 위에 한 줄 (표시가 빠진 게 아니라는 것)
+    local MF = MapFrame()
+    if walk and MF and not dest then
+        if not pfState.note then
+            local n = CreateFrame("Frame", nil, MF); n:SetFrameStrata("HIGH"); n:SetHeight(24)
+            n.bg = n:CreateTexture(nil, "BACKGROUND"); n.bg:SetTexture("Interface\\Buttons\\WHITE8X8"); n.bg:SetAllPoints(); n.bg:SetVertexColor(0.1, 0.06, 0.07, 0.9)
+            n.bar = n:CreateTexture(nil, "BORDER"); n.bar:SetTexture("Interface\\Buttons\\WHITE8X8"); n.bar:SetPoint("TOPLEFT"); n.bar:SetPoint("BOTTOMLEFT"); n.bar:SetWidth(3); n.bar:SetVertexColor(0.95, 0.7, 0.76, 1)
+            n.t = n:CreateFontString(nil, "OVERLAY"); n.t:SetFont(ns.FONT, 11.5, ""); n.t:SetPoint("LEFT", 10, 0); n.t:SetTextColor(1, 0.84, 0.88)
+            pfState.note = n
+        end
+        local n = pfState.note
+        n:SetParent(MF); n:ClearAllPoints(); n:SetPoint("BOTTOM", MF, "BOTTOM", 0, 14)
+        n.t:SetText(L("던전 준비 · 이 구간은 걸어가요") .. (walk ~= "" and (" (" .. walk .. ")") or "") .. " · " .. L("더 빠른 아는 비행 지점이 없어요"))
+        n:SetWidth((n.t:GetStringWidth() or 200) + 22)
+        n:Show()
+    elseif pfState.note then pfState.note:Hide() end
     if not dest then
         if pf then pf:Hide() end
         for _, v in ipairs(pfState.veil or {}) do v:Hide() end
@@ -1246,8 +1266,9 @@ end
 local function PrepClear()
     if pf then pf:Hide() end
     for _, v in ipairs(pfState.veil or {}) do v:Hide() end
-    local keep = pfState.veil
-    pfState = { veil = keep }
+    local keep, note = pfState.veil, pfState.note
+    if note then note:Hide() end
+    pfState = { veil = keep, note = note }
 end
 
 local function Close()

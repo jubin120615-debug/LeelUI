@@ -270,6 +270,27 @@ local function Starter(db, id, areas, sbOver)
     end
 end
 
+-- 상대 진영 퀘: 종족 제한이 비어 있어도, 주는 NPC가 상대 진영 편이면 못 받아요 (다르나서스의 「타엘리드 찾기」 등)
+local function OtherFaction(db, id)
+    if ns.db and ns.db.dqFacDbg then ns.db.dqFacDbg = nil end   -- 예전 점검 기록 치우기
+    local sb = QS(db, id, "startedBy")
+    local npc = type(sb) == "table" and type(sb[1]) == "table" and sb[1][1]
+    if not npc then return false end
+    local horde = UnitFactionGroup("player") == "Horde"
+    -- 먼저 자리: NPC가 상대 진영 수도 · 시작 지역에만 있으면 못 받아요
+    --   (Questie 자료에 진영이 「둘 다」로 적힌 NPC가 있어요 · 다르나서스의 「타엘리드 찾기」)
+    local enemy = horde and { [1519] = 1, [1537] = 1, [1657] = 1, [141] = 1, [1] = 1, [12] = 1 }
+        or { [1637] = 1, [1638] = 1, [1497] = 1, [14] = 1, [215] = 1, [85] = 1 }
+    local sp = NS(db, npc, "spawns")
+    if type(sp) == "table" then
+        local any, all = false, true
+        for area in pairs(sp) do any = true; if not enemy[area] then all = false end end
+        if any and all then return true end
+    end
+    local fr = NS(db, npc, "friendlyToFaction")
+    if type(fr) == "string" and fr ~= "" then return not fr:find(horde and "H" or "A", 1, true) end
+    return false
+end
 local SORT = { log = 1, get = 2, item = 3, pre = 4, lvl = 5, no = 6, done = 7 }
 -- 우두머리 번호 (르엘 지도 경로와 같은 순서) · 이름(ko/en)으로 찾기
 local function BossNum(key, name)
@@ -339,6 +360,7 @@ local function List(key)
             if not skip and type(races) == "number" and races > 0 and rb > 0 and Band(races, rb) == 0 then skip = true end
             local cls = QS(db, id, "requiredClasses")
             if not skip and type(cls) == "number" and cls > 0 and cb > 0 and Band(cls, cb) == 0 then skip = true end
+            if not skip and not InLog(id) and not Done(id) and OtherFaction(db, id) then skip = true end
             if not skip then
                 local e = { id = id, title = TitleT(db, id) }
                 local req = QS(db, id, "requiredLevel") or 0
@@ -1020,6 +1042,7 @@ local function Mine(db, id)
     if type(races) == "number" and races > 0 and rb > 0 and Band(races, rb) == 0 then return false end
     local cls = QS(db, id, "requiredClasses")
     if type(cls) == "number" and cls > 0 and cb > 0 and Band(cls, cb) == 0 then return false end
+    if not InLog(id) and OtherFaction(db, id) then return false end
     local Corr = Mod("QuestieCorrections")
     if Corr and Corr.hiddenQuests and Corr.hiddenQuests[id] then return false end
     return true
@@ -1242,25 +1265,178 @@ local function HearthSpot()
 end
 -- 구간 조각(seg) = { kind = walk · fly · boat · hearth · far, text, to = {c, x, y}, t }
 --   같은 대륙: 탈것/걸어서 · 아는 비행 지점 · (훨씬 빠르면) 귀환석
+-- 지역 사이 길목 (르엘이 직접 만든 자료): { 지역 A, 지역 B, 좌표 기준 지도, x, y, 이름 }
+--   다른 지역으로 걸어갈 때는 직선이 아니라 이 길목들을 거쳐 가는 거리로 재요 (산 · 강으로 막힌 곳)
+local GW = { list = {
+    -- 칼림도어
+    { 1411, 1454, 1411, 45.5, 12.0, "오그리마 정문" },
+    { 1411, 1413, 1413, 62.5, 19.5, "남부분노 강 다리" },
+    { 1412, 1456, 1412, 39.5, 27.0, "썬더 블러프 승강기" },
+    { 1412, 1413, 1413, 41.5, 58.5, "멀고어 길목" },
+    { 1413, 1440, 1413, 48.5, 5.5, "잿빛 골짜기 남쪽 길" },
+    { 1413, 1442, 1413, 35.5, 27.5, "돌발톱 산맥 길목" },
+    { 1413, 1445, 1413, 50.5, 77.5, "먼지진흙 습지대 길" },
+    { 1413, 1441, 1413, 44.0, 91.0, "버섯구름 봉우리 승강기" },
+    { 1442, 1440, 1442, 78.0, 43.0, "탈론딥 통로" },
+    { 1442, 1443, 1443, 53.5, 4.5, "잿더미 골짜기 길" },
+    { 1443, 1444, 1444, 44.5, 8.0, "쌍둥이 바위산 길" },
+    { 1444, 1441, 1444, 88.5, 43.0, "페랄라스 동쪽 길" },
+    { 1441, 1446, 1446, 51.5, 21.0, "타나리스 북쪽 고개" },
+    { 1446, 1449, 1446, 27.0, 52.0, "운고로 내리막길" },
+    { 1449, 1451, 1449, 29.0, 22.0, "실리더스 길" },
+    { 1440, 1439, 1440, 29.0, 13.5, "어둠의 해안 길" },
+    { 1440, 1448, 1440, 55.5, 29.0, "악령의 숲 남쪽 길" },
+    { 1440, 1447, 1440, 94.0, 48.0, "아즈샤라 길" },
+    { 1448, 1452, 1448, 65.0, 8.0, "나무구렁 요새" },
+    { 1448, 1450, 1448, 65.0, 8.5, "나무구렁 요새" },
+    { 1438, 1457, 1438, 36.0, 54.0, "다르나서스 입구" },
+    -- 동부 왕국
+    { 1420, 1458, 1420, 61.5, 65.0, "언더시티 입구" },
+    { 1420, 1421, 1421, 67.5, 5.0, "은빛소나무 숲 북쪽 길" },
+    { 1420, 1422, 1420, 83.0, 69.0, "보루" },
+    { 1421, 1424, 1424, 14.0, 47.0, "힐스브래드 서쪽 길" },
+    { 1424, 1416, 1416, 47.0, 82.0, "알터랙 남쪽 길" },
+    { 1424, 1417, 1417, 20.0, 29.0, "소라딘의 성벽" },
+    { 1424, 1425, 1425, 6.5, 45.5, "동부 내륙지 길" },
+    { 1416, 1422, 1422, 44.0, 86.0, "안돌할 남쪽 길" },
+    { 1422, 1423, 1422, 69.5, 50.0, "쏜드로릴 강 다리" },
+    { 1417, 1437, 1437, 51.0, 9.0, "탄돌 교각" },
+    { 1437, 1432, 1432, 25.5, 10.5, "던 알가즈" },
+    { 1432, 1426, 1426, 86.0, 51.0, "남부 관문 통로" },
+    { 1432, 1418, 1432, 46.5, 77.0, "황야의 땅 북쪽 길" },
+    { 1426, 1455, 1426, 53.0, 35.0, "아이언포지 정문" },
+    { 1418, 1427, 1418, 4.5, 61.0, "이글거리는 협곡 길" },
+    { 1427, 1428, 1427, 35.0, 84.0, "검은바위 산" },
+    { 1428, 1433, 1433, 47.0, 14.0, "붉은마루 북쪽 길" },
+    { 1433, 1429, 1429, 93.0, 72.0, "세 갈래 길" },
+    { 1433, 1431, 1431, 92.0, 11.0, "그늘숲 동쪽 다리" },
+    { 1429, 1453, 1429, 32.0, 50.0, "스톰윈드 정문" },
+    { 1429, 1436, 1429, 21.0, 80.0, "서부 몰락지대 다리" },
+    { 1429, 1431, 1431, 45.0, 12.0, "그늘숲 북쪽 다리" },
+    { 1436, 1431, 1431, 8.0, 63.0, "그늘숲 서쪽 다리" },
+    { 1431, 1434, 1434, 39.0, 3.0, "가시덤불 북쪽 길" },
+    { 1431, 1430, 1431, 91.5, 41.0, "저승바람 고개 서쪽" },
+    { 1430, 1435, 1435, 4.0, 36.0, "슬픔의 늪 서쪽 길" },
+    { 1435, 1419, 1419, 52.0, 10.0, "저주받은 땅 길" },
+} }
+-- 길목 자리(세계 좌표)와 길목끼리 가장 짧은 거리 (한 번만)
+function GW.Build()
+    if GW.g then return end
+    local g = {}
+    for _, r in ipairs(GW.list) do
+        local c, x, y = WPos(r[3], r[4], r[5])
+        if c then g[#g + 1] = { za = r[1], zb = r[2], c = c, x = x, y = y, name = r[6] } end
+    end
+    local n = #g
+    local sp, nx = {}, {}
+    for i = 1, n do
+        sp[i], nx[i] = {}, {}
+        for j = 1, n do
+            local gi, gj = g[i], g[j]
+            if i == j then sp[i][j] = 0
+            elseif gi.c == gj.c and (gi.za == gj.za or gi.za == gj.zb or gi.zb == gj.za or gi.zb == gj.zb) then
+                sp[i][j] = D2(gi, gj); nx[i][j] = j
+            end
+        end
+    end
+    for k = 1, n do for i = 1, n do
+        local ik = sp[i][k]
+        if ik then for j = 1, n do
+            local kj = sp[k][j]
+            if kj and (not sp[i][j] or ik + kj < sp[i][j]) then sp[i][j] = ik + kj; nx[i][j] = nx[i][k] end
+        end end
+    end end
+    GW.g, GW.sp, GW.nx = g, sp, nx
+end
+-- 이 자리가 어느 지역 지도인지 (비행 지점 · 귀환 자리처럼 지도를 모르는 자리)
+function GW.ZoneOf(p)
+    if p.ui then return p.ui end
+    if p.zone ~= nil then return p.zone or nil end
+    p.zone = false
+    local cm = p.c == 1 and 1414 or p.c == 0 and 1415 or nil
+    if cm and C_Map.GetMapPosFromWorldPos and C_Map.GetMapInfoAtPosition and CreateVector2D then
+        local ok, _, pos = pcall(C_Map.GetMapPosFromWorldPos, p.c, CreateVector2D(p.x, p.y), cm)
+        if ok and pos then
+            local ok2, info = pcall(C_Map.GetMapInfoAtPosition, cm, pos.x, pos.y)
+            if ok2 and type(info) == "table" and info.mapID and info.mapID ~= cm then p.zone = info.mapID end
+        end
+    end
+    return p.zone or nil
+end
+-- 걸어서 a → b: 거리 · 거쳐 갈 길목들 (같은 지역이거나 길목을 모르면 직선)
+function GW.Walk(a, b)
+    local d = D2(a, b)
+    local za, zb = GW.ZoneOf(a), GW.ZoneOf(b)
+    if not za or not zb or za == zb then return d end
+    GW.Build()
+    local g, sp = GW.g, GW.sp
+    local bi, bj, bd
+    for i, gi in ipairs(g) do
+        if gi.c == a.c and (gi.za == za or gi.zb == za) then
+            local da = D2(a, gi)
+            for j, gj in ipairs(g) do
+                if (gj.za == zb or gj.zb == zb) and sp[i][j] then
+                    local t = da + sp[i][j] + D2(gj, b)
+                    if not bd or t < bd then bi, bj, bd = i, j, t end
+                end
+            end
+        end
+    end
+    if not bd then return d * 1.3, nil, true end   -- 길목을 모르는 지역: 직선에 조금 얹어요
+    local via, k, guard = {}, bi, 0
+    while k and guard < 40 do
+        via[#via + 1] = g[k]
+        if k == bj then break end
+        k = GW.nx[k][bj]; guard = guard + 1
+    end
+    return bd, via
+end
+-- 걷는 시간: 길은 직선보다 조금 돌아가요
+local function WalkT(d, rs) return d * (d > 500 and 1.2 or 1) / rs end
+-- 걷기 조각 글: 「걸어서 4.6km · 탈론딥 통로 지나서」
+function GW.Text(rn, d, via)
+    local t = rn .. " " .. Yd(d)
+    if via and via[1] then
+        local names, seen = {}, {}
+        for _, v in ipairs(via) do if not seen[v.name] and #names < 2 then seen[v.name] = true; names[#names + 1] = L(v.name) end end
+        t = t .. " · " .. (L("%s 지나서")):format(table.concat(names, " → "))
+    end
+    return t
+end
 local function Same(a, b, state, segs)
     local rs, rn = RideSpeed()
     local fs = (ns.db and ns.db.flySpeed) or 20
-    local d = D2(a, b)
-    local best = d / rs
-    local plan
+    local d, via = GW.Walk(a, b)
+    local best = WalkT(d, rs)
+    local plan, alt
     local nodes = KnownNodes(a.c)
     if #nodes > 1 and d > 500 then
-        local nA, dA = Nearest(nodes, a)
-        local nB, dB = Nearest(nodes, b)
-        if nA and nB and nA ~= nB then
-            local ft = D2(nA, nB) / fs * 1.15
-            local tt = dA / rs + ft + dB / rs + 15
-            if tt < best * 0.85 then best, plan = tt, { nA, nB, dA, ft, dB } end
+        -- 탈 곳 = 걸어서 가장 가까운 아는 지점 · 내릴 곳 = 아는 지점을 다 견줘요
+        local nA, dA, viaA
+        for _, n in ipairs(nodes) do
+            local dn, vn = GW.Walk(a, n)
+            if not dA or dn < dA then nA, dA, viaA = n, dn, vn end
+        end
+        local bestT, nearB, nearD
+        for _, nB in ipairs(nodes) do
+            if nA and nB ~= nA then
+                local dB, viaB = GW.Walk(nB, b)
+                if not nearD or dB < nearD then nearB, nearD = nB, dB end
+                local ft = D2(nA, nB) / fs * 1.15
+                local tt = WalkT(dA, rs) + ft + WalkT(dB, rs) + 15
+                if tt < best * 0.9 and (not bestT or tt < bestT) then bestT = tt; plan = { nA, nB, dA, ft, dB, viaA, viaB } end
+            end
+        end
+        if plan then best = bestT end
+        -- 걸어가게 됐으면 이유를 알려 줘요
+        if not plan and d > 1200 then
+            if nearB and nearD < d then alt = (L("가까운 아는 비행 지점: %s (거기서 %s)")):format(nearB.name, Yd(nearD))
+            else alt = L("더 빠른 아는 비행 지점이 없어요") end
         end
     end
     local hb = state.hearth
     if hb and hb.c == b.c and d > 1500 then
-        local th = 10 + D2(hb, b) / rs
+        local th = 10 + WalkT(GW.Walk(hb, b), rs)
         if th < best * 0.7 then
             segs[#segs + 1] = { kind = "hearth", text = L("귀환석") .. " → " .. hb.name, short = hb.name, stop = hb.name, to = { c = hb.c, x = hb.x, y = hb.y }, t = 10 }
             state.hearth = nil
@@ -1269,11 +1445,11 @@ local function Same(a, b, state, segs)
     end
     if plan then
         local nA, nB = plan[1], plan[2]
-        if plan[3] > 60 then segs[#segs + 1] = { kind = "walk", text = (L("비행 조련사까지 %s")):format(rn) .. " (" .. nA.name .. ")", short = Yd(plan[3]), stop = nA.name, to = { c = nA.c, x = nA.x, y = nA.y }, t = plan[3] / rs } end
+        if plan[3] > 60 then segs[#segs + 1] = { kind = "walk", text = (L("비행 조련사까지 %s")):format(rn) .. " (" .. nA.name .. ")", short = Yd(plan[3]), stop = nA.name, to = { c = nA.c, x = nA.x, y = nA.y }, t = WalkT(plan[3], rs), via = plan[6] } end
         segs[#segs + 1] = { kind = "fly", text = (L("비행 %s → %s · 약 %s")):format(nA.name, nB.name, Clock(plan[4])) .. (nA.known and "" or (" · " .. L("모르는 지점일 수 있어요"))), short = nB.name, stop = nB.name, to = { c = nB.c, x = nB.x, y = nB.y }, t = plan[4] }
-        if plan[5] > 60 then segs[#segs + 1] = { kind = "walk", text = rn .. " " .. Yd(plan[5]), short = Yd(plan[5]), to = { c = b.c, x = b.x, y = b.y }, t = plan[5] / rs } end
+        if plan[5] > 60 then segs[#segs + 1] = { kind = "walk", text = GW.Text(rn, plan[5], plan[7]), short = Yd(plan[5]), to = { c = b.c, x = b.x, y = b.y }, t = WalkT(plan[5], rs), via = plan[7] } end
     else
-        segs[#segs + 1] = { kind = "walk", text = rn .. " " .. Yd(d), short = Yd(d), to = { c = b.c, x = b.x, y = b.y }, t = d / rs }
+        segs[#segs + 1] = { kind = "walk", text = GW.Text(rn, d, via), short = Yd(d), to = { c = b.c, x = b.x, y = b.y }, t = WalkT(d, rs), via = via, alt = alt }
     end
     return best
 end
@@ -1339,24 +1515,25 @@ local function Plan(R)
     if planCache.R == R and planCache.i == R.i and (GetTime() - planCache.t < 2 or (UnitOnTaxi and UnitOnTaxi("player"))) then return planCache.p end
     local out = { total = 0, yd = 0 }
     local pc, px, py = PlayerW()
-    local cur = pc and { c = pc, x = px, y = py } or nil
+    local cur = pc and { c = pc, x = px, y = py, ui = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") or nil } or nil
     local state = { hearth = HearthSpot() }
     for k = R.i, #R.steps do
         local st = R.steps[k]
         local c, x, y
         if st.ui then c, x, y = WPos(st.ui, st.x, st.y) end
         if c and cur then
-            local legs, t, d, segs = Leg(cur, { c = c, x = x, y = y }, state)
+            local legs, t, d, segs = Leg(cur, { c = c, x = x, y = y, ui = st.ui }, state)
             out[k] = { legs = legs, t = t, segs = segs, to = { c = c, x = x, y = y } }
+            for _, sg in ipairs(segs) do if sg.alt then out[k].alt = sg.alt end end
             if t then out.total = out.total + t else out.unknown = true end
             if d then out.yd = out.yd + d end
-            cur = { c = c, x = x, y = y }
+            cur = { c = c, x = x, y = y, ui = st.ui }
         end
     end
     -- 지금 갈 곳 = 지금 단계의 첫 조각 끝 (비행 조련사 · 타는 곳 · 퀘 주는 사람)
     local p1 = out[R.i]
     local sg = p1 and p1.segs and p1.segs[1]
-    out.target = (sg and sg.to) or (p1 and p1.to)
+    out.target = (sg and sg.via and sg.via[1] and { c = sg.via[1].c, x = sg.via[1].x, y = sg.via[1].y }) or (sg and sg.to) or (p1 and p1.to)
     out.targetText = sg and sg.text
     planCache = { R = R, i = R.i, t = GetTime(), p = out }
     return out
@@ -1374,6 +1551,10 @@ local function Points(R, m)
     local p1 = plan[R.i]
     if p1 and p1.segs then
         for _, sg in ipairs(p1.segs) do
+            for _, v in ipairs(sg.via or {}) do
+                local vx, vy = MapXY(v, m)
+                if vx then out[#out + 1] = { vx, vy, R.i, false, { title = L(v.name) } } end
+            end
             if sg.to and sg.kind ~= "hearth" then
                 local x, y = MapXY(sg.to, m)
                 if x then out[#out + 1] = { x, y, R.i, false, { title = sg.text } } end
@@ -1559,7 +1740,7 @@ _G.LeelDungeonPrep = function()
 end
 function ns.DQNavStart(key, steps, excl)
     local d = DungeonInfo(key)
-    ns.db.dqRoute = { key = key, name = d and d.ko or key, i = 1, steps = steps, excl = excl }
+    ns.db.dqRoute = { key = key, name = d and d.ko or key, i = 1, steps = steps, excl = excl, ver = 2 }
     NavPaint(true)
 end
 function ns.DQNavStop()
@@ -1572,6 +1753,12 @@ end
 C_Timer.NewTicker(1, function()
     local R = ns.db and ns.db.dqRoute
     if not R then if nav and nav:IsShown() then nav:Hide() end return end
+    -- 예전 계산으로 짠 길은 버려요 (상대 진영 퀘가 섞여 있을 수 있어요)
+    if R.ver ~= 2 then
+        ns.DQNavStop()
+        print("|cfff2b3c2[" .. L("르엘 던전") .. "]|r " .. L("길 계산이 바뀌어서 따라가던 길을 지웠어요 · [받으러 가는 길]을 다시 눌러 주세요"))
+        return
+    end
     local trkOn = _G.LeelQuestTrackerShown and _G.LeelQuestTrackerShown()
     if trkOn then
         if nav and nav:IsShown() then nav:Hide(); if _G.LeelQuestRefresh then pcall(_G.LeelQuestRefresh) end end

@@ -1596,7 +1596,24 @@ function R.SoloList(keys, role, chanText)
     local fn = R.Active() and C_LFGList.UpdateListing or C_LFGList.CreateListing
     if not fn then R.OpenBlizz(keys[1], chanText or ""); return end
     R.SetRoles(role)
-    local ok, res = pcall(fn, { activityIDs = aids })
+    local desc = R.SoloDesc()
+    -- 블리자드 목록의 「추가 설명」은 애드온이 못 넣어요 (게임 창에 직접 친 글만 받아요)
+    --   (A안 시험) 빌려 온 진짜 칸에 글이 있으면: 게임 등록 창 방식 그대로 등록해 봐요
+    local dbg = {}
+    local LF = _G.LFGListingFrame
+    local typed = R.rboxOn and R.rbox and (R.rbox:GetText() or "") or ""
+    if typed ~= "" and type(LF) == "table" and LF.CreateOrUpdateListing then
+        local _, cid = R.ActOf(keys[1])
+        if cid and LF.SetCategorySelection then dbg[#dbg + 1] = "cat=" .. tostring(pcall(LF.SetCategorySelection, LF, cid)) end
+        if LF.ClearActivities then dbg[#dbg + 1] = "clr=" .. tostring(pcall(LF.ClearActivities, LF)) end
+        if LF.SetActivity then for _, a in ipairs(aids) do dbg[#dbg + 1] = "act=" .. tostring(pcall(LF.SetActivity, LF, a, true)) end end
+        dbg[#dbg + 1] = "post=" .. tostring(pcall(LF.CreateOrUpdateListing, LF))
+    end
+    local ok, res = true, true
+    if not (C_LFGList.HasActiveEntryInfo and C_LFGList.HasActiveEntryInfo() and typed ~= "") or fn == C_LFGList.UpdateListing then
+        ok, res = pcall(fn, { activityIDs = aids })
+        dbg[#dbg + 1] = "own=" .. tostring(ok) .. "/" .. tostring(res)
+    end
     if not ok or res == false then ok, res = pcall(fn, aids) end
     local onlyFirst = false
     if (not ok or res == false) and #aids > 1 then
@@ -1620,6 +1637,8 @@ function R.SoloList(keys, role, chanText)
             DB().roleDbg, DB().roleLog, DB().whoDbg = nil, nil, nil   -- 예전 점검 기록 치우기
             P((L("블리자드 목록에 혼자 등록했어요 · %s")):format(onlyFirst and names[1] or table.concat(names, " · ")))
             if onlyFirst then P(L("이 게임판은 한 번에 던전 하나만 등록돼요 · 첫 던전만 올렸어요")) end
+            DB().cmtDbg = nil
+            if desc ~= "" and not R.rboxOn and not (chanText and chanText ~= "") then P(L("붙일 말은 채널 글에만 실려요 · 「채널에도 한 줄 올리기」를 켜면 같이 올라가요")) end
         else
             P(L("블리자드 목록에 바로 올리지 못했어요 · 등록 창을 열게요"))
             R.OpenBlizz(keys[1], chanText or "")
@@ -1635,11 +1654,78 @@ function R.SoloDrop(quiet)
     end
     Refresh(); PaintRight()
 end
+-- 혼자 등록 설명: 고른 칩 + 더 쓸 말 (「퀘팟 · 초행 · 쪽지퀘 같이 하실 분」)
+function R.SoloChips()
+    local d = DB()
+    if not d.soloChips then d.soloChips = { "퀘팟", "초행", "주특", "풀팟만" } end
+    return d.soloChips
+end
+function R.SoloDesc()
+    -- 진짜 설명 칸을 쓰는 중이면 거기 친 글이 곧 설명이에요 (채널 글에도 같은 글)
+    if R.rboxOn and R.rbox then return ((R.rbox:GetText() or ""):gsub("[\r\n]+", " "):gsub("^%s+", ""):gsub("%s+$", "")) end
+    local parts = {}
+    for _, w in ipairs(R.SoloChips()) do if M.soloChip and M.soloChip[w] then parts[#parts + 1] = w end end
+    local memo = (DB().soloMemo or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if memo ~= "" then parts[#parts + 1] = memo end
+    return table.concat(parts, " · ")
+end
+-- (A안 시험) 게임 등록 창의 진짜 「추가 설명」 칸: 사람이 직접 친 글만 게임이 받아서, 그 칸을 르엘 화면에 빌려 와요
+function R.RealBox()
+    if R.rbox ~= nil then return R.rbox or nil end
+    R.rbox = false
+    local LF = _G.LFGListingFrame
+    local function IsEB(o) return type(o) == "table" and o.GetObjectType and select(2, pcall(o.GetObjectType, o)) == "EditBox" end
+    local best, bestPath
+    local function Scan(t, depth, path)
+        if type(t) ~= "table" or depth > 5 then return end
+        for k, v in pairs(t) do
+            if type(k) == "string" and type(v) == "table" and k ~= "parent" and k ~= "owner" then
+                local pth = path .. "." .. k
+                if IsEB(v) then
+                    local hit = pth:find("omment") or pth:find("escription")
+                    if hit or not best then best, bestPath = v, pth; if hit then return true end end
+                elseif v.GetObjectType and depth < 5 then
+                    if Scan(v, depth + 1, pth) then return true end
+                end
+            end
+        end
+    end
+    if type(LF) == "table" then Scan(LF, 1, "LF") end
+    if best then R.rbox, R.rboxPath = best, bestPath end
+    return R.rbox or nil
+end
+function R.RealBoxBorrow(host)
+    local eb = R.RealBox()
+    if not eb or R.rboxOn then return eb end
+    -- 글 칸이 스크롤 틀(InputScrollFrame) 안에 있으면 그 틀째로 옮겨요 (글 칸만 떼면 게임 코드가 오류를 내요)
+    local mv = eb
+    local par = eb:GetParent()
+    if par and par.GetScrollChild and select(2, pcall(par.GetScrollChild, par)) == eb then mv = par end
+    local o = { f = mv, parent = mv:GetParent(), w = mv:GetWidth(), h = mv:GetHeight(), pts = {}, ew = eb:GetWidth() }
+    for i = 1, mv:GetNumPoints() do o.pts[i] = { mv:GetPoint(i) } end
+    R.rboxOrig = o
+    mv:SetParent(host); mv:ClearAllPoints()
+    mv:SetPoint("TOPLEFT", host, "TOPLEFT", 8, -8); mv:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -8, 8)
+    mv:SetFrameLevel(host:GetFrameLevel() + 2); mv:Show()
+    if mv ~= eb then pcall(eb.SetWidth, eb, math.max(60, (host:GetWidth() or 260) - 24)) end
+    R.rboxOn = true
+    return eb
+end
+function R.RealBoxReturn()
+    local o = R.rboxOrig
+    if not (o and R.rboxOn) then return end
+    R.rboxOn = false
+    local mv = o.f
+    mv:SetParent(o.parent); mv:ClearAllPoints()
+    for _, pt in ipairs(o.pts) do pcall(mv.SetPoint, mv, unpack(pt)) end
+    if o.w and o.w > 0 then mv:SetSize(o.w, o.h) end
+    if mv ~= R.rbox and o.ew and o.ew > 0 then pcall(R.rbox.SetWidth, R.rbox, o.ew) end
+end
 function R.SoloText()
     local names = {}
     for _, k in ipairs(M.soloKeys or {}) do names[#names + 1] = R.ShortD(k) end
     local r = M.soloRole or MyRole()
-    return L(r == "T" and "탱커" or r == "H" and "힐러" or "딜러") .. " " .. table.concat(names, " · ") .. " " .. L("갑니다") .. " " .. L("귓주세요")
+    return L(r == "T" and "탱커" or r == "H" and "힐러" or "딜러") .. " " .. table.concat(names, " · ") .. " " .. L("갑니다") .. ((R.SoloDesc() ~= "") and (" " .. R.SoloDesc()) or "") .. " " .. L("귓주세요")
 end
 function R.Post()
     local d = DB()
@@ -1927,7 +2013,7 @@ local function BuildChat()
     local sl2 = Font(so, 11, C.tx3); sl2:SetPoint("TOPLEFT", 16, -74); sl2:SetText(L("갈 던전 (여러 개 돼요)"))
     so.lv = Font(so, 10.5, C.tx3); so.lv:SetPoint("TOPRIGHT", -16, -74)
     so.dl = {}
-    for i = 1, 7 do
+    for i = 1, 5 do
         local b = CreateFrame("Button", nil, so); b:SetHeight(26); b:SetPoint("TOPLEFT", 14, -90 - (i - 1) * 27); b:SetPoint("TOPRIGHT", -14, -90 - (i - 1) * 27)
         Under(b, 0.1)
         b.b = CreateFrame("Frame", nil, b); b.b:SetSize(16, 16); b.b:SetPoint("LEFT", 2, 0)
@@ -1944,6 +2030,52 @@ local function BuildChat()
         end)
         so.dl[i] = b
     end
+    -- 붙일 말 칩 + 더 쓸 말 → 블리자드 목록 설명
+    local sl3 = Font(so, 11, C.tx3); sl3:SetPoint("TOPLEFT", 16, -234); sl3:SetText(L("붙일 말"))
+    local sl3b = Font(so, 10.5, C.tx3); sl3b:SetPoint("TOPRIGHT", -16, -234); sl3b:SetText(L("채널 글에 붙어요"))
+    so.sl3, so.sl3b = sl3, sl3b
+    -- (A안 시험) 게임의 진짜 설명 칸 자리
+    local rh = CreateFrame("Frame", nil, so); rh:SetPoint("TOPLEFT", 14, -252); rh:SetPoint("TOPRIGHT", -14, -252); rh:SetHeight(70); rh:Hide()
+    rh.edge = Rect(rh, 6, C.acc, 0.5, "BACKGROUND", 0)
+    rh.fill = RR2(rh, 5, C.bg, "BACKGROUND", 1, 1)
+    so.rh = rh
+    so:HookScript("OnHide", function() R.RealBoxReturn() end)
+    so.chips = {}
+    for i = 1, 6 do
+        local b = CreateFrame("Button", nil, so); b:SetHeight(24)
+        b.edge = Rect(b, 12, C.acc, 1, "ARTWORK", 0)
+        b.fill = RR2(b, 11, C.bg, "ARTWORK", 1, 1)
+        b.t = Font(b, 11.5, C.tx2); b.t:SetPoint("CENTER")
+        b:SetScript("OnClick", function(self)
+            if not self.word then return end
+            -- 진짜 설명 칸을 빌려 왔으면: 그 칸 글에 낱말을 넣고 빼요
+            if R.rboxOn and R.rbox then
+                local t = R.rbox:GetText() or ""
+                local a, z = t:find(self.word, 1, true)
+                if a then t = (t:sub(1, a - 1) .. t:sub(z + 1)):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+                else t = (t == "" and "" or (t .. " ")) .. self.word end
+                R.rbox:SetText(t)
+                PaintRight()
+                return
+            end
+            M.soloChip = M.soloChip or {}
+            M.soloChip[self.word] = not M.soloChip[self.word]
+            PaintRight()
+        end)
+        so.chips[i] = b
+    end
+    local sl4 = Font(so, 11, C.tx3); sl4:SetPoint("TOPLEFT", 16, -286); sl4:SetText(L("더 쓸 말"))
+    so.sl4 = sl4
+    local sm = CreateFrame("EditBox", nil, so); sm:SetHeight(28); sm:SetPoint("TOPLEFT", 14, -300); sm:SetPoint("RIGHT", so, "RIGHT", -14, 0)
+    sm:SetAutoFocus(false); sm:SetFont(ns.FONT, 13, ""); sm:SetTextInsets(2, 2, 0, 0); sm:SetMaxLetters(60)
+    Under(sm, 0.25)
+    sm.ph = Font(sm, 12, C.tx3); sm.ph:SetPoint("LEFT", 2, 0); sm.ph:SetText(L("예: 초행이에요 · 같이 가요"))
+    sm:SetText(DB().soloMemo or ""); sm.ph:SetShown((DB().soloMemo or "") == "")
+    sm:SetScript("OnTextChanged", function(self, user) self.ph:SetShown(self:GetText() == ""); if user then DB().soloMemo = self:GetText(); PaintRight() end end)
+    sm:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    sm:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    so.memo = sm
+    so.dv = Font(so, 11, C.tx); so.dv:SetPoint("TOPLEFT", 16, -336); so.dv:SetPoint("RIGHT", so, "RIGHT", -14, 0); so.dv:SetJustifyH("LEFT"); so.dv:SetWordWrap(false)
     local sck = CreateFrame("Button", nil, so); sck:SetSize(240, 22); sck:SetPoint("BOTTOMLEFT", 14, 84)
     sck.b = CreateFrame("Frame", nil, sck); sck.b:SetSize(18, 18); sck.b:SetPoint("LEFT")
     sck.bb = Rect(sck.b, 4, C.acc, 1)
@@ -2336,7 +2468,7 @@ function R.PaintSolo()
     local fit = {}
     for k, v in pairs(INFO) do if not seen[k] and v.lo <= lvl and lvl <= v.hi and v.hi > v.lo then fit[#fit + 1] = k end end
     table.sort(fit, function(a, b) if INFO[a].lo ~= INFO[b].lo then return INFO[a].lo < INFO[b].lo end return a < b end)
-    for _, k in ipairs(fit) do if #list < 7 then list[#list + 1] = k end end
+    for _, k in ipairs(fit) do if #list < 5 then list[#list + 1] = k end end
     M.soloPick = M.soloPick or {}
     if sel and M.soloSel ~= sel then M.soloSel = sel; M.soloPick[sel] = true end   -- 보고 있는 던전은 처음에 골라 둬요
     M.soloKeys = {}
@@ -2351,6 +2483,33 @@ function R.PaintSolo()
             b:Show()
         else b:Hide() end
     end
+    local real = R.RealBox() and not IsInGroup()
+    if real then pcall(R.RealBoxBorrow, so.rh) else R.RealBoxReturn() end
+    real = R.rboxOn and true or false
+    so.rh:SetShown(real); so.sl4:SetShown(not real); so.memo:SetShown(not real); so.sl3b:SetShown(not real)
+    so.sl3:SetText(real and L("추가 설명 (직접 쓰면 블리자드 목록에 보여요)") or L("붙일 말"))
+    local cx, cw = 14, CW - 28
+    local rtxt = real and R.rbox and (R.rbox:GetText() or "") or ""
+    for i, b in ipairs(so.chips) do
+        local w = not real and R.SoloChips()[i] or nil   -- 진짜 칸에서는 칩을 못 써요: 애드온이 넣은 글은 게임이 받지 않아요
+        b.word = w
+        if w then
+            b.t:SetText(w)
+            local bw = (b.t:GetStringWidth() or 30) + 20
+            if cx - 14 + bw > cw then b:Hide(); b.word = nil
+            else
+                local on = M.soloChip and M.soloChip[w]
+                if real then on = rtxt:find(w, 1, true) and true or false end
+                b:SetWidth(bw); b:ClearAllPoints(); b:SetPoint("TOPLEFT", so, "TOPLEFT", cx, -250)
+                b.edge:SetColor(on and C.acc or C.edge, on and 1 or 0.25); b.fill:SetColor(on and C.raise or C.bg, 1)
+                local c = on and C.acc or C.tx2
+                b.t:SetTextColor(c[1], c[2], c[3])
+                b:Show(); cx = cx + bw + 6
+            end
+        else b:Hide() end
+    end
+    local desc = R.SoloDesc()
+    so.dv:SetText(desc ~= "" and not real and ("|cff9a8c74" .. L("채널 글에 붙는 말") .. "|r  " .. desc) or "")
     local d = DB()
     so.ck.bb:SetColor(d.soloChan and C.acc or C.raise, 1); so.ck.v:SetShown(d.soloChan and true or false)
     so.pv:SetText(d.soloChan and #M.soloKeys > 0 and ("「" .. R.SoloText() .. "」") or "")
