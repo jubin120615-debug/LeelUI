@@ -1648,7 +1648,8 @@ function R.SoloList(keys, role, chanText)
 end
 function R.SoloDrop(quiet)
     DB().solo = nil
-    if R.Active() and C_LFGList.RemoveListing then
+    -- quiet = 단추가 아니라 게임 사건(파티 들어감)으로 불렸을 때: 목록 내리기는 단추를 누른 순간에만 게임이 허락해요 (아니면 「차단」 오류)
+    if not quiet and R.Active() and C_LFGList.RemoveListing then
         pcall(C_LFGList.RemoveListing)
         if not quiet then C_Timer.After(1, function() if R.Active() then P(L("블리자드 목록은 게임 파티 찾기 창에서 [목록에서 내리기]를 눌러 주세요")) end end) end
     end
@@ -1751,10 +1752,13 @@ function R.Repost()
     local fn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
     if pcall(fn, my.text, "CHANNEL", nil, id) then my.t = time(); Refresh() end
 end
-function R.Drop()
+function R.Drop(auto)
     local my = DB().my
     DB().my = nil
-    if my and my.blz and R.Active() and C_LFGList.RemoveListing then
+    -- auto = 게임 사건으로 불렸을 때: 블리자드 목록은 못 내려요 (단추를 누른 순간에만 허락) → 남아 있으면 알려만 줘요
+    if auto and my and my.blz then
+        C_Timer.After(2, function() if R.Active() then P(L("블리자드 목록은 게임 파티 찾기 창에서 [목록에서 내리기]를 눌러 주세요")) end end)
+    elseif my and my.blz and R.Active() and C_LFGList.RemoveListing then
         pcall(C_LFGList.RemoveListing)
         C_Timer.After(1, function() if R.Active() then P(L("블리자드 목록은 게임 파티 찾기 창에서 [목록에서 내리기]를 눌러 주세요")) end end)
     end
@@ -2811,9 +2815,19 @@ do
         if e == "GROUP_ROSTER_UPDATE" and MyLive() and not (IsInRaid and IsInRaid()) then
             local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
             if n >= 5 and R and R.Drop then
-                R.Drop()
+                R.Drop(true)
                 P(L("파티가 다 모여서 모집을 마쳤어요"))
             end
+        end
+        -- 모집 중에 남의 파티에 들어갔으면 (내가 파티장이 아니면) 내 모집은 내려요 · 잠깐 뒤에 확인 (파티장 정보가 늦게 와요)
+        if e == "GROUP_ROSTER_UPDATE" and MyLive() then
+            C_Timer.After(1.5, function()
+                if MyLive() and IsInGroup() and UnitIsGroupLeader and not UnitIsGroupLeader("player") and R and R.Drop then
+                    R.Drop(true)
+                    P(L("다른 파티에 들어가서 내 모집을 내렸어요"))
+                    ns.LFGPillUpdate()
+                end
+            end)
         end
         C_Timer.After(0.2, ns.LFGPillUpdate)
     end)
