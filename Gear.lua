@@ -202,23 +202,25 @@ ns.GearRole = Role
 --   * 적중은 "8% (주문 17%) 아래일 때" 값이에요 · 넘으면 HitFactor 가 줄여요 (쌍수 흰 공격은 27%까지 절반)
 --   * 12월 1일 핫픽스: 체력 1 = 생명력 15 (전엔 10) → 딜러 · 힐러 체력 무게를 올렸어요
 --   * 아이템 능력치는 등급으로 붙어요: 적중도 10 = 1%, 치명타 등급 14 = 1%
+--   * 2026-12-17 (wowsims/forever 12-16 자료): 주문 관통(PIERCE) · 방어구 관통(ARP) · 5초당 생명력(HP5) 무게를 더했어요
+--     시뮬 값이 있는 특성만 (암흑 사제 · 정기/고양 주술사 · 징벌 성기사 · 도적 · 전사 · 사냥꾼 · 방어 전사) · 나머지는 0
 -- 단위: 그 직업 · 역할의 제일 중요한 능력치 1점 = 1.0
 local W = {}
 local function Def(cls, role, t) W[cls] = W[cls] or {}; W[cls][role] = t end
 
 -- 근접 (힘 직업) · 시뮬: 분노 전사 · 징벌 성기사(봉인 해제) · 고양 주술사
-local STR_MELEE = { STR = 1.0, AGI = 0.77, AP = 0.45, CRIT = 1.03, HIT = 2.29, EXP = 1.07, HASTE = 0.8, DPS = 5.7, STA = 0.2, ARMOR = 0.004 }
+local STR_MELEE = { STR = 1.0, AGI = 0.77, AP = 0.45, CRIT = 1.03, HIT = 2.29, EXP = 1.07, HASTE = 0.8, ARP = 0.18, DPS = 5.7, STA = 0.2, ARMOR = 0.004 }
 Def("WARRIOR", "melee", STR_MELEE)
-Def("PALADIN", "melee", { STR = 1.0, AGI = 0.8, AP = 0.42, CRIT = 1.14, HIT = 3.23, EXP = 2.27, HASTE = 1.47, INT = 0.62, SP = 0.81, DPS = 5.9, STA = 0.2, ARMOR = 0.004 })
-Def("SHAMAN",  "melee", { STR = 1.0, AGI = 0.7, AP = 0.45, INT = 1.0, SPI = 0.13, SP = 0.63, CRIT = 1.32, HIT = 3.5, EXP = 2.28, HASTE = 1.15, DPS = 6.6, STA = 0.2, ARMOR = 0.004 })
+Def("PALADIN", "melee", { STR = 1.0, AGI = 0.8, AP = 0.42, CRIT = 1.14, HIT = 3.23, EXP = 2.27, HASTE = 1.47, INT = 0.62, SP = 0.81, PIERCE = 0.28, ARP = 0.1, DPS = 5.9, STA = 0.2, ARMOR = 0.004 })
+Def("SHAMAN",  "melee", { STR = 1.0, AGI = 0.7, AP = 0.45, INT = 1.0, SPI = 0.13, SP = 0.63, CRIT = 1.32, HIT = 3.5, EXP = 2.28, HASTE = 1.15, PIERCE = 1.4, ARP = 0.18, DPS = 6.6, STA = 0.2, ARMOR = 0.004 })
 -- 근접 (민첩 직업) · 시뮬: 전투 도적(사악한 일격) · 야성 고양이 · 생존 근접 사냥꾼
-Def("ROGUE",   "melee", { AGI = 1.0, STR = 0.56, AP = 0.51, CRIT = 0.87, HIT = 1.23, EXP = 1.3, HASTE = 0.88, DPS = 5.4, STA = 0.2, ARMOR = 0.004 })
+Def("ROGUE",   "melee", { AGI = 1.0, STR = 0.56, AP = 0.51, CRIT = 0.87, HIT = 1.23, EXP = 1.3, HASTE = 0.88, PIERCE = 0.1, ARP = 0.21, DPS = 5.4, STA = 0.2, ARMOR = 0.004 })
 Def("DRUID",   "melee", { AGI = 1.0, STR = 0.88, AP = 0.36, INT = 0.08, CRIT = 0.78, HIT = 0.85, EXP = 0.81, HASTE = 0.31, MP5 = 0.1, DPS = 3.2, STA = 0.2, ARMOR = 0.006 })
-Def("HUNTER",  "melee", { AGI = 1.0, STR = 0.38, AP = 0.34, RAP = 0.14, INT = 0.69, CRIT = 1.13, HIT = 2.32, EXP = 1.84, HASTE = 0.83, MP5 = 0.22, DPS = 4.5, RDPS = 0.23, STA = 0.2, ARMOR = 0.004 })
+Def("HUNTER",  "melee", { AGI = 1.0, STR = 0.38, AP = 0.34, RAP = 0.14, INT = 0.69, CRIT = 1.13, HIT = 2.32, EXP = 1.84, HASTE = 0.83, ARP = 0.15, MP5 = 0.22, DPS = 4.5, RDPS = 0.23, STA = 0.2, ARMOR = 0.004 })
 -- 원거리 (사냥꾼) · 시뮬: 기본 사격 (붙박이 사격 프리셋은 마나를 아주 많이 써서 지능 · 마나 회복이 너무 컸어요)
-Def("HUNTER",  "ranged", { AGI = 1.0, RAP = 0.34, AP = 0.1, INT = 0.44, SPI = 0.03, CRIT = 0.87, HIT = 1.32, HASTE = 0.71, MP5 = 0.1, RDPS = 3.3, DPS = 0.5, STA = 0.2, ARMOR = 0.004 })
+Def("HUNTER",  "ranged", { AGI = 1.0, RAP = 0.34, AP = 0.1, INT = 0.44, SPI = 0.03, CRIT = 0.87, HIT = 1.32, HASTE = 0.71, ARP = 0.12, MP5 = 0.1, RDPS = 3.3, DPS = 0.5, STA = 0.2, ARMOR = 0.004 })
 -- 탱커 · 시뮬: 방어 전사(균형) · 수호 곰 · 적중은 시뮬 장비가 이미 상한이라 예전 값
-local TANK = { STA = 1.0, ARMOR = 0.061, DEF = 0.5, DODGE = 0.15, PARRY = 0.15, BLOCK = 0.1, BLOCKVAL = 0.7, STR = 0.55, AGI = 0.5, AP = 0.23, CRIT = 0.37, HASTE = 0.23, HIT = 0.6, EXP = 1.79, DPS = 1.2 }
+local TANK = { STA = 1.0, HP5 = 0.06, ARMOR = 0.061, DEF = 0.5, DODGE = 0.15, PARRY = 0.15, BLOCK = 0.1, BLOCKVAL = 0.7, STR = 0.55, AGI = 0.5, AP = 0.23, CRIT = 0.37, HASTE = 0.23, HIT = 0.6, EXP = 1.79, DPS = 1.2 }
 Def("WARRIOR", "tank", TANK)
 Def("PALADIN", "tank", { STA = 1.0, ARMOR = 0.06, DEF = 0.6, DODGE = 0.2, PARRY = 0.2, BLOCK = 0.2, BLOCKVAL = 0.6, STR = 0.45, AGI = 0.4, SP = 0.45, CRIT = 0.3, HIT = 0.6, EXP = 1.5, DPS = 1.2 })
 Def("DRUID",   "tank", { STA = 1.0, ARMOR = 0.198, AGI = 0.34, STR = 0.41, AP = 0.19, DEF = 0.44, DODGE = 0.3, CRIT = 0.32, HASTE = 0.28, HIT = 0.75, EXP = 1.46, DPS = 2.6 })
@@ -226,8 +228,8 @@ Def("DRUID",   "tank", { STA = 1.0, ARMOR = 0.198, AGI = 0.34, STR = 0.41, AP = 
 local CASTER = { SP = 1.0, HEAL = 0.33, HIT = 1.1, CRIT = 0.7, HASTE = 0.7, INT = 0.35, SPI = 0.1, MP5 = 0.4, STA = 0.18, ARMOR = 0.002 }
 Def("MAGE", "caster", CASTER)
 Def("WARLOCK", "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.1, CRIT = 0.6, HASTE = 0.7, INT = 0.3, SPI = 0.3, MP5 = 0.3, STA = 0.4, ARMOR = 0.002 })
-Def("PRIEST", "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.2, CRIT = 0.99, HASTE = 0.05, INT = 0.26, SPI = 0.1, MP5 = 0.05, STA = 0.18, ARMOR = 0.002 })
-Def("SHAMAN", "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.18, CRIT = 0.61, HASTE = 1.23, INT = 0.19, SPI = 0.02, MP5 = 0.05, STA = 0.18, ARMOR = 0.002 })
+Def("PRIEST", "caster", { SP = 1.0, HEAL = 0.33, PIERCE = 2.49, HIT = 1.2, CRIT = 0.99, HASTE = 0.05, INT = 0.26, SPI = 0.1, MP5 = 0.05, STA = 0.18, ARMOR = 0.002 })
+Def("SHAMAN", "caster", { SP = 1.0, HEAL = 0.33, PIERCE = 1.81, HIT = 1.18, CRIT = 0.61, HASTE = 1.23, INT = 0.19, SPI = 0.02, MP5 = 0.05, STA = 0.18, ARMOR = 0.002 })
 Def("DRUID",  "caster", { SP = 1.0, HEAL = 0.33, HIT = 1.15, CRIT = 0.72, HASTE = 1.0, INT = 0.23, SPI = 0.02, MP5 = 0.08, STA = 0.18, ARMOR = 0.002 })
 Def("PALADIN","caster", { SP = 1.0, HEAL = 0.33, HIT = 1.0, CRIT = 0.7, HASTE = 0.6, INT = 0.4, SPI = 0.1, MP5 = 0.5, STR = 0.2, STA = 0.2, ARMOR = 0.002 })
 -- 힐러 · 시뮬: 신성 사제 (단일 대상) · 나머지 힐러는 시뮬이 없어 예전 값
@@ -314,12 +316,14 @@ local STAT_NAME = {
     CRIT = "치명타", HIT = "적중", DEF = "방어 숙련", DODGE = "회피", PARRY = "무기 막기", BLOCK = "방패 막기",
     DPS = "무기 공격력", RDPS = "원거리 무기 공격력",
     EXP = "숙련", HASTE = "가속", BLOCKVAL = "방패 막기 수치",
+    PIERCE = "주문 관통", ARP = "방어구 관통", HP5 = "생명력 회복",
 }
 local STAT_EN = {
     STR = "Strength", AGI = "Agility", STA = "Stamina", INT = "Intellect", SPI = "Spirit", ARMOR = "Armor",
     AP = "Attack Power", RAP = "Ranged AP", SP = "Spell Power", SPD = "Spell Damage", HEAL = "Healing", MP5 = "MP5",
     CRIT = "Crit", HIT = "Hit", DEF = "Defense", DODGE = "Dodge", PARRY = "Parry", BLOCK = "Block",
     DPS = "Weapon DPS", RDPS = "Ranged DPS", EXP = "Expertise", HASTE = "Haste", BLOCKVAL = "Block Value",
+    PIERCE = "Spell Piercing", ARP = "Armor Pen", HP5 = "HP5",
 }
 ns.GearStatNameEn = STAT_EN
 -- 토끼가 쓰는 쉬운 말
@@ -329,6 +333,7 @@ local STAT_EASY = {
     CRIT = "치명타", HIT = "적중", DEF = "방어", DODGE = "회피", PARRY = "막기", BLOCK = "방패 막기",
     DPS = "무기 공격력", RDPS = "원거리 무기 공격력",
     EXP = "숙련", HASTE = "가속", BLOCKVAL = "방패 막기",
+    PIERCE = "주문 관통", ARP = "방어구 관통", HP5 = "생명력 회복",
 }
 
 ----------------------------------------------------------------------
@@ -350,6 +355,8 @@ local KEYMAP = {
     ITEM_MOD_HIT_MELEE_RATING_SHORT = "HIT", ITEM_MOD_HIT_RANGED_RATING_SHORT = "HIT", ITEM_MOD_HIT_SPELL_RATING_SHORT = "HIT",
     ITEM_MOD_CRIT_MELEE_RATING_SHORT = "CRIT", ITEM_MOD_CRIT_RANGED_RATING_SHORT = "CRIT", ITEM_MOD_CRIT_SPELL_RATING_SHORT = "CRIT",
     ITEM_MOD_MANA_SHORT = nil,
+    ITEM_MOD_SPELL_PENETRATION_SHORT = "PIERCE", ITEM_MOD_ARMOR_PENETRATION_RATING_SHORT = "ARP",
+    ITEM_MOD_HEALTH_REGEN_SHORT = "HP5", ITEM_MOD_HEALTH_REGENERATION_SHORT = "HP5",
 }
 
 local function Num(s) local t = (s or ""):gsub(",", ""); return tonumber(t) end
@@ -663,6 +670,15 @@ end
 function ns.GearScoreSlot(slot)
     local ci = EquippedInfo(slot)
     if not ci then return nil end
+    -- 새 능력치(주문 관통 · 방어구 관통 · 생명력 회복)는 게임 글줄에서 못 읽을 수 있어요 → 르엘 아이템 자료에 있으면 거기서 채워요
+    --   (안 그러면 드랍 · BiS 후보만 이 능력치를 쳐서 「업그레이드」가 부풀어요)
+    local id = GetInventoryItemID and GetInventoryItemID("player", slot)
+    local bd = id and ns.BiSData and ns.BiSData.items and ns.BiSData.items[id]
+    if bd and type(bd[9]) == "string" and ci.stats then
+        for k, v in bd[9]:gmatch("(%u+%d?)=([%d%.%-]+)") do
+            if (k == "PIERCE" or k == "ARP" or k == "HP5") and not ci.stats[k] then ci.stats[k] = tonumber(v) end
+        end
+    end
     return (Score(ci, slot == 18 and "ranged" or nil))
 end
 

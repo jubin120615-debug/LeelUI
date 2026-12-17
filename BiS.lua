@@ -2260,7 +2260,13 @@ local function BossName(key, stop)
     local LD = _G.LeelMapDungeonData
     local route = LD and LD.routes and LD.routes[key]
     local st = route and route.stops[stop]
-    if not st then return nil end
+    if not st then
+        -- 경로 자료가 없는 새 공격대 (하이잘 정상 · 지하 심굴): 드랍 자료의 우두머리 이름
+        local rb = B and B.rboss and B.rboss[key] and B.rboss[key][stop]
+        if not rb then return nil end
+        local nm = (not (ns.EnOn and ns.EnOn()) and ns.NpcName and ns.NpcName(rb[1])) or rb[2]
+        return stop .. " · " .. nm
+    end
     local n = 0
     for i = 1, stop do local s2 = route.stops[i]; if s2 and s2[1] == "boss" then n = n + 1 end end
     local nm = (ns.EnOn and ns.EnOn()) and st[6] or st[5]
