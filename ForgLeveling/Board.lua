@@ -4706,6 +4706,8 @@ local function MakeTracker()
             l.c = Font(l, 10, P.tx); l.c:SetPoint("CENTER", l.cb, "CENTER", 0, 0)
             l.tag = Font(l, 10, { 0.9, 0.71, 0.94 }); l.tag:SetPoint("RIGHT", l, "RIGHT", -2, 0); l.tag:SetJustifyH("RIGHT")
             l.t = Font(l, 11.5, P.tx); l.t:SetPoint("LEFT", l.cb, "RIGHT", 6, 0); l.t:SetPoint("RIGHT", l.tag, "LEFT", -4, 0); l.t:SetJustifyH("LEFT"); l.t:SetWordWrap(false)
+            -- 「하기」 아래: 뭘 해야 하는지 (두 줄까지)
+            l.o = Font(l, 10.5, P.tx2); l.o:SetJustifyH("LEFT"); l.o:SetWordWrap(true); if l.o.SetMaxLines then l.o:SetMaxLines(2) end; l.o:Hide()
             al.lines[i] = l
             return l
         end
@@ -5547,28 +5549,41 @@ RefreshTracker = function()
                 for _, a in ipairs(st.acts or {}) do if not (PR.actDone and PR.actDone(a)) then al.todo[#al.todo + 1] = a end end
                 if #al.todo == 0 then al.todo = st.acts or {} end
                 al:ClearAllPoints(); al:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -3); al:SetWidth((trk:GetWidth() or 260) - 40)
+                local alY = 0
                 for li, a in ipairs(al.todo) do
                     if li > 3 then break end
                     local l = al.Line(li)
-                    l:ClearAllPoints(); l:SetPoint("TOPLEFT", al, "TOPLEFT", 0, -(li - 1) * 17); l:SetPoint("RIGHT", al, "RIGHT", 0, 0)
+                    -- 첫 줄은 오른쪽 위 거리 고리(121m) 자리를 비워요: 「연퀘 2/3」이 거리 글씨와 겹치지 않게
+                    l:ClearAllPoints(); l:SetPoint("TOPLEFT", al, "TOPLEFT", 0, -alY); l:SetPoint("RIGHT", al, "RIGHT", (li == 1 and r.cur and st.ui) and -78 or 0, 0)
                     local vc = a.k == "accept" and { 0.29, 0.22, 0.09, 1, 0.85, 0.42 } or a.k == "turnin" and { 0.12, 0.23, 0.16, 0.55, 0.89, 0.65 } or { 0.12, 0.23, 0.29, 0.62, 0.85, 0.94 }
                     l.c:SetText(PR.verb and PR.verb(a.k) or a.k); l.c:SetTextColor(vc[4], vc[5], vc[6])
                     l.cb:SetVertexColor(vc[1], vc[2], vc[3], 1); l.cb:SetWidth((l.c:GetStringWidth() or 24) + 10)
                     l.t:SetText(a.title or "?")
                     l.tag:SetText(a.cp and ns.T("연퀘 %d/%d"):format(a.cp[1], a.cp[2]) or "")
                     l:Show()
+                    alY = alY + 17
+                    -- 「하기」: 뭘 해야 하는지 한두 줄 (지금 단계만 · 받은 퀘는 남은 목표, 아니면 Questie 글)
+                    local what = r.cur and a.k == "do" and PR.todo and PR.todo(a)
+                    if what and what ~= "" then
+                        l.o:ClearAllPoints(); l.o:SetPoint("TOPLEFT", l, "BOTTOMLEFT", 6, -1)
+                        l.o:SetWidth(math.max(60, (trk:GetWidth() or 260) - 50))
+                        l.o:SetText(what); l.o:Show()
+                        alY = alY + math.min(28, math.max(13, (l.o:GetStringHeight() or 13))) + 3
+                    else
+                        l.o:Hide()
+                    end
                 end
                 local nL = math.min(3, #al.todo)
-                r.subH = nL * 17
+                r.subH = alY
                 if #al.todo > 3 then
-                    al.more:ClearAllPoints(); al.more:SetPoint("TOPLEFT", al, "TOPLEFT", 4, -nL * 17)
+                    al.more:ClearAllPoints(); al.more:SetPoint("TOPLEFT", al, "TOPLEFT", 4, -alY)
                     al.more:SetText(ns.T("+%d개 더"):format(#al.todo - 3)); al.more:Show()
                     r.subH = r.subH + 14
                 end
                 -- 걸어가는 구간 안내 (가까운 아는 비행 지점 등) · 지금 단계만
                 local altT = r.cur and PR.plan and PR.plan[PR.i] and PR.plan[PR.i].alt
                 if altT and #al.todo <= 3 then
-                    al.more:ClearAllPoints(); al.more:SetPoint("TOPLEFT", al, "TOPLEFT", 4, -nL * 17)
+                    al.more:ClearAllPoints(); al.more:SetPoint("TOPLEFT", al, "TOPLEFT", 4, -alY)
                     al.more:SetText("|cffe8c98a" .. altT .. "|r"); al.more:Show()
                     r.subH = r.subH + 14
                 end

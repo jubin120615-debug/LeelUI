@@ -68,7 +68,10 @@ end
 local function ObjAreas(db, id, set)
     local o = QS(db, id, "objectives")
     if type(o) ~= "table" then return end
-    local function Spawns(sp) if type(sp) == "table" then for a in pairs(sp) do set[a] = true end end end
+    local function Spawns(sp)
+        if type(set) == "function" then return set(sp) end
+        if type(sp) == "table" then for a in pairs(sp) do set[a] = true end end
+    end
     local function Npc(n) if n then Spawns(NS(db, n, "spawns")) end end
     if type(o[1]) == "table" then for _, c in pairs(o[1]) do if type(c) == "table" then Npc(c[1]) end end end
     if type(o[2]) == "table" then for _, c in pairs(o[2]) do if type(c) == "table" and c[1] then Spawns(OS(db, c[1], "spawns")) end end end
@@ -1033,6 +1036,100 @@ local function MapName(ui)
     return i and i.name or "?"
 end
 
+-- 「하기」 자리: 게임이 지도에 찍는 퀘 표시(노란 …)를 먼저 써요 · 없으면 Questie 목표(몹 · 물체 · 템 떨구는 몹)가 가장 많은 지역
+--   { ui, x, y (0~100), where } · 5초 동안 기억
+local doCache = {}
+local function DoSpot(db, id, areas)
+    local hit = doCache[id]
+    if hit and GetTime() - hit.t < 5 then return hit.v or nil end
+    local v
+    if InLog(id) and C_QuestLog and C_QuestLog.GetQuestsOnMap then
+        local tries, seen = {}, {}
+        local function Add(m) if type(m) == "number" and m > 0 and not seen[m] then seen[m] = true; tries[#tries + 1] = m end end
+        if _G.GetQuestUiMapID then local ok, m = pcall(_G.GetQuestUiMapID, id); if ok then Add(m) end end
+        local m = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+        for _ = 1, 3 do
+            if m then Add(m); local i = C_Map.GetMapInfo and C_Map.GetMapInfo(m); m = i and i.parentMapID end
+        end
+        for _, mm in ipairs(tries) do
+            local ok, list = pcall(C_QuestLog.GetQuestsOnMap, mm)
+            if ok and type(list) == "table" then
+                for _, q in ipairs(list) do
+                    if q.questID == id and q.x and (q.x > 0 or q.y > 0) then
+                        local ui, x, y = mm, q.x * 100, q.y * 100
+                        -- 대륙 · 세계 지도에서 찾았으면 그 자리의 지역 지도로 바꿔요 (이름 · 거리 계산용)
+                        local info = C_Map.GetMapInfo and C_Map.GetMapInfo(mm)
+                        if info and info.mapType and info.mapType <= 2 and C_Map.GetMapInfoAtPosition and C_Map.GetMapPosFromWorldPos then
+                            local okc, ch = pcall(C_Map.GetMapInfoAtPosition, mm, q.x, q.y)
+                            local wc, wx, wy = WPos(mm, x, y)
+                            if okc and ch and ch.mapID and ch.mapID ~= mm and wc then
+                                local okp, _, pos = pcall(C_Map.GetMapPosFromWorldPos, wc, CreateVector2D(wx, wy), ch.mapID)
+                                if okp and pos then ui, x, y = ch.mapID, pos.x * 100, pos.y * 100 end
+                            end
+                        end
+                        v = { ui = ui, x = x, y = y, where = MapName(ui) }
+                        break
+                    end
+                end
+            end
+            if v then break end
+        end
+    end
+    if not v and db then
+        local inD, pts = {}, {}
+        for _, a in ipairs(areas or {}) do inD[a] = true end
+        pcall(ObjAreas, db, id, function(sp)
+            if type(sp) ~= "table" then return end
+            for area, list in pairs(sp) do
+                if not inD[area] and type(list) == "table" then
+                    for _, p in ipairs(list) do
+                        if type(p) == "table" and type(p[1]) == "number" and p[1] > 0 and type(p[2]) == "number" then   -- (-1, -1) = 던전 안
+                            pts[area] = pts[area] or {}
+                            if #pts[area] < 200 then table.insert(pts[area], p) end
+                        end
+                    end
+                end
+            end
+        end)
+        local best
+        for area, list in pairs(pts) do if not best or #list > #pts[best] then best = area end end
+        local ui = best and UiOf(best)
+        if ui then
+            local sx, sy = 0, 0
+            for _, p in ipairs(pts[best]) do sx = sx + p[1]; sy = sy + p[2] end
+            sx, sy = sx / #pts[best], sy / #pts[best]
+            local bp, bd   -- 한가운데에서 가장 가까운 실제 자리
+            for _, p in ipairs(pts[best]) do
+                local d = (p[1] - sx) ^ 2 + (p[2] - sy) ^ 2
+                if not bd or d < bd then bp, bd = p, d end
+            end
+            v = { ui = ui, x = bp[1], y = bp[2], where = AreaName(best) or MapName(ui) }
+        end
+    end
+    doCache[id] = { t = GetTime(), v = v or false }
+    return v
+end
+-- 따라가는 길의 「하기」 단계에 자리를 채워요 (예전에 짠 길 · 목표가 바뀌어 표시가 옮겨간 때)
+local function DoFill(R)
+    if not (R and R.steps) then return end
+    local db, areas
+    for k = R.i or 1, #R.steps do
+        local st = R.steps[k]
+        if not st.entrance and (st.doLoc or not st.ui) then
+            local a
+            for _, x in ipairs(st.acts or {}) do
+                if x.k == "do" and x.id and not Done(x.id) and not (InLog(x.id) and C_QuestLog.IsComplete and C_QuestLog.IsComplete(x.id)) then a = x; break end
+            end
+            if a then
+                db = db or QDB()
+                areas = areas or (R.key and AreasFor(R.key)) or {}
+                local sp = DoSpot(db, a.id, areas)
+                if sp then st.ui, st.x, st.y, st.where, st.doLoc = sp.ui, sp.x, sp.y, sp.where, true end
+            end
+        end
+    end
+end
+
 -- 폴스타처럼: 이 던전 퀘를 다 받는 길 · 연퀘(선행 퀘)는 첫 퀘까지 거슬러 · 내 퀘스트 일지도 확인
 --   할 일(act) = accept 받기 · do 목표 하기 · turnin 보고 · enter 던전 입구
 --   단계(step) = 같은 자리에서 하는 할 일 묶음 { ui, x, y, where, who, acts = { {k, id, title} } }
@@ -1098,6 +1195,10 @@ function ns.DQRouteBuild(key)
                 a.ui = UiOf(loc.area); a.x, a.y = loc.x, loc.y
                 a.where = AreaName(loc.area) or (a.ui and MapName(a.ui)); a.who = loc.name
             end
+            if k == "do" then
+                local okS, sp = pcall(DoSpot, db, id, areas)
+                if okS and sp then a.ui, a.x, a.y, a.where, a.doLoc = sp.ui, sp.x, sp.y, sp.where, true end
+            end
             byKey[kk] = a; acts[#acts + 1] = a
         end
         if dep then a.deps[dep] = true end
@@ -1157,6 +1258,52 @@ function ns.DQRouteBuild(key)
     for _, a in ipairs(acts) do if a.ui then a.c, a.wx, a.wy = WPos(a.ui, a.x, a.y) end end
     local cc, cx, cy = PlayerW()
     local placed, order = {}, {}
+    -- 할 일이 적으면(9개까지) 모든 순서를 견줘요: 걷는 거리 합 + 마지막에 던전 입구까지 · 대륙을 건너면 크게 얹어요
+    --   → 던전 근처 일은 맨 뒤로, 먼 곳(다른 대륙 · 수도)은 먼저 (입구 앞을 두 번 지나지 않게)
+    do
+        local n = #acts
+        local ec, ex, ey
+        if ns.BiSEntrance then
+            local okE, m, x, y = pcall(ns.BiSEntrance, key)
+            if okE and m then ec, ex, ey = WPos(m, x or 50, y or 50) end   -- 자리를 모르는 새 던전은 그 지역 한가운데
+        end
+        if n > 1 and n <= 9 then
+            local FAR = 15000
+            local bestC, bestO
+            local cur, used = {}, {}
+            local function Go(k, c, x, y, cost)
+                if bestC and cost >= bestC then return end
+                if k > n then
+                    local f = 0
+                    if ec and c then f = (c == ec) and math.sqrt((x - ex) ^ 2 + (y - ey) ^ 2) or FAR end
+                    if not bestC or cost + f < bestC then
+                        bestC = cost + f; bestO = {}
+                        for j = 1, n do bestO[j] = cur[j] end
+                    end
+                    return
+                end
+                for i = 1, n do
+                    local a = acts[i]
+                    if not used[a] then
+                        local ready = true
+                        for d in pairs(a.deps) do if not used[d] then ready = false; break end end
+                        if ready then
+                            local nc, nx, ny, add = c, x, y, 0
+                            if a.wx then
+                                if c then add = (a.c == c) and math.sqrt((a.wx - x) ^ 2 + (a.wy - y) ^ 2) or FAR end
+                                nc, nx, ny = a.c, a.wx, a.wy
+                            end
+                            used[a] = true; cur[k] = a
+                            Go(k + 1, nc, nx, ny, cost + add)
+                            used[a] = nil
+                        end
+                    end
+                end
+            end
+            Go(1, cc, cx, cy, 0)
+            if bestO and #bestO == n then order = bestO end
+        end
+    end
     while #order < #acts do
         local best, bd
         for i, a in ipairs(acts) do
@@ -1165,7 +1312,7 @@ function ns.DQRouteBuild(key)
                 for d in pairs(a.deps) do if not placed[d] then ready = false; break end end
                 if ready then
                     local dd
-                    if a.k == "do" then dd = -1
+                    if a.k == "do" and not a.wx then dd = -1
                     elseif cc and a.c == cc and a.wx then dd = (a.wx - cx) ^ 2 + (a.wy - cy) ^ 2
                     else dd = 1e12 + i end
                     if not bd or dd < bd then best, bd = a, dd end
@@ -1183,10 +1330,10 @@ function ns.DQRouteBuild(key)
         local act = { k = a.k, id = a.id, title = a.title, target = a.target, cp = a.cp }
         if last and a.ui and last.ui == a.ui and math.abs(last.x - a.x) < 2.5 and math.abs(last.y - a.y) < 2.5 then
             last.acts[#last.acts + 1] = act
-        elseif last and a.k == "do" and not last.entrance and last.acts[#last.acts].id == a.id then
+        elseif last and a.k == "do" and not a.ui and not last.entrance and last.acts[#last.acts].id == a.id then
             last.acts[#last.acts + 1] = act   -- 받자마자 하기: 같은 줄
         else
-            steps[#steps + 1] = { ui = a.ui, x = a.x, y = a.y, where = a.where, who = a.who, acts = { act } }
+            steps[#steps + 1] = { ui = a.ui, x = a.x, y = a.y, where = a.where, who = a.who, doLoc = a.doLoc, acts = { act } }
         end
     end
     if ns.BiSEntrance and #steps > 0 then
@@ -1513,6 +1660,7 @@ end
 local planCache = { t = 0 }
 local function Plan(R)
     if planCache.R == R and planCache.i == R.i and (GetTime() - planCache.t < 2 or (UnitOnTaxi and UnitOnTaxi("player"))) then return planCache.p end
+    pcall(DoFill, R)
     local out = { total = 0, yd = 0 }
     local pc, px, py = PlayerW()
     local cur = pc and { c = pc, x = px, y = py, ui = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") or nil } or nil
@@ -1734,13 +1882,30 @@ _G.LeelDungeonPrep = function()
     return { name = R.name, i = R.i, n = #R.steps, steps = R.steps, text = StepText, done = StepDone, actText = ActText, actDone = ActDone,
         plan = okP and plan or nil, pending = okE and pend or nil, excl = R.excl, clock = Clock, yd = Yd,
         verb = function(k) return ((ns.EnOn and ns.EnOn()) and VERB_EN or VERB)[k] or k end,
+        -- 「하기」가 뭘 하라는 건지: 받은 퀘면 게임의 남은 목표 줄, 아니면 Questie 의 할 일 글
+        todo = function(a)
+            if not a or a.k ~= "do" or not a.id then return end
+            if C_QuestLog and C_QuestLog.GetQuestObjectives then
+                local ok, o = pcall(C_QuestLog.GetQuestObjectives, a.id)
+                if ok and type(o) == "table" then
+                    local t = {}
+                    for _, x in ipairs(o) do
+                        if x and not x.finished and type(x.text) == "string" and x.text ~= "" then t[#t + 1] = x.text end
+                    end
+                    if #t > 0 then return table.concat(t, " · ") end
+                end
+            end
+            local db = QDB()
+            local ot = db and QS(db, a.id, "objectivesText")
+            if type(ot) == "table" and ot[1] then return table.concat(ot, " ") end
+        end,
         target = okP and plan and plan.target or nil,
         points = function(m) local ok2, v = pcall(Points, R, m); return ok2 and v or {} end,
         next = function() R.i = R.i + 1; NavPaint(true) end, stop = function() ns.DQNavStop() end }
 end
 function ns.DQNavStart(key, steps, excl)
     local d = DungeonInfo(key)
-    ns.db.dqRoute = { key = key, name = d and d.ko or key, i = 1, steps = steps, excl = excl, ver = 2 }
+    ns.db.dqRoute = { key = key, name = d and d.ko or key, i = 1, steps = steps, excl = excl, ver = 3 }
     NavPaint(true)
 end
 function ns.DQNavStop()
@@ -1754,7 +1919,7 @@ C_Timer.NewTicker(1, function()
     local R = ns.db and ns.db.dqRoute
     if not R then if nav and nav:IsShown() then nav:Hide() end return end
     -- 예전 계산으로 짠 길은 버려요 (상대 진영 퀘가 섞여 있을 수 있어요)
-    if R.ver ~= 2 then
+    if R.ver ~= 3 then
         ns.DQNavStop()
         print("|cfff2b3c2[" .. L("르엘 던전") .. "]|r " .. L("길 계산이 바뀌어서 따라가던 길을 지웠어요 · [받으러 가는 길]을 다시 눌러 주세요"))
         return

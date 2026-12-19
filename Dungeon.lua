@@ -743,11 +743,11 @@ function BuildHome()
             else c:Hide() end
         end
     end
-    -- 단추: [위치] [드랍템] [퀘스트] [대화] [내 파티 올리기]
+    -- 단추: [위치] [퀘스트] [파티 찾기] [대화] [내 파티 올리기]
     hero.find = Btn(hero, L("내 파티 올리기"), true, 104); hero.find:SetPoint("BOTTOMRIGHT", -14, 13)
     hero.chat = Btn(hero, L("대화"), false, 64); hero.chat:SetPoint("RIGHT", hero.find, "LEFT", -6, 0)
-    hero.quest = Btn(hero, L("퀘스트"), false, 64); hero.quest:SetPoint("RIGHT", hero.chat, "LEFT", -6, 0)
-    hero.drop = Btn(hero, L("파티 찾기"), false, 72); hero.drop:SetPoint("RIGHT", hero.quest, "LEFT", -6, 0)
+    hero.drop = Btn(hero, L("파티 찾기"), false, 72); hero.drop:SetPoint("RIGHT", hero.chat, "LEFT", -6, 0)
+    hero.quest = Btn(hero, L("퀘스트"), false, 64); hero.quest:SetPoint("RIGHT", hero.drop, "LEFT", -6, 0)
     -- 퀘스트 = 아래 몸통 전체를 퀘스트 화면으로 (다시 누르면 파티 글로)
     hero.quest:SetScript("OnClick", function()
         DB().qtop = not DB().qtop
@@ -755,7 +755,7 @@ function BuildHome()
         if DB().qtop and M and M:IsShown() then M:Hide() end
         Paint()
     end)
-    hero.loc = Btn(hero, L("위치"), false, 58); hero.loc:SetPoint("RIGHT", hero.drop, "LEFT", -6, 0)
+    hero.loc = Btn(hero, L("위치"), false, 58); hero.loc:SetPoint("RIGHT", hero.quest, "LEFT", -6, 0)
     -- 큰 지도가 이 창 뒤로 숨지 않게: 잠깐 접었다가 지도를 닫으면 다시 열어요 (퀘스트 [지도]도 같이 써요)
     ns.DungeonMapPeek = function(fn)
         S.backAfterMap = true
