@@ -51,6 +51,11 @@ local AREA_FIX = {
     scholomance = 2057, stratholme = 2017, stratholme_ud = 2017, moltencore = 2717, onyxia = 2159, blackwinglair = 2677,
     zulgurub = 1977, ruinsofahnqiraj = 3429, templeofahnqiraj = 3428, naxxramas = 3456,
 }
+-- Questie 가 그 던전 퀘를 다른 번호(바깥 지역 번호)로 묶어 둔 곳: 이름이 안 맞아도 빠지지 않게 같이 봐요
+ns.DQ_AREA_ALT = {
+    razorfenkraul = { 1717 }, uldaman = { 1517 }, zulfarrak = { 978 }, sunkentemple = { 1417 },
+    gnomeregan = { 721 }, ruinsoflordaeron = { 153, 16611 },
+}
 local function Norm(s)
     if type(s) ~= "string" then return "" end
     return (s:lower():gsub("[%s%p]", ""))
@@ -142,6 +147,7 @@ local function AreasFor(key)
     local out, seen = {}, {}
     local function Add(a) if a and not seen[a] then seen[a] = true; out[#out + 1] = a end end
     Add(AREA_FIX[key])
+    for _, a in ipairs(ns.DQ_AREA_ALT[key] or {}) do Add(a) end
     local d = DungeonInfo(key)
     if d and byArea then
         local want = {}
@@ -166,7 +172,15 @@ end
 ----------------------------------------------------------------------
 -- 퀘 하나의 상태
 ----------------------------------------------------------------------
-local function Band(a, b) return bit and bit.band and bit.band(a, b) or 0 end
+-- 종족 묶음 숫자가 32비트를 넘어요 (포에버 새 종족 = 33번째 자리 이상): 위 · 아래로 나눠서 견줘요
+--   그냥 bit.band 로 하면 위쪽이 잘려서 「내 종족 퀘가 아님」으로 잘못 걸러졌어요 (호드 전용 던전 퀘가 통째로 빠짐)
+local function Band(a, b)
+    if not (bit and bit.band and type(a) == "number" and type(b) == "number") then return 0 end
+    local W = 4294967296
+    local lo = bit.band(a % W, b % W)
+    local hi = bit.band(math.floor(a / W), math.floor(b / W))
+    return (hi ~= 0 or lo ~= 0) and 1 or 0
+end
 local function MyBits()
     local _, _, race = UnitRace("player")
     local _, _, cls = UnitClass("player")
@@ -399,6 +413,28 @@ local function List(key)
                 out[#out + 1] = e
             end
         end
+    end
+    -- 같은 퀘의 진영별 판 (서로 「하나만」): 내 종족용이 있으면 누구나용은 빼요 (「국가 기밀」이 두 번 나오지 않게)
+    do
+        local have = {}
+        for _, e in ipairs(out) do have[e.id] = e end
+        local keep = {}
+        for _, e in ipairs(out) do
+            local drop = false
+            local ex = QS(db, e.id, "exclusiveTo")
+            if type(ex) == "table" and e.st ~= "log" and e.st ~= "done" then
+                local mine = type(QS(db, e.id, "requiredRaces")) == "number" and QS(db, e.id, "requiredRaces") > 0
+                for _, o in ipairs(ex) do
+                    local oe = have[o]
+                    if oe and not oe.dropped and Title(db, o) == Title(db, e.id) then
+                        local omine = type(QS(db, o, "requiredRaces")) == "number" and QS(db, o, "requiredRaces") > 0
+                        if oe.st == "log" or oe.st == "done" or (omine and not mine) or (omine == mine and o < e.id) then drop = true end
+                    end
+                end
+            end
+            if drop then e.dropped = true else keep[#keep + 1] = e end
+        end
+        out = keep
     end
     for _, e in ipairs(out) do e.title = TitleT(db, e.id) end
     -- 던전 안에서 받는 퀘 (받음 · 다 함은 빼고)
@@ -2001,3 +2037,127 @@ function ns.DQRouteButton(bb, key, nGet)
     rbtn:SetScript("OnClick", function() RouteView(bb, key) end)
     rbtn:SetShown((nGet or 0) > 0)
 end
+
+----------------------------------------------------------------------
+-- 새 던전 입구 자리 (자료가 없는 곳): ① 한 번 들어가면 들어가기 직전 자리를 기억 ② 게임 지도의 던전 표시에서 이름으로 찾기
+--   ns.DQEntrance(key) → 지도, x, y (0~100) · 자리를 모르고 지역만 알면 지도만
+----------------------------------------------------------------------
+ns.DQ_ENT_ZONE = { excavationsite = 1437, alcazprison = 1445 }   -- 이름으로 확실한 지역만 (저습지 · 먼지진흙 습지대의 알카즈 섬)
+-- 지금 자리를 지역 지도 기준으로: { m, x, y }
+function ns.DQHere()
+    local m = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local p = m and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(m, "player")
+    if not p then return end
+    local x, y = p.x * 100, p.y * 100
+    local wc, wx, wy = WPos(m, x, y)
+    local z = m
+    for _ = 1, 4 do
+        local info = C_Map.GetMapInfo and C_Map.GetMapInfo(z)
+        if not info or info.mapType == 3 or not info.parentMapID or info.parentMapID == 0 then break end
+        z = info.parentMapID
+    end
+    local zi = C_Map.GetMapInfo and C_Map.GetMapInfo(z)
+    if z ~= m and zi and zi.mapType == 3 and wc and C_Map.GetMapPosFromWorldPos then
+        local ok, _, pos = pcall(C_Map.GetMapPosFromWorldPos, wc, CreateVector2D(wx, wy), z)
+        if ok and pos and pos.x > 0 and pos.x < 1 and pos.y > 0 and pos.y < 1 then return { z, pos.x * 100, pos.y * 100 } end
+    end
+    return { m, x, y }
+end
+-- 게임 지도의 던전 표시를 한 번 훑어요 (두 대륙의 지역 지도 전부) · 이름 → { m, x, y }
+function ns.DQEntScan()
+    if ns.dqEntIdx then return ns.dqEntIdx end
+    local idx, n, api = {}, 0, {}
+    local function Put(name, m, pos)
+        if type(name) == "string" and name ~= "" and pos and pos.x then
+            local k = Norm(name)
+            if not idx[k] then idx[k] = { m, pos.x * 100, pos.y * 100 }; n = n + 1 end
+        end
+    end
+    local maps = {}
+    for _, cm in ipairs({ 1414, 1415 }) do
+        local ok, ch = pcall(C_Map.GetMapChildrenInfo, cm, 3, true)
+        if ok and type(ch) == "table" then for _, i in ipairs(ch) do maps[#maps + 1] = i.mapID end end
+    end
+    for _, m in ipairs(maps) do
+        if C_EncounterJournal and C_EncounterJournal.GetDungeonEntrancesForMap then
+            local ok, list = pcall(C_EncounterJournal.GetDungeonEntrancesForMap, m)
+            if ok and type(list) == "table" then api.ej = true; for _, e in ipairs(list) do Put(e.name, m, e.position) end end
+        end
+        if C_AreaPoiInfo and C_AreaPoiInfo.GetAreaPOIForMap and C_AreaPoiInfo.GetAreaPOIInfo then
+            local ok, ids = pcall(C_AreaPoiInfo.GetAreaPOIForMap, m)
+            if ok and type(ids) == "table" then
+                api.poi = true
+                for _, id in ipairs(ids) do
+                    local ok2, info = pcall(C_AreaPoiInfo.GetAreaPOIInfo, m, id)
+                    if ok2 and type(info) == "table" then Put(info.name, m, info.position) end
+                end
+            end
+        end
+    end
+    ns.dqEntIdx = idx
+    -- 점검용: 무엇을 찾았는지 저장 (르엘이 저장 파일로 확인)
+    if ns.db then
+        local names = {}
+        for k in pairs(idx) do if #names < 60 then names[#names + 1] = k end end
+        ns.db.dqEntScan = { maps = #maps, n = n, ej = api.ej or false, poi = api.poi or false, names = names }
+    end
+    return idx
+end
+function ns.DQEntrance(key)
+    local learned = ns.db and ns.db.dqEntLearn and ns.db.dqEntLearn[key]
+    if learned and learned[1] and learned[2] then return learned[1], learned[2], learned[3] end
+    -- Questie 가 아는 던전 입구 (알카즈 감옥 등 새 던전도 들어 있어요)
+    local ZD = Mod("ZoneDB")
+    if ZD and ZD.GetDungeonLocation then
+        for _, a in ipairs(AreasFor(key)) do
+            local okZ, loc = pcall(ZD.GetDungeonLocation, ZD, a)
+            local p = okZ and type(loc) == "table" and loc[1]
+            if type(p) == "table" and p[1] and type(p[2]) == "number" and p[2] > 0 then
+                local ui = UiOf(p[1])
+                if ui then return ui, p[2], p[3] end
+            end
+        end
+    end
+    local d = DungeonInfo(key)
+    if d then
+        local ok, idx = pcall(ns.DQEntScan)
+        if ok and type(idx) == "table" then
+            for _, nm in ipairs({ d.ko, d.en }) do
+                local k = Norm(nm)
+                local hit = k ~= "" and idx[k]
+                if not hit and k ~= "" then
+                    for ik, v in pairs(idx) do if (#k >= 9 and ik:find(k, 1, true)) or (#ik >= 12 and k:find(ik, 1, true)) then hit = v; break end end
+                end
+                if hit then return hit[1], hit[2], hit[3] end
+            end
+        end
+    end
+    return ns.DQ_ENT_ZONE[key]
+end
+-- 밖에서 2초마다 자리를 적어 두고, 던전에 들어가면 그 자리를 입구로 기억해요 (자료 없는 던전만)
+C_Timer.NewTicker(2, function()
+    if IsInInstance and select(1, IsInInstance()) then return end
+    local ok, h = pcall(ns.DQHere)
+    if ok and h then ns.dqLastOut = h end
+end)
+ns.dqEntF = CreateFrame("Frame")
+ns.dqEntF:RegisterEvent("PLAYER_ENTERING_WORLD")
+ns.dqEntF:SetScript("OnEvent", function()
+    C_Timer.After(1, function()
+        if not (ns.db and IsInInstance and select(1, IsInInstance()) and ns.dqLastOut and GetInstanceInfo) then return end
+        local inst = select(8, GetInstanceInfo())
+        local LD = _G.LeelMapDungeonData or (ns.LD and ns.LD())
+        for _, d in ipairs(LD and LD.dungeons or {}) do
+            if d.inst and d.inst == inst then
+                local e = ns.BIS_ENTRANCE and ns.BIS_ENTRANCE[d.key]
+                if not (e and e[2]) then
+                    ns.db.dqEntLearn = ns.db.dqEntLearn or {}
+                    local was = ns.db.dqEntLearn[d.key]
+                    ns.db.dqEntLearn[d.key] = { ns.dqLastOut[1], ns.dqLastOut[2], ns.dqLastOut[3] }
+                    if not was then print("|cfff2b3c2[" .. L("르엘 던전") .. "]|r " .. (L("%s 입구 자리를 기억했어요")):format(d.ko or d.key)) end
+                end
+            end
+        end
+        ns.dqLastOut = nil
+    end)
+end)

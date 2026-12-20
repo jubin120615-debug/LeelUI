@@ -2503,7 +2503,13 @@ function ns.BiSSunipBosses(key)
 end
 function ns.BiSEntrance(key)
     local e = ns.BIS_ENTRANCE[key]
-    if e then return e[1], e[2], e[3] end
+    if e and e[2] then return e[1], e[2], e[3] end
+    -- 자리 자료가 없는 던전: 들어가 본 자리 · 게임 지도의 던전 표시 · 아는 지역 (DungeonQuest.lua)
+    if ns.DQEntrance then
+        local okQ, qm, qx, qy = pcall(ns.DQEntrance, key)
+        if okQ and qm then return qm, qx, qy end
+    end
+    if e then return e[1] end
     -- 새 던전: 던전 지도(층)의 위 지도 = 입구가 있는 지역 (자리는 몰라요)
     local LD = _G.LeelMapDungeonData
     for _, d in ipairs(LD and LD.dungeons or {}) do

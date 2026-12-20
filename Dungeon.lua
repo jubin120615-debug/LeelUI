@@ -780,7 +780,12 @@ function BuildHome()
         local mm = hero.mm
         if mm and mm.zText then GameTooltip:AddLine(mm.zText, 1, 1, 1) end
         if mm and mm.dText then GameTooltip:AddLine(mm.dText, 0.7, 0.85, 1) end
-        GameTooltip:AddLine(L("누르면 큰 지도를 열고 입구에 핀을 꽂아요"), 0.75, 0.75, 0.75, true); GameTooltip:Show()
+        local em, ex = nil, nil
+        if selKey and ns.BiSEntrance then em, ex = ns.BiSEntrance(selKey) end
+        if ex then GameTooltip:AddLine(L("누르면 큰 지도를 열고 입구에 핀을 꽂아요"), 0.75, 0.75, 0.75, true)
+        elseif em then GameTooltip:AddLine(L("누르면 큰 지도에서 그 지역을 열어요"), 0.75, 0.75, 0.75, true) end
+        if not ex then GameTooltip:AddLine(L("던전에 한 번 들어가면 입구 자리를 기억해요"), 0.56, 0.86, 0.61, true) end
+        GameTooltip:Show()
     end)
     hero.loc:HookScript("OnLeave", function() GameTooltip:Hide() end)
     -- 지금 오른쪽 칸에 떠 있는 것 = 그 단추가 켜진 모양 (금테 · 밑줄)
@@ -853,7 +858,12 @@ function BuildHome()
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText(L("던전 입구"), 1, 0.82, 0)
         if self.zText then GameTooltip:AddLine(self.zText, 1, 1, 1) end
         if self.dText then GameTooltip:AddLine(self.dText, 0.7, 0.85, 1) end
-        GameTooltip:AddLine(L("누르면 큰 지도를 열고 입구에 핀을 꽂아요"), 0.75, 0.75, 0.75, true); GameTooltip:Show()
+        local em, ex = nil, nil
+        if selKey and ns.BiSEntrance then em, ex = ns.BiSEntrance(selKey) end
+        if ex then GameTooltip:AddLine(L("누르면 큰 지도를 열고 입구에 핀을 꽂아요"), 0.75, 0.75, 0.75, true)
+        elseif em then GameTooltip:AddLine(L("누르면 큰 지도에서 그 지역을 열어요"), 0.75, 0.75, 0.75, true) end
+        if not ex then GameTooltip:AddLine(L("던전에 한 번 들어가면 입구 자리를 기억해요"), 0.56, 0.86, 0.61, true) end
+        GameTooltip:Show()
     end)
     mm:SetScript("OnLeave", function() GameTooltip:Hide() end)
     local macc = 0
