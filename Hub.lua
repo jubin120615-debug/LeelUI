@@ -1001,6 +1001,9 @@ local MODULES = {
             { sec = 2, t = "toggle", label = "채널 칩", hl = "chips", hint = "[길드] [1. 공개] 글자를 작은 색 칩으로 (눌러서 말하기는 그대로)",
               get = function() return ns.ChatDB and ns.ChatDB().chips ~= false end,
               set = function(v) if ns.ChatDB then ns.ChatDB().chips = v and true or false end end, more = "새로 오는 글부터 바뀌어요." },
+            { sec = 2, t = "toggle", label = "주소 복사", hint = "디스코드 · 웹 주소가 하늘색으로 · 누르면 복사 칸이 떠요 (Ctrl+C)",
+              get = function() return ns.ChatDB and ns.ChatDB().url ~= false end,
+              set = function(v) if ns.ChatDB then ns.ChatDB().url = v and true or false end end, more = "새로 오는 글부터 바뀌어요." },
             { sec = 2, t = "toggle", label = "음성 채팅 칩", hint = "말하는 사람을 머리줄 오른쪽 분홍 칩으로 · 블리자드 기본 알림은 숨김",
               get = function() return ns.ChatDB and ns.ChatDB().voiceChip ~= false end,
               set = function(v) if ns.ChatDB then ns.ChatDB().voiceChip = v and true or false end; if ns.ChatVoiceQuiet then ns.ChatVoiceQuiet() end; if ns.ChatVoicePaint then ns.ChatVoicePaint() end end },
@@ -2149,6 +2152,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.110", "채팅 주소 복사", "디스코드 · 웹 주소를 누르면 복사 칸이 떠요 (Ctrl+C) · 귓말 창에서도 돼요" },
     { "1.3.109", "채집 길 추적 · 넘기기", "약초 ↔ 광물 추적 저절로 바꾸기 · 넘기기 단축키 · 노란 점이 잘 보이는 빈 고리 · ✓ 는 캔 자리만" },
     { "1.3.108", "던전 퀘 · 입구 보강", "진영 전용 던전 퀘가 빠지던 것 고침 · 새 던전 9곳 입구 자리 · 한 번 들어가면 입구를 기억해요" },
     { "1.3.107", "던전 퀘 길 다듬기", "「하기」도 자리 · 남은 목표를 알려줘요 · 순서는 던전 입구에서 끝나게 · 머리 단추 순서 정리" },

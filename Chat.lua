@@ -860,6 +860,10 @@ local function HookMessages(f)
         end
         local ok, t3 = pcall(Decorate, self, text)
         if ok and t3 then text = t3 end
+        if ns.ChatLinkify then      -- 디스코드 · 웹 주소를 누를 수 있게 (ChatLink.lua)
+            local ok4, t4 = pcall(ns.ChatLinkify, text)
+            if ok4 and t4 then text = t4 end
+        end
         return orig(self, text, ...)
     end
 end

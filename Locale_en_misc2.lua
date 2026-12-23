@@ -931,3 +931,10 @@ E["다른 파티에 들어가서 내 모집을 내렸어요"] = "Joined another 
 E["누르면 큰 지도에서 그 지역을 열어요"] = "Click to open that zone on the big map"
 E["던전에 한 번 들어가면 입구 자리를 기억해요"] = "Enter the dungeon once and the entrance spot is remembered"
 E["%s 입구 자리를 기억했어요"] = "Remembered the entrance of %s"
+
+-- 채팅 주소 복사 (ChatLink)
+E["주소 복사"] = "Copy links"
+E["디스코드 · 웹 주소가 하늘색으로 · 누르면 복사 칸이 떠요 (Ctrl+C)"] = "Discord and web links turn blue · click one for a copy box (Ctrl+C)"
+E["디스코드 주소"] = "Discord link"; E["유튜브 주소"] = "YouTube link"; E["웹 주소"] = "Web link"
+E["누르면 복사되고 저절로 닫혀요"] = "copies it, then this closes"
+E["복사했어요 · 브라우저에 Ctrl+V"] = "Copied · paste with Ctrl+V"

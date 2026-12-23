@@ -447,7 +447,7 @@ local function Build()
         b.fs:SetPoint("TOPLEFT", 13, -8)
         b.time = ns.Font(msg, 9, DIM)
         b:SetHyperlinksEnabled(true)
-        b:SetScript("OnHyperlinkEnter", function(s, link) GameTooltip:SetOwner(s, "ANCHOR_CURSOR"); pcall(GameTooltip.SetHyperlink, GameTooltip, link); GameTooltip:Show() end)
+        b:SetScript("OnHyperlinkEnter", function(s, link) if ns.ChatLinkParse and ns.ChatLinkParse(link) then return end; GameTooltip:SetOwner(s, "ANCHOR_CURSOR"); pcall(GameTooltip.SetHyperlink, GameTooltip, link); GameTooltip:Show() end)
         b:SetScript("OnHyperlinkLeave", function() GameTooltip:Hide() end)
         b:SetScript("OnHyperlinkClick", function(_, link, text, btn) if SetItemRef then pcall(SetItemRef, link, text, btn) end end)
         b:Hide(); b.time:Hide(); F.bub[i] = b
@@ -604,6 +604,10 @@ Paint = function()
         else
             bi = bi + 1; local b = F.bub[bi]; if not b then break end
             b.fs:SetWidth(maxW - 26); b.fs:SetText(l.x or "")
+            if ns.ChatLinkify and not Secret(l.x) then      -- 디스코드 · 웹 주소를 누를 수 있게
+                local okL, tL = pcall(ns.ChatLinkify, l.x, not l.me and Short(cv.name) or nil)
+                if okL and tL and tL ~= l.x then b.fs:SetText(tL) end
+            end
             local w, h = maxW - 26, 30
             if not Secret(l.x) then
                 local uw = b.fs.GetUnboundedStringWidth and b.fs:GetUnboundedStringWidth() or b.fs:GetStringWidth()
