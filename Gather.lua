@@ -96,33 +96,47 @@ end
 
 -- 지나온 곳 · 캔 곳 기억 (위치로 · 10분): 다시 짜도 회색 ✓ 그대로 · 새 길은 그 자리를 빼고 짜요
 local SPOT_SEC = 600
+local spotsT
 local function Spots()
     local d = DB(); d.spots = d.spots or {}
+    -- 추리기는 1초에 한 번만 (미니맵이 0.1초마다 불러요 · 훑는 길에서는 본 자리가 수백 곳)
+    if spotsT == time() then return d.spots end
+    spotsT = time()
     local now, keep = time(), {}
     for _, sp in ipairs(d.spots) do if now - (sp.t or 0) < SPOT_SEC then keep[#keep + 1] = sp end end
     d.spots = keep
     return keep
 end
-local function MarkDone(n, m)
+-- seen = true: 캔 게 아니라 「미니맵으로 훑어봤다」 (훑는 길) → 지도에 ✓ · 다시 나는 시계를 안 그려요
+local function MarkDone(n, m, seen)
     if not (n and n.wx) then return end
     m = m or route.map
     local now = time()
     for _, sp in ipairs(Spots()) do
-        if sp.m == m and sp.kind == n.kind and Dist(sp, n) < 25 then sp.t = now; return end
+        if sp.m == m and sp.kind == n.kind and Dist(sp, n) < 25 then
+            if seen and not sp.seen then return end      -- 캔 자리를 「봤음」으로 낮추지 않아요
+            sp.t = now
+            if not seen then sp.seen = nil end
+            return
+        end
     end
-    table.insert(DB().spots, { m = m, x = n.x, y = n.y, wx = n.wx, wy = n.wy, kind = n.kind, name = n.name, t = now })
+    table.insert(DB().spots, { m = m, x = n.x, y = n.y, wx = n.wx, wy = n.wy, kind = n.kind, name = n.name, t = now, seen = seen and true or nil })
 end
 -- 이 자리를 최근 (10분 안) 지나왔거나 캤나? → 그때 시각
-local function DoneAt(n, spots)
+-- only = true: 실제로 캔 자리만 (건너뛰거나 지나치기만 한 자리는 빼고) · 지도의 ✓ 표시용
+local function DoneAt(n, spots, only)
     if not (n and n.wx) then return end
     local r = n.db and 50 or 30
     local best
     for _, sp in ipairs(spots or Spots()) do
-        if sp.kind == n.kind and Dist(sp, n) < r and (not best or sp.t > best) then best = sp.t end
+        if sp.kind == n.kind and not (only and sp.seen) and Dist(sp, n) < r and (not best or sp.t > best) then best = sp.t end
     end
     return best
 end
 ns.GatherDoneAt = DoneAt
+ns.GatherRoute = function() return route end
+ns.GatherMe = Me
+ns.GatherWorld = World
 
 local function Record(kind, name)
     local m, x, y, wx, wy = Me()
@@ -146,20 +160,23 @@ local function Record(kind, name)
     else
         hit = { x = x, y = y, wx = wx, wy = wy, name = name, kind = kind, c = 1, t = now }
         list[#list + 1] = hit
-        if route.map == m and (DB().sel[m] or {})[name] ~= false then
+        if route.map == m and not route.sweep and (DB().sel[m] or {})[name] ~= false then
             local rep
             for i, r in ipairs(route.list) do if r.db and r.kind == kind and Dist(r, hit) < 40 then rep = i; break end end
             if rep then route.list[rep] = hit else InsertCheap(route.list, hit) end
         end
     end
+    if ns.GStatHit then pcall(ns.GStatHit, hit, m) end
+    if route.pick and route.map == m and Dist(route.pick, hit) < 50 then route.pick = nil end
     -- 길 위 정류장을 캤으면 체크 + 그다음으로 (지금 갈 곳 ~ 앞 5곳 · Questie 정류장은 근처 묶음 가운데라 넉넉히)
     if route.map == m and #route.list > 0 then
         local N = #route.list
         for k = 0, math.min(5, N - 1) do
             local i = (route.cur - 1 + k) % N + 1
             local st = route.list[i]
-            if st == hit or Dist(st, hit) < (st.db and 50 or MERGE_YD + 8) then
+            if not st.sweep and (st == hit or Dist(st, hit) < (st.db and 50 or MERGE_YD + 8)) then
                 st.done = now; MarkDone(st, m)
+                if ns.GStatHit and st ~= hit then pcall(ns.GStatHit, st, m) end
                 if route.oneway and i >= N then
                     ns.Print(L("도착! 출발 → 도착 길을 다 돌았어요."))
                     if ns.GatherStop then ns.GatherStop() end
@@ -174,7 +191,13 @@ local function Record(kind, name)
         if NearMode() and NearRebuild then
             hit.done = now
             for _, st in ipairs(route.list) do if Dist(st, hit) < (st.db and 50 or MERGE_YD + 8) then st.done = now end end
-            NearRebuild()
+            -- 캔 그 순간에 길 다시 짜기 + 창 · 지도 그리기가 한꺼번에 몰리면 툭 끊겨요 → 다음 프레임들에 나눠서
+            C_Timer.After(0, function()
+                if route.map ~= m then return end
+                NearRebuild()
+                if ns.GatherSplitRefresh then ns.GatherSplitRefresh() elseif Refresh then Refresh() end
+            end)
+            return
         end
     end
     if Refresh then Refresh() end
@@ -633,8 +656,22 @@ local function NearList(m, here)
     local now = time()
     local left, list = {}, {}
     local spots = Spots()
+    local held = {}
     for _, n in ipairs(Pick(m)) do
-        if not DoneAt(n, spots) then left[#left + 1] = n end
+        if not DoneAt(n, spots) then
+            -- 네 번 넘게 비고 한 번도 못 캔 자리는 빼요 (그것뿐이면 다시 넣어요)
+            if ns.GStatDrop and ns.GStatDrop(n, m) then held[#held + 1] = n else left[#left + 1] = n end
+        end
+    end
+    if #left == 0 then left = held end
+    -- 훑는 길: 자리마다 들르지 않고, 미니맵 원이 후보를 다 덮는 「꺾는 곳」 몇 군데만 지나가요 (GatherTrack.lua)
+    route.cand, route.sweep = nil, nil
+    if DB().sweep == true and ns.GatherSweepPts then      -- 기본은 꺼짐 (자리마다 들르는 길) · 켜기 = /채집길 훑기
+        local cand = {}
+        for _, n in ipairs(left) do cand[#cand + 1] = n end
+        if left ~= held then for _, n in ipairs(held) do cand[#cand + 1] = n end end   -- 훑을 때는 허탕 잦은 자리도 같이 봐요
+        local okS, pts = pcall(ns.GatherSweepPts, cand, m)
+        if okS and type(pts) == "table" and #pts > 0 then route.cand, route.sweep, left = cand, true, pts end
     end
     local hx, hy
     if here then
@@ -642,6 +679,7 @@ local function NearList(m, here)
         if okF and type(f) == "number" and not Secret(f) then hx, hy = math.cos(f), math.sin(f) end
         if hx and DB().dir == -1 then hx, hy = -hx, -hy end
     end
+    if ns.GStatPen then for _, n in ipairs(left) do n._pen = ns.GStatPen(n, m) end end
     local cur = here or left[1]
     while cur and #left > 0 do
         local bi, bs = 1, math.huge
@@ -652,6 +690,7 @@ local function NearList(m, here)
                 local c = ((n.wx - cur.wx) * hx + (n.wy - cur.wy) * hy) / dd      -- 1 = 앞 · -1 = 뒤
                 sc = dd * (1 + 0.3 * (1 - c))
             end
+            if n._pen then sc = sc * n._pen end     -- 허탕이 잦은 자리는 뒤로 (점수는 위에서 한 번만 계산)
             if sc < bs then bi, bs = i, sc end
         end
         local nx = table.remove(left, bi)
@@ -660,6 +699,8 @@ local function NearList(m, here)
         cur = nx
         list[#list + 1] = cur
     end
+    -- 미니맵에서 고리를 눌러 고른 자리: 맨 먼저
+    if route.pick then table.insert(list, 1, route.pick) end
     return list
 end
 NearRebuild = function()
@@ -668,6 +709,19 @@ NearRebuild = function()
     local mm, _, _, wx, wy = Me()
     local here = (mm == m and wx) and { wx = wx, wy = wy } or nil
     route.list, route.cur = NearList(m, here), 1
+end
+ns.GatherMarkDone = MarkDone
+ns.GatherSweepAdvance = function()
+    if not route.map then return end
+    NearRebuild()
+    if ns.GatherSplitRefresh then ns.GatherSplitRefresh() elseif Refresh then Refresh() end
+end
+-- 미니맵 고리를 눌러 그 자리로 (캐거나 닿거나 건너뛰면 훑는 길로 돌아와요)
+ns.GatherPick = function(node)
+    if not (route.map and node and node.wx) then return end
+    route.pick = { x = node.x, y = node.y, wx = node.wx, wy = node.wy, kind = node.kind, name = node.name, also = node.also, req = node.req, db = true, picked = true }
+    NearRebuild()
+    if Refresh then Refresh() end
 end
 local Recommend   -- 아래에서 채워요 (추천 지역)
 local function Start(m)
@@ -707,6 +761,7 @@ function ns.GatherLvRebuild(force)
 end
 local function Stop()
     route.map, route.list, route.cur = nil, {}, 1
+    route.pick, route.cand, route.sweep = nil, nil, nil
     DB().active = nil
     DB().goZone = nil
     if Refresh then Refresh() end
@@ -966,8 +1021,8 @@ local function DrawMap(fast)
         p.node = n
         local x, y = P(n)
         p:ClearAllPoints(); p:SetPoint("CENTER", child, "TOPLEFT", x, y)
-        local k = n.kind == "ore" and ORE or HERB
-        local doneT = active and DoneAt(n, spotsNow)
+        local k = (n.sweep and PINK) or (n.kind == "ore" and ORE or HERB)
+        local doneT = active and not n.sweep and not n.picked and DoneAt(n, spotsNow, true)     -- 훑는 곳 · 눌러 고른 곳은 「지나옴」 표시를 안 해요
         local passed = active and (i < route.cur or doneT)
         p:Clock(passed and doneT or nil)
         local d = active and (i - route.cur) or 99      -- 0 = 지금 갈 곳 · 1 · 2 = 그다음
@@ -991,7 +1046,7 @@ local function DrawMap(fast)
         else
             -- 나머지: 잎 / 보석 모양 (방금 캔 곳은 흐리게)
             p:SetSize(12, 12)
-            p.shape:Show(); p.shape:SetTexture(MEDIA .. (n.kind == "ore" and "g_gem" or "g_leaf"))
+            p.shape:Show(); p.shape:SetTexture(MEDIA .. ((n.sweep and "circle") or (n.kind == "ore" and "g_gem" or "g_leaf")))
             -- 멀리 있는 차례(15곳 뒤)는 흐리게: 지금 따라갈 부분만 또렷
             local far = active and d > 15
             p:SetSize(far and 9 or 12, far and 9 or 12)
@@ -1035,6 +1090,7 @@ local function DrawMap(fast)
         for _, n in ipairs(list) do inList[n] = true end
         local now = time()
         local function Done(n)
+            if n.seen then return end      -- 건너뛰거나 지나치기만 한 자리는 큰 지도에 안 그려요 (캔 자리만 ✓)
             if inList[n] or not n.x then return end
             if not proj and n.m and n.m ~= m then return end
             for _, o in ipairs(list) do if o.kind == n.kind and o.wx and n.wx and Dist(o, n) < 25 then return end end
@@ -1046,9 +1102,16 @@ local function DrawMap(fast)
             p:ClearAllPoints(); p:SetPoint("CENTER", child, "TOPLEFT", x, y)
             p.glow:Hide(); p.n:SetText(""); p.shape:Hide(); p.ring:Hide()
             p:SetSize(9, 9)
-            p.dot:Show(); p.dot:ClearAllPoints(); p.dot:SetAllPoints(); p.dot:SetVertexColor(0.5, 0.5, 0.5, 0.75)
-            p.chk:Show(); p.chk:SetVertexColor(1, 1, 1, 0.9)
-            p:Clock(n.t)
+            if n.seen then
+                -- 훑어보기만 한 자리: 흐린 빈 고리 (✓ · 시계 없음) · 캔 자리만 ✓
+                local k = n.kind == "ore" and ORE or HERB
+                p.dot:Hide(); p.chk:Hide(); p:Clock(nil)
+                p.shape:Show(); p.shape:SetTexture(MEDIA .. "ring_thin"); p.shape:SetVertexColor(k[1], k[2], k[3], 0.35)
+            else
+                p.dot:Show(); p.dot:ClearAllPoints(); p.dot:SetAllPoints(); p.dot:SetVertexColor(0.5, 0.5, 0.5, 0.75)
+                p.chk:Show(); p.chk:SetVertexColor(1, 1, 1, 0.9)
+                p:Clock(n.t)
+            end
             p:SetFrameLevel(wm.ov:GetFrameLevel() + 1)
             p:Show()
         end
@@ -1420,7 +1483,7 @@ local function MakeHud()
     hud.sk = Btn(hud, BW, "건너뛰기", false)
     hud.sk:SetHeight(30); Icon(hud.sk, "g_skip", 12); Tone(hud.sk, true)
     hud.sk:SetScript("OnClick", function() ns.GatherSkip() end)
-    hud.sk:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(L("이 자리 넘기기")); GameTooltip:AddLine(L("캐기 어려운 곳이면 다음 정류장으로 바로 가요"), 0.8, 0.8, 0.8); GameTooltip:AddLine(L("단축키: 게임 설정 › 단축키 › 애드온 › 르엘 UI"), 0.6, 0.6, 0.6); GameTooltip:Show() end)
+    hud.sk:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(L("이 자리 넘기기")); GameTooltip:AddLine(L("캐기 어려운 곳이면 다음 정류장으로 바로 가요"), 0.8, 0.8, 0.8); GameTooltip:AddLine(L("단축키: 르엘 UI 설정 › 채집 길에서 정해요"), 0.6, 0.6, 0.6); GameTooltip:Show() end)
     hud.sk:SetScript("OnLeave", function() GameTooltip:Hide() end)
     hud.go = Btn(hud, BW, "출발", false)
     hud.go:SetHeight(30); Icon(hud.go, "g_stop", 10)
@@ -1620,11 +1683,17 @@ do
         local nxt = route.list[route.cur % #route.list + 1]
         local gathered = adv.gathered and GetTime() - adv.gathered < 1 and d < GATHER_YD
         adv.gathered = nil
-        if gathered or d < REACH_YD or (nxt and d > 60 and Dist(me, nxt) < d * 0.5 and Dist(me, nxt) < 80) then
+        local reach = tgt.sweep and 25 or REACH_YD       -- 훑는 길의 꺾는 곳은 근처만 지나가도 돼요
+        if gathered or d < reach or (nxt and not tgt.picked and not tgt.sweep and d > 60 and Dist(me, nxt) < d * 0.5 and Dist(me, nxt) < 80) then
             if route.oneway and route.cur >= #route.list then
                 ns.Print(L("도착! 출발 → 도착 길을 다 돌았어요.")); Stop(); return
             end
-            MarkDone(tgt, route.map)
+            -- 닿았는데 안 캤으면 「허탕 후보」 (40초 안에 캐면 취소)
+            if tgt.picked then route.pick = nil end
+            if not tgt.sweep then
+                if not gathered and d < REACH_YD and ns.GStatArrive then pcall(ns.GStatArrive, tgt, route.map) end
+                MarkDone(tgt, route.map, not gathered)      -- 닿기만 한 자리는 ✓ 없이 (캐면 그때 ✓)
+            else for _, c in ipairs(tgt.cover or {}) do MarkDone(c, route.map, true) end end
             if NearMode() then tgt.done = time(); NearRebuild()
             else route.cur = route.cur % #route.list + 1 end
             -- 길 다시 짜기와 그리기를 다른 프레임에 나눠서 (한 번에 몰리면 툭 끊겨요)
@@ -1634,18 +1703,27 @@ do
     ns.GatherDidGather = function() adv.gathered = GetTime() end
 end
 -- 건너뛰기: 캐기 어려운 자리는 넘기고 다음 정류장으로
-function ns.GatherSkip()
+function ns.GatherSkip(quiet)
     if not route.map or #route.list == 0 then return end
     local n = route.list[route.cur]
     if route.oneway and route.cur >= #route.list then ns.Print(L("도착! 출발 → 도착 길을 다 돌았어요.")); Stop(); return end
-    if n then MarkDone(n, route.map) end
+    -- 미니맵에 보일 만큼 가까이서 넘겼으면 허탕으로 적어요 (멀리서 넘긴 건 안 적어요)
+    if n and n.picked then route.pick = nil end
+    if n and n.sweep then for _, c in ipairs(n.cover or {}) do MarkDone(c, route.map, true) end end
+    if n and n.wx and ns.GStatMiss and not n.sweep then
+        local mm, _, _, wx, wy = Me()
+        -- 미니맵 안에 들어와 있던 자리를 넘겼을 때만 (노란 점이 없는 걸 보고 넘긴 것)
+        local rng = ns.GatherTrackRange and ns.GatherTrackRange() or 120
+        if mm == route.map and wx and Dist({ wx = wx, wy = wy }, n) < rng then pcall(ns.GStatMiss, n, route.map) end
+    end
+    if n and not n.sweep then MarkDone(n, route.map, true) end      -- 건너뛴 자리는 ✓ 없이
     if NearMode() then if n then n.skip = time() end; NearRebuild()
     else route.cur = route.cur % #route.list + 1 end
     local nx = route.list[route.cur]
-    ns.Print(("%s %s → %s"):format(L("넘겼어요:"), ShowName(n), ShowName(nx)))
+    if quiet ~= true then ns.Print(("%s %s → %s"):format(L("넘겼어요:"), ShowName(n), ShowName(nx))) end
     Refresh()
 end
-_G.LeelUI_GatherSkip = ns.GatherSkip
+_G.LeelUI_GatherSkip = function() ns.GatherSkip() end
 _G.BINDING_NAME_LEELUI_GATHERSKIP = "채집 길: 이 자리 건너뛰기"
 
 -- 추천 지역: 내 숙련도로 오를 확률이 높은 지역 (Questie 자리 · 숙련도 색)
@@ -1760,7 +1838,13 @@ local function PaintHud()
     local N = #route.list
     local len = LoopLen(route.list)
     if near then
-        hud.s1:SetText(active and ("%s · %s %d%s"):format(L("가까운 곳부터"), L("남은"), N, L("곳")) or L("가까운 곳부터"))
+        if active and route.sweep then
+            local left = 0
+            for _, c in ipairs(route.cand or {}) do if not c.seenT then left = left + 1 end end
+            hud.s1:SetText(("%s · %s %d%s"):format(L("훑는 길"), L("볼 자리"), left, L("곳")))
+        else
+            hud.s1:SetText(active and ("%s · %s %d%s"):format(L("가까운 곳부터"), L("남은"), N, L("곳")) or L("가까운 곳부터"))
+        end
         hud.s1r:SetText("")
     else
         hud.s1:SetText(active and ("%s · %s %d/%d"):format(L("길"), L("정류장"), route.cur, N) or L("길"))
@@ -2022,13 +2106,28 @@ local function MMDot(i)
     d.ce = d:CreateTexture(nil, "ARTWORK", nil, 5); d.ce:SetTexture(MEDIA .. "circle"); d.ce:SetSize(10, 10); d.ce:SetPoint("CENTER"); d.ce:SetVertexColor(0.12, 0.08, 0.03, 1)
     d.cc = d:CreateTexture(nil, "ARTWORK", nil, 6); d.cc:SetTexture(MEDIA .. "circle"); d.cc:SetSize(7.5, 7.5); d.cc:SetPoint("CENTER")
     function d:Pulse(on, c)
-        self.pr:SetShown(on); self.pp:SetShown(on); self.ce:SetShown(on); self.cc:SetShown(on)
+        -- 가운데 점은 그리지 않아요: 게임이 찍는 노란 점 (추적) 이 고리 안에 그대로 보여야 해요
+        self.pr:SetShown(on); self.pp:SetShown(on); self.ce:Hide(); self.cc:Hide()
         if on then
             self.pr:SetVertexColor(c[1], c[2], c[3], 0.55); self.pp:SetVertexColor(c[1], c[2], c[3], 1); self.cc:SetVertexColor(c[1], c[2], c[3], 1)
             if not self.ppA:IsPlaying() then self.ppA:Play() end
         else self.ppA:Stop() end
     end
     d:Pulse(false)
+    -- 고리 누르기 = 그 자리로 안내 (마우스를 올리는 건 그대로 통과: 게임의 노란 점 풍선말이 보여야 해요)
+    d:SetScript("OnMouseUp", function(self, btn)
+        if btn == "LeftButton" and self.node and ns.GatherPick then ns.GatherPick(self.node) end
+    end)
+    d:EnableMouse(false)
+    function d:Clickable(node)
+        self.node = node
+        local on = node ~= nil
+        if self.clk ~= on then
+            self.clk = on
+            self:EnableMouse(on)
+            if on and self.SetMouseMotionEnabled then pcall(self.SetMouseMotionEnabled, self, false) end
+        end
+    end
     mm.dots[i] = d
     return d
 end
@@ -2091,8 +2190,15 @@ mmF:SetScript("OnUpdate", function(_, el)
                 if behind then l:SetColorTexture(1, 1, 1, 0.3); l:SetThickness(1.5)
                 elseif far then l:SetColorTexture(PINK[1], PINK[2], PINK[3], 0.3); l:SetThickness(1.5)
                 else l:SetColorTexture(PINK[1], PINK[2], PINK[3], 0.95); l:SetThickness(2.5) end
-                l:SetStartPoint("CENTER", Minimap, x0, y0); l:SetEndPoint("CENTER", Minimap, x1, y1)
-                l:Show()
+                -- 선은 고리 바깥에서 멈춰요 (고리 안 = 게임의 노란 점 자리 · 선이 점을 가로지르지 않게)
+                local ldx, ldy = x1 - x0, y1 - y0
+                local ll = math.sqrt(ldx * ldx + ldy * ldy)
+                if ll > 24 then
+                    local ux, uy = ldx / ll, ldy / ll
+                    x0, y0, x1, y1 = x0 + ux * 10, y0 + uy * 10, x1 - ux * 10, y1 - uy * 10
+                    l:SetStartPoint("CENTER", Minimap, x0, y0); l:SetEndPoint("CENTER", Minimap, x1, y1)
+                    l:Show()
+                else l:Hide() end
             end
         end
     end
@@ -2103,44 +2209,86 @@ mmF:SetScript("OnUpdate", function(_, el)
         local dist = math.sqrt(sx * sx + sy * sy)
         if dist < px * 0.94 then
             d:ClearAllPoints(); d:SetPoint("CENTER", Minimap, "CENTER", sx, sy)
-            local k = n.kind == "ore" and ORE or HERB
+            local k = (n.sweep and PINK) or (n.kind == "ore" and ORE or HERB)
             local isCur = i == route.cur
             d.n:SetText("")
+            d:Clickable(nil)
+            if n.sweep then
+                -- 훑는 길의 꺾는 곳: 분홍 작은 점 (지금 갈 곳은 분홍 숨쉬는 고리)
+                d:Pulse(isCur, PINK)
+                d.ring:Hide(); d.dot:Hide()
+                d.shape:SetShown(not isCur)
+                d.shape:SetTexture(MEDIA .. "circle"); d.shape:SetVertexColor(PINK[1], PINK[2], PINK[3], 0.9)
+                d:SetSize(isCur and 30 or 5, isCur and 30 or 5); d:SetFrameLevel(Minimap:GetFrameLevel() + 8)
+            else
             d:Pulse(isCur, k)
             if isCur then
                 d.shape:Hide(); d.ring:Hide(); d.dot:Hide()
                 d:SetSize(30, 30); d:SetFrameLevel(Minimap:GetFrameLevel() + 10)
             elseif i < route.cur then
-                d.shape:Hide(); d.ring:Hide(); d.dot:Show()
-                d.dot:SetVertexColor(0.5, 0.5, 0.5, 0.6); d:SetSize(8, 8); d:SetFrameLevel(Minimap:GetFrameLevel() + 8)
-            else
+                -- 지나온 정류장: 속이 빈 작은 회색 고리 (게임의 노란 점을 가리지 않게)
                 d.ring:Hide(); d.dot:Hide(); d.shape:Show()
-                d.shape:SetTexture(MEDIA .. (n.kind == "ore" and "g_gem" or "g_leaf"))
-                d.shape:SetVertexColor(k[1], k[2], k[3], Fresh(n) == 0 and 0.5 or 1)
-                d:SetSize(11, 11); d:SetFrameLevel(Minimap:GetFrameLevel() + 9)
+                d.shape:SetTexture(MEDIA .. "ring_thin"); d.shape:SetVertexColor(0.6, 0.6, 0.6, 0.5)
+                d:SetSize(12, 12); d:SetFrameLevel(Minimap:GetFrameLevel() + 8)
+            else
+                -- 빈 고리로 (속이 찬 그림이면 게임의 노란 점을 가려요)
+                d.ring:Hide(); d.dot:Hide(); d.shape:Show()
+                d.shape:SetTexture(MEDIA .. "ring_thin")
+                -- 지금 추적이 꺼진 종류는 흐리게 (노란 점이 안 뜨는 쪽이에요)
+                local off = ns.gatherTrackKind and ns.gatherTrackKind ~= n.kind
+                d.shape:SetVertexColor(k[1], k[2], k[3], (off and 0.35) or (Fresh(n) == 0 and 0.5) or 1)
+                d:SetSize(16, 16); d:SetFrameLevel(Minimap:GetFrameLevel() + 9)
+            end
             end
             d:Show()
         else d:Hide() end
     end
-    -- 지나온 곳 · 방금 캔 곳 (10분): 길에서 빠져도 회색 점으로 보여줘요
+    -- 훑는 길: 아직 안 본 후보 자리 = 빈 고리 (누르면 그 자리로) · 지금 추적이 꺼진 종류는 흐리게
     local j = #route.list
+    if route.sweep and route.cand then
+        for _, n in ipairs(route.cand) do
+            if n.wx and not n.seenT then
+                local sx, sy = -(n.wy - wy), n.wx - wx
+                if rot then sx, sy = sx * c - sy * sn, sx * sn + sy * c end
+                sx, sy = sx / rad * px, sy / rad * px
+                if math.sqrt(sx * sx + sy * sy) < px * 0.94 then
+                    j = j + 1
+                    local d = MMDot(j)
+                    d:Pulse(false); d.n:SetText(""); d.ring:Hide(); d.dot:Hide(); d.shape:Show()
+                    local k = (n.sweep and PINK) or (n.kind == "ore" and ORE or HERB)
+                    local off = ns.gatherTrackKind and ns.gatherTrackKind ~= n.kind
+                    d.shape:SetTexture(MEDIA .. "ring_thin"); d.shape:SetVertexColor(k[1], k[2], k[3], off and 0.35 or 1)
+                    d:SetSize(16, 16); d:SetFrameLevel(Minimap:GetFrameLevel() + 9)
+                    d:ClearAllPoints(); d:SetPoint("CENTER", Minimap, "CENTER", sx, sy)
+                    d:Clickable(n)
+                    d:Show()
+                end
+            end
+        end
+    end
+    -- 지나온 곳 · 방금 캔 곳 (10분): 길에서 빠져도 회색 점으로 보여줘요
     for _, sp in ipairs(Spots()) do
         if sp.m == route.map and sp.wx then
-            local near = false
-            for _, n in ipairs(route.list) do if n.kind == sp.kind and n.wx and Dist(n, sp) < 25 then near = true; break end end
+            -- 먼저 미니맵 안에 들어오는지 (대부분은 밖이라 여기서 끝나요) → 그다음에만 길 정류장과 겹치는지
+            local sx, sy = -(sp.wy - wy), sp.wx - wx
+            local inR = sx * sx + sy * sy < rad * rad
+            local near = not inR
+            if inR then
+                for _, n in ipairs(route.list) do if n.kind == sp.kind and n.wx and Dist(n, sp) < 25 then near = true; break end end
+            end
             if not near then
-                local sx, sy = -(sp.wy - wy), sp.wx - wx
                 if rot then sx, sy = sx * c - sy * sn, sx * sn + sy * c end
                 sx, sy = sx / rad * px, sy / rad * px
                 if math.sqrt(sx * sx + sy * sy) < px * 0.94 then
                     j = j + 1
                     local d = MMDot(j)
                     d:Pulse(false); d.n:SetText("")
-                    d.shape:Hide(); d.ring:Show(); d.dot:Show()
+                    -- 속이 빈 고리로: 넘긴 자리에 채집물이 떠 있으면 노란 점이 그대로 보여야 해요
+                    d.ring:Hide(); d.dot:Hide(); d.shape:Show()
                     local k = sp.kind == "ore" and ORE or HERB
-                    d.ring:SetVertexColor(k[1], k[2], k[3], 0.55)
-                    d.dot:SetVertexColor(0.55, 0.55, 0.55, 0.85)
-                    d:SetSize(9, 9); d:SetFrameLevel(Minimap:GetFrameLevel() + 8)
+                    d.shape:SetTexture(MEDIA .. "ring_thin"); d.shape:SetVertexColor(k[1], k[2], k[3], 0.4)
+                    d:SetSize(14, 14); d:SetFrameLevel(Minimap:GetFrameLevel() + 8)
+                    d:Clickable(sp)      -- 본 자리도 누르면 갈 수 있어요 (노란 점이 떠 있을 때)
                     d:ClearAllPoints(); d:SetPoint("CENTER", Minimap, "CENTER", sx, sy)
                     d:Show()
                 end
@@ -2268,12 +2416,12 @@ local function MakeRadar()
             if u * u + v * v < 0.94 and i >= route.cur then
                 shown = shown + 1
                 local d = RadarDot(shown)
-                local k = n.kind == "ore" and ORE or HERB
+                local k = (n.sweep and PINK) or (n.kind == "ore" and ORE or HERB)
                 local x, y = S(u, v)
                 local big = i == route.cur
                 d:SetSize((big and 22 or 15) * IS, (big and 22 or 15) * IS)
                 d:ClearAllPoints(); d:SetPoint("CENTER", self, "CENTER", x, y)
-                d.shape:SetTexture(MEDIA .. (n.kind == "ore" and "g_gem" or "g_leaf"))
+                d.shape:SetTexture(MEDIA .. ((n.sweep and "circle") or (n.kind == "ore" and "g_gem" or "g_leaf")))
                 -- 가장자리로 갈수록 살짝 흐리게 (테두리 원 대신)
                 local edge = math.sqrt(u * u + v * v)
                 local fa = edge > 0.7 and math.max(0.35, 1 - (edge - 0.7) * 2.6) or 1
@@ -2445,7 +2593,13 @@ local function Beacon()
     if not (n and On() and DB().beacon == true and BeaconOK()) then BeaconClear() return end
     -- 500m 안이면 게임 길잡이 핀을 꽂아요 (예전 150m → 더 멀리서도 곡괭이 · 삽이 보이게) · 그보다 멀면 핀 없이
     local mm, _, _, wx, wy = Me()
-    if not (mm == route.map and wx and Dist(n, { wx = wx, wy = wy }) < 500) then BeaconClear() return end
+    local bd = (mm == route.map and wx) and Dist(n, { wx = wx, wy = wy }) or nil
+    if not (bd and bd < 500) then BeaconClear() return end
+    -- 노란 점이 보일 거리 안에 오면 핀을 뽑아요: 게임 핀 (노란 마름모) 이 미니맵에서 채집물의 노란 점을 가려요
+    --   (나갔다 들어올 때 깜빡이지 않게 20m 더 나가야 다시 꽂아요)
+    local tr = (ns.GatherTrackRange and ns.GatherTrackRange() or 105) + 10      -- 노란 점이 보이는 거리 (미니맵 반지름)
+    if bd < tr then bc.near = true elseif bd > tr + 20 then bc.near = false end
+    if bc.near and not n.sweep then BeaconClear() return end       -- 훑는 곳은 채집물 자리가 아니라서 핀을 그대로 둬요 (방향 표시)
     local key = route.map .. ":" .. route.cur .. ":" .. ("%.4f,%.4f"):format(n.x or 0, n.y or 0)
     if key == bc.key then return end
     if not bc.mine and C_SuperTrack.GetSuperTrackedQuestID then
@@ -2458,6 +2612,7 @@ local function Beacon()
     if not ok then return end
     pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
     bc.mine, bc.key, bc.kind = true, key, n.kind
+    bc.sweep = n.sweep and true or false
     DB().wpOurs = true
     if not bc.f then MakeSpark() end
     Tint(n.kind)
@@ -2486,7 +2641,7 @@ bt:SetScript("OnUpdate", function(_, el)
     end
     local f = bc.f
     if not f then return end
-    if not (bc.mine and C_Navigation and C_Navigation.GetFrame) or DB().goZone then f:Hide() return end
+    if not (bc.mine and C_Navigation and C_Navigation.GetFrame) or DB().goZone or bc.sweep then f:Hide() return end   -- 훑는 곳에는 곡괭이 · 삽을 안 그려요
     local ok, nav = pcall(C_Navigation.GetFrame)
     local clamped = C_Navigation.WasClampedToScreen and select(2, pcall(C_Navigation.WasClampedToScreen))
     local d = C_Navigation.GetDistance and select(2, pcall(C_Navigation.GetDistance))
@@ -2596,6 +2751,13 @@ SlashCmdList.LEELGATHER = function(msg)
     if msg == "레이더" then
         ns.GatherRadarToggle()
         ns.Print(DB().radarOff and L("채집 레이더를 껐어요. 다시 켜기 = /채집길 레이더") or L("채집 레이더를 켰어요."))
+        return
+    end
+    if msg == "훑기" or msg == "sweep" then
+        DB().sweep = not (DB().sweep == true)
+        ns.Print(DB().sweep ~= true and L("훑는 길을 껐어요. 자리마다 들르는 길로 돌아가요.") or L("훑는 길을 켰어요. 미니맵이 후보를 다 덮게만 지나가요."))
+        route.pick = nil
+        if route.map then NearRebuild(); if Refresh then Refresh() end end
         return
     end
     if msg == "추천지도" then if ns.GatherDistDebug then ns.GatherDistDebug() end return end

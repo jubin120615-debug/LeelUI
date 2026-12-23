@@ -5,4 +5,7 @@
 	<Binding name="LEELUI_GATHERSKIP" category="ADDONS">
 		if LeelUI_GatherSkip then LeelUI_GatherSkip() end
 	</Binding>
+	<Binding name="LEELUI_GATHERTRACK" category="ADDONS">
+		if LeelUI_GatherTrack then LeelUI_GatherTrack() end
+	</Binding>
 </Bindings>

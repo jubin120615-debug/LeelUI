@@ -1470,6 +1470,12 @@ local MODULES = {
             { t = "bind", label = "드루이드 변신 단축키", hint = "채집 길 동안만 · 물속 = 바다표범 · 땅 = 치타 · 정류장 가까이 = 변신 풀기 (기본 F · 비우면 안 써요)",
               get = function() local k = ns.db.gather and ns.db.gather.formKey; if k == nil then k = "F" end; return k end,
               set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.formKey = v or ""; if ns.GatherFormApply then ns.GatherFormApply() end end },
+            { t = "bind", label = "이 자리 넘기기 단축키", hint = "갈 자리가 미니맵에 들어왔는데 노란 점이 안 보이면 이 키로 다음 자리로 · 미니맵 안에서 넘기면 허탕으로 적어요 (비우면 안 써요)",
+              get = function() return (GetBindingKey and GetBindingKey("LEELUI_GATHERSKIP")) or "" end,
+              set = function(v) if ns.GatherBindKey then ns.GatherBindKey("LEELUI_GATHERSKIP", v) end end },
+            { t = "bind", label = "약초 ↔ 광물 추적 바꾸기 단축키", hint = "평소엔 갈 자리에 맞춰 르엘이 바꿔요 · 직접 바꾸고 싶을 때 (비우면 안 써요)",
+              get = function() return (GetBindingKey and GetBindingKey("LEELUI_GATHERTRACK")) or "" end,
+              set = function(v) if ns.GatherBindKey then ns.GatherBindKey("LEELUI_GATHERTRACK", v) end end },
             { t = "toggle", label = "투명 레이더", hint = "길을 따라갈 때 캐릭터 둘레에 크게 · 마우스 통과 · 위 = 보는 쪽 · 단축키 (게임 단축키 › 애드온 › 르엘 UI) · /채집길 레이더",
               get = function() return not (ns.db.gather and ns.db.gather.radar == false) end,
               set = function(v) ns.db.gather = ns.db.gather or {}; ns.db.gather.radar = v and true or false; ns.db.gather.radarOff = nil; if ns.GatherRefresh then ns.GatherRefresh() end end },
@@ -2143,6 +2149,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.109", "채집 길 추적 · 넘기기", "약초 ↔ 광물 추적 저절로 바꾸기 · 넘기기 단축키 · 노란 점이 잘 보이는 빈 고리 · ✓ 는 캔 자리만" },
     { "1.3.108", "던전 퀘 · 입구 보강", "진영 전용 던전 퀘가 빠지던 것 고침 · 새 던전 9곳 입구 자리 · 한 번 들어가면 입구를 기억해요" },
     { "1.3.107", "던전 퀘 길 다듬기", "「하기」도 자리 · 남은 목표를 알려줘요 · 순서는 던전 입구에서 끝나게 · 머리 단추 순서 정리" },
     { "1.3.106", "점검 자료 갱신", "BiS 세트 48개 · 하이잘 정상 / 지하 심굴 드랍 추가 · 장비 점수에 주문 관통 · 방어구 관통" },
@@ -3786,6 +3793,7 @@ ShowPane = function()
             local hintText = LabelOf(it.hint)
             r.hint:SetText(hintText)
             r.pill:EnableKeyboard(false); r.pill:SetScript("OnKeyDown", nil); r.pill:SetScript("OnMouseDown", nil); r.pill.capturing = nil
+            if r.del then r.del:Hide() end
             if it.t == "choice" then
                 r.pill.ar:Show()
                 r.pill:RegisterForClicks("LeftButtonUp")
@@ -3851,6 +3859,23 @@ ShowPane = function()
                 Stop()
                 r.pill:RegisterForClicks("LeftButtonUp", "RightButtonUp")
                 local function Save(k) Stop(); it.set(k); C_Timer.After(0, ShowPane) end
+                -- 지우기 단추 (×): 키가 정해져 있을 때만 알약 왼쪽에 (오른쪽 누르기로도 지워져요)
+                if not r.del then
+                    r.del = CreateFrame("Button", nil, r)
+                    r.del:SetSize(22, 22); r.del:SetPoint("RIGHT", r.pill, "LEFT", -6, 0)
+                    r.del.bg = ns.RoundRect(r.del, 11, { 0.23, 0.18, 0.17 }, "BACKGROUND")
+                    r.del.fs = ns.Font(r.del, 13, C.tx2); r.del.fs:SetPoint("CENTER", 0, 0); r.del.fs:SetText("×")
+                    r.del:SetScript("OnEnter", function(self)
+                        self.fs:SetTextColor(C.accHi[1], C.accHi[2], C.accHi[3])
+                        GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(ns.L and ns.L("단축키 지우기") or "단축키 지우기"); GameTooltip:Show()
+                    end)
+                    r.del:SetScript("OnLeave", function(self) self.fs:SetTextColor(C.tx2[1], C.tx2[2], C.tx2[3]); GameTooltip:Hide() end)
+                end
+                r.del:SetShown(cur ~= nil and cur ~= "")
+                r.del:SetScript("OnClick", function()
+                    if InCombatLockdown() then Print("전투가 끝나면 바꿀 수 있어요."); return end
+                    Save("")
+                end)
                 r.pill:SetScript("OnClick", function(self, btn)
                     if InCombatLockdown() then Print("전투가 끝나면 바꿀 수 있어요."); return end
                     if btn == "RightButton" then Save("") return end
