@@ -1615,6 +1615,7 @@ local function Free(f)
     f:Hide(); f.e = nil
     for i, x in ipairs(active) do if x == f then table.remove(active, i) break end end
     Relayout()
+    if ns.RollNext then ns.RollNext() end      -- 8장을 넘어서 기다리던 템이 있으면 이어서
 end
 
 local function CardFor(e)
@@ -1799,16 +1800,52 @@ local function FillItem(e)
     return ready
 end
 
+-- 고르기 전에 사라지면 안 되는 창이라: 추천 · 그림 쪽 오류는 삼키고 카드는 꼭 띄워요 (오류는 기록만)
+local function Safe(what, fn, ...)
+    local ok, a, b, c = pcall(fn, ...)
+    if ok then return a, b, c end
+    pcall(ns.RollDbg, "err", what .. ": " .. tostring(a))
+end
+local waitQ = {}
+local function Place(e)
+    local f
+    for i = 1, 8 do
+        local c = MakeCard(i)
+        if not c.e then f = c break end
+    end
+    if not f then
+        for _, x in ipairs(waitQ) do if x == e then return true end end
+        waitQ[#waitQ + 1] = e                  -- 카드 8장이 다 찼어요 → 하나 비면 이어서
+        return true
+    end
+    f.e = e
+    active[#active + 1] = f
+    Safe("paint", Paint, f)
+    f:Show()
+    Safe("layout", Relayout)
+    if ns.RollBadgePop then Safe("pop", ns.RollBadgePop) end
+    return f:IsShown() and anchor and (anchor:IsShown() or collapsed) and true or false
+end
+function ns.RollNext()
+    while DB().on and #waitQ > 0 do
+        local free = #active < 8
+        if not free then return end
+        local e = table.remove(waitQ, 1)
+        if entries[e.id] == e and not e.done and not e.mine then Place(e) end
+    end
+end
+ns.RollQueued = function(e) for _, x in ipairs(waitQ) do if x == e then return true end end return false end
+
 local function Open(e)
     entries[e.id] = e
     e.rolls = e.rolls or {}
     e.me = Short(UnitName("player"))
-    FillItem(e)
+    Safe("fill", FillItem, e)
     if e.waiting then
         e.why = "● 템 정보를 받는 중…"; e.whyCol = { 0.72, 0.65, 0.63 }
         if not e.name or e.name == "" then e.name = "불러오는 중…" end
     else
-        e.rec, e.whyCol, e.why = Recommend(e)
+        e.rec, e.whyCol, e.why = Safe("rec", Recommend, e)
     end
     collapsed = false
     if not e.why and e.link then
@@ -1816,29 +1853,22 @@ local function Open(e)
         local _, _, _, _, _, itype, isub = GetItemInfo(e.link)
         if itype then e.why = (isub and isub ~= itype) and (itype .. " · " .. isub) or itype; e.whyCol = { 0.72, 0.65, 0.63 } end
     end
-    local f
-    for i = 1, 8 do
-        local c = MakeCard(i)
-        if not c.e then f = c break end
-    end
-    if not f then return end
-    f.e = e
-    active[#active + 1] = f
-    Paint(f)
-    f:Show()
-    Relayout()
-    if ns.RollBadgePop then ns.RollBadgePop() end
+    return Place(e)
 end
 
 local function OnStart(id, ms)
     if not (GetLootRollItemInfo and id) then return end
+    if entries[id] then return true end        -- 이미 떠 있어요 (다시 불러오기와 겹칠 때)
     local ok, tex, name, count, quality, bop, canNeed, canGreed = pcall(GetLootRollItemInfo, id)
-    if not ok then return end
+    if not ok then return false end
     local link = GetLootRollItemLink and GetLootRollItemLink(id)
     local total = tonumber(ms) or (GetLootRollTimeLeft and GetLootRollTimeLeft(id)) or 60000
-    Open({ id = id, link = link, texture = tex, name = name, count = count, quality = quality, bop = bop,
-           canNeed = canNeed, canGreed = canGreed, total = total, rollEnd = GetTime() + total / 1000 })
+    local left = GetLootRollTimeLeft and tonumber(GetLootRollTimeLeft(id)) or total
+    if left <= 0 or left > total then left = total end
+    local shown = Open({ id = id, link = link, texture = tex, name = name, count = count, quality = quality, bop = bop,
+           canNeed = canNeed, canGreed = canGreed, total = total, rollEnd = GetTime() + left / 1000 })
     pcall(GearSend, link)
+    return shown
 end
 
 local TYPE_OF = { [0] = "pass", [1] = "need", [2] = "greed", [3] = "greed" }
@@ -1851,6 +1881,7 @@ function ns.RollDo(e, rt)
         e.rolls[e.me] = { t = e.mine, n = n }
     else
         RollOnLoot(e.id, rt)
+        if ns.RollActed then ns.RollActed[e.id] = GetTime() end
     end
     Refresh(e)
     if rt == 0 and DB().board ~= "all" then HideCardLater(e, 0.6) end
@@ -1866,6 +1897,7 @@ do
             if e and e.id == id and e.mine and e.mine ~= "pass" and not e.done then
                 local mine = e.mine
                 e.mine = nil
+                if ns.RollActed then ns.RollActed[id] = nil end
                 if e.rolls and e.me and e.rolls[e.me] and e.rolls[e.me].t == mine and not e.rolls[e.me].n then e.rolls[e.me] = nil end
                 Refresh(e)
             end
@@ -2281,6 +2313,40 @@ local function LootFrames()
     for i = 1, (NUM_GROUP_LOOT_FRAMES or 4) do local g = _G["GroupLootFrame" .. i]; if g then out[#out + 1] = g end end
     return out
 end
+-- 르엘이 못 띄운 주사위 번호 → 그 템만 게임 기본 창으로 (주사위를 놓치지 않게)
+local bypass = {}
+function ns.RollBypass(g)
+    if not (g and g.rollID and bypass[g.rollID]) then return false end
+    g:SetAlpha(1)
+    local c = _G.GroupLootContainer
+    if c then c:SetAlpha(1); pcall(c.EnableMouse, c, c.leelMouse and true or false) end
+    return true
+end
+function ns.RollBypassAny()
+    for _, g in ipairs(LootFrames()) do if g:IsShown() and g.rollID and bypass[g.rollID] then return true end end
+    return false
+end
+function ns.RollFallback(id)
+    if bypass[id] or not _G.GroupLootContainer_AddRoll then return end
+    bypass[id] = true
+    pcall(ns.RollDbg, "fallback", tostring(id))
+    local e = entries[id]
+    if e then local f = CardFor(e); if f then pcall(Free, f) end; entries[id] = nil end
+    local c = _G.GroupLootContainer
+    -- 숨기기만 한 기본 창이 자리 번호를 차지하고 있으면 화면 밖에 떠요 → 비우고 띄워요
+    if c and c.rollFrames then
+        for k, v in pairs(c.rollFrames) do if not v:IsShown() then c.rollFrames[k] = nil end end
+        if _G.GroupLootContainer_CalcMaxIndex then pcall(_G.GroupLootContainer_CalcMaxIndex, c) end
+    end
+    local ms = C_Loot and C_Loot.GetLootRollDuration and C_Loot.GetLootRollDuration(id) or 60000
+    pcall(_G.GroupLootContainer_AddRoll, id, ms)
+    for _, g in ipairs(LootFrames()) do if g:IsShown() then ns.RollBypass(g) end end
+    if GetTime() - (bypass.said or -99) > 30 then
+        bypass.said = GetTime()
+        P("르엘 창을 못 띄워서 게임 기본 주사위 창으로 보여요.")
+    end
+end
+
 local function Blizz(off)
     local list = { UIParent, _G.GroupLootContainer, _G.GroupLootFrameContainer }
     for _, g in ipairs(LootFrames()) do list[#list + 1] = g end
@@ -2298,10 +2364,11 @@ local function Blizz(off)
         if not g.leelHooked then
             g.leelHooked = true
             g:HookScript("OnShow", function(self)
+                if ns.RollBypass(self) then return end
                 if DB().on then self:SetAlpha(0); self:Hide() else self:SetAlpha(1) end
             end)
         end
-        if off and g:IsShown() then g:SetAlpha(0); g:Hide() end
+        if off and g:IsShown() and not ns.RollBypass(g) then g:SetAlpha(0); g:Hide() end
         if not off then g:SetAlpha(1) end
     end
     local c = _G.GroupLootContainer
@@ -2310,6 +2377,7 @@ local function Blizz(off)
         c.leelMouse = c:IsMouseEnabled()
         -- 투명하게만 하면 클릭을 계속 받아서 화면 가운데 클릭 · 룻 · 시점 돌리기가 막혀요 → 클릭도 꺼요
         c:HookScript("OnShow", function(self)
+            if ns.RollBypassAny() then return end
             if DB().on then self:SetAlpha(0); pcall(self.EnableMouse, self, false) else self:SetAlpha(1) end
         end)
     end
@@ -2337,7 +2405,8 @@ hideAfter:RegisterEvent("START_LOOT_ROLL")
 hideAfter:SetScript("OnEvent", function()
     if not DB().on then return end
     C_Timer.After(0, function()
-        for _, g in ipairs(LootFrames()) do if g:IsShown() then g:SetAlpha(0); g:Hide() end end
+        for _, g in ipairs(LootFrames()) do if g:IsShown() and not ns.RollBypass(g) then g:SetAlpha(0); g:Hide() end end
+        if ns.RollBypassAny() then return end
         local c = _G.GroupLootContainer
         if c then c:SetAlpha(0); pcall(c.EnableMouse, c, false) end
     end)
@@ -2390,6 +2459,35 @@ function ns.RollApply()
     end
 end
 
+-- 남은 주사위 살피기: 접속 · 리로드 뒤엔 START_LOOT_ROLL 이 다시 안 와요 → 게임에 물어서 되살려요
+--   (이벤트를 놓쳤거나 카드가 안 떴을 때도 여기서 다시 띄우고, 그래도 안 되면 게임 기본 창)
+ns.RollActed = {}      -- 내가 고른 · 끝난 주사위 번호
+local tries = {}
+function ns.RollSweep()
+    if not (ns.db and DB().on and GetActiveLootRollIDs) then return end
+    local ok, ids = pcall(GetActiveLootRollIDs)
+    if not ok or type(ids) ~= "table" then return end
+    for _, id in ipairs(ids) do
+        local e = entries[id]
+        if not ns.RollActed[id] and not bypass[id] and not (e and (e.mine or e.done)) then
+            local up = e and (ns.RollQueued(e) or (CardFor(e) and CardFor(e):IsShown() and anchor and (anchor:IsShown() or collapsed)))
+            if not up then
+                tries[id] = (tries[id] or 0) + 1
+                if tries[id] > 2 then
+                    ns.RollFallback(id)
+                else
+                    pcall(ns.RollDbg, "restore", tostring(id) .. " #" .. tries[id])
+                    if e then local f = CardFor(e); if f then pcall(Free, f) end; entries[id] = nil end
+                    local ms = C_Loot and C_Loot.GetLootRollDuration and C_Loot.GetLootRollDuration(id)
+                    local ok2, err = pcall(OnStart, id, ms)
+                    if not ok2 then pcall(ns.RollDbg, "err", "restore: " .. tostring(err)) end
+                end
+            end
+        end
+    end
+end
+C_Timer.NewTicker(2, function() if IsInGroup and IsInGroup() then pcall(ns.RollSweep) end end)
+
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("START_LOOT_ROLL")
@@ -2410,6 +2508,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
         return
     end
     if event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
+        if event == "PLAYER_ENTERING_WORLD" then C_Timer.After(0.5, ns.RollSweep) end
         if badge then PaintBadge() elseif DB().on then Anchor(); PaintBadge() end
         if ns.BlackCheckGroup then ns.BlackCheckGroup() end
         if ns.PartyBlackRefresh then pcall(ns.PartyBlackRefresh) end
@@ -2417,8 +2516,12 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     end
     if not DB().on then return end
     if event == "START_LOOT_ROLL" then
-        OnStart(a1, a2)
+        pcall(ns.RollDbg, "start", tostring(a1))
+        local okS, err = pcall(OnStart, a1, a2)
+        if not okS then pcall(ns.RollDbg, "err", "start: " .. tostring(err)) end
+        C_Timer.After(0.5, ns.RollSweep)
     elseif event == "CANCEL_LOOT_ROLL" then
+        if a1 then ns.RollActed[a1] = GetTime() end
         local e = entries[a1]
         if e then
             e.done = true

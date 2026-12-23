@@ -938,3 +938,6 @@ E["디스코드 · 웹 주소가 하늘색으로 · 누르면 복사 칸이 떠�
 E["디스코드 주소"] = "Discord link"; E["유튜브 주소"] = "YouTube link"; E["웹 주소"] = "Web link"
 E["누르면 복사되고 저절로 닫혀요"] = "copies it, then this closes"
 E["복사했어요 · 브라우저에 Ctrl+V"] = "Copied · paste with Ctrl+V"
+
+-- 주사위 창
+E["르엘 창을 못 띄워서 게임 기본 주사위 창으로 보여요."] = "Leel's roll window couldn't open, so the game's own roll window is shown."
