@@ -204,6 +204,7 @@ ns.GearRole = Role
 --   * 아이템 능력치는 등급으로 붙어요: 적중도 10 = 1%, 치명타 등급 14 = 1%
 --   * 2026-12-17 (wowsims/forever 12-16 자료): 주문 관통(PIERCE) · 방어구 관통(ARP) · 5초당 생명력(HP5) 무게를 더했어요
 --     시뮬 값이 있는 특성만 (암흑 사제 · 정기/고양 주술사 · 징벌 성기사 · 도적 · 전사 · 사냥꾼 · 방어 전사) · 나머지는 0
+--   * 2026-12-24 (wowsims/forever 12-24 자료): 징벌 성기사 무게를 새 시뮬 값(봉인 해제 · P1 세트)으로
 -- 단위: 그 직업 · 역할의 제일 중요한 능력치 1점 = 1.0
 local W = {}
 local function Def(cls, role, t) W[cls] = W[cls] or {}; W[cls][role] = t end
@@ -211,7 +212,7 @@ local function Def(cls, role, t) W[cls] = W[cls] or {}; W[cls][role] = t end
 -- 근접 (힘 직업) · 시뮬: 분노 전사 · 징벌 성기사(봉인 해제) · 고양 주술사
 local STR_MELEE = { STR = 1.0, AGI = 0.77, AP = 0.45, CRIT = 1.03, HIT = 2.29, EXP = 1.07, HASTE = 0.8, ARP = 0.18, DPS = 5.7, STA = 0.2, ARMOR = 0.004 }
 Def("WARRIOR", "melee", STR_MELEE)
-Def("PALADIN", "melee", { STR = 1.0, AGI = 0.8, AP = 0.42, CRIT = 1.14, HIT = 3.23, EXP = 2.27, HASTE = 1.47, INT = 0.62, SP = 0.81, PIERCE = 0.28, ARP = 0.1, DPS = 5.9, STA = 0.2, ARMOR = 0.004 })
+Def("PALADIN", "melee", { STR = 1.0, AGI = 0.75, AP = 0.42, CRIT = 1.02, HIT = 2.8, EXP = 2.23, HASTE = 0.86, INT = 0.46, SP = 0.61, PIERCE = 0.07, ARP = 0.1, DPS = 5.9, STA = 0.2, ARMOR = 0.004 })
 Def("SHAMAN",  "melee", { STR = 1.0, AGI = 0.7, AP = 0.45, INT = 1.0, SPI = 0.13, SP = 0.63, CRIT = 1.32, HIT = 3.5, EXP = 2.28, HASTE = 1.15, PIERCE = 1.4, ARP = 0.18, DPS = 6.6, STA = 0.2, ARMOR = 0.004 })
 -- 근접 (민첩 직업) · 시뮬: 전투 도적(사악한 일격) · 야성 고양이 · 생존 근접 사냥꾼
 Def("ROGUE",   "melee", { AGI = 1.0, STR = 0.56, AP = 0.51, CRIT = 0.87, HIT = 1.23, EXP = 1.3, HASTE = 0.88, PIERCE = 0.1, ARP = 0.21, DPS = 5.4, STA = 0.2, ARMOR = 0.004 })

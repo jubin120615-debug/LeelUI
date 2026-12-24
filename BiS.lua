@@ -201,7 +201,7 @@ local function Stats(id, sfx)
         -- 무작위 속성 ("마법의" 같은): 세트에 쓰인 것만 능력치를 알아요
         local sx = sfx and sfx > 0 and B.sfx and B.sfx[id .. ":" .. sfx]
         if sx then text = text .. " " .. sx[1] end
-        for k0, v0 in text:gmatch("(%u+)=([%d%.%-]+)") do
+        for k0, v0 in text:gmatch("(%u+%d?)=([%d%.%-]+)") do
             local k, v = k0, tonumber(v0)
             if SCHOOL[k] then k = "SPD"; v = v * 0.5          -- 한 계열 주문 피해: 반만 쳐요
             elseif k == "FAP" then k = (cls == "DRUID") and "AP" or nil end
