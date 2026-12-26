@@ -664,6 +664,7 @@ function ns:CreateHUDCasts(player, target, barX)
         -- 연계 점수 칸이 보이면 그만큼 아래로 (ns.ComboShift)
         local D = ns.ComboShift or 0
         self:ClearAllPoints(); self:SetPoint("TOPRIGHT", target.hp, "BOTTOMRIGHT", -14, -7 - D)
+        if ns.HudLineAuras and ns.HudLineAuras(target) then return end   -- 빛 한 줄: 대상의 대상 아래로
         local cont = target.debuffs
         if not cont then return end
         local y = (self:IsShown() and -51 or -17) - D   -- 대상 자원 줄 자리만큼 아래로

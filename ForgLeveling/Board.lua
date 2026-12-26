@@ -514,6 +514,24 @@ local function QuestiePos(e, m, px, py)
     end
     -- 완료 퀘: 반납 NPC (보통 한 곳) → 가장 가까운 것
     if e.done then
+        -- Questie 아이콘이 없으면 (꺼 뒀거나 아직 안 그림) Questie 자료에 바로 물어봐요
+        if #c.fin == 0 and not c.finAsked then
+            c.finAsked = true
+            pcall(function()
+                local QL = _G.QuestieLoader
+                local QDB, ZDB = QL:ImportModule("QuestieDB"), QL:ImportModule("ZoneDB")
+                local fb = QDB.QueryQuestSingle(e.id, "finishedBy")
+                for _, npc in ipairs(fb and fb[1] or {}) do
+                    local nm = QDB.QueryNPCSingle(npc, "name")
+                    for area, pts in pairs(QDB.QueryNPCSingle(npc, "spawns") or {}) do
+                        local mp = ZDB:GetUiMapIdByAreaId(area)
+                        for _, pt in ipairs(mp and pts or {}) do
+                            if pt[1] and pt[1] > 0 and #c.fin < 40 then c.fin[#c.fin + 1] = { map = mp, x = pt[1], y = pt[2], npc = nm } end
+                        end
+                    end
+                end
+            end)
+        end
         local best, bd
         for _, p in ipairs(c.fin) do
             if p.map == m then
@@ -753,6 +771,20 @@ local function QuestPos(e, m)
     -- 1) 게임(블리자드)이 지도에 알려주는 퀘 자리
     do
         local x, y, away = GamePos(e.id, m)
+        if x and e.done then
+            -- 반납: 게임 표시가 반납 NPC 자리와 동떨어진 퀘가 있어요 (예: 나피엔과 대화하기 = 북쪽 끝인데 자에데나르 남서쪽)
+            --   → 이 지도에 있는 반납 NPC를 Questie 가 알고, 게임 표시가 그 누구와도 가깝지 않으면 NPC 자리로
+            local px, py = PlayerXY(m)
+            local qx, qy = QuestiePos(e, m, px, py)
+            local c, known, near = qieCache[e.id], false, false
+            for _, p in ipairs(c and c.fin or {}) do
+                if p.map == m then
+                    known = true
+                    if (p.x - x) ^ 2 + (p.y - y) ^ 2 <= 16 then near = true break end
+                end
+            end
+            if known and not near and qx then return qx, qy, "questie" end
+        end
         if x then return x, y, "game" end
         -- 게임이 "다른 지역(대륙)"이라고 알면 Questie · 잡던 곳은 안 써요 (엉뚱한 자리 방지): 길목만
         if away and not e.done then

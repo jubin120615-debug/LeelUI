@@ -498,7 +498,10 @@ local function PlaceHpValue(f, capShown)
     local side = f.mirrored and "RIGHT" or "LEFT"
     f.hpValue:ClearAllPoints()
     f.hpValue:SetPoint(side, f.hp, side, (capShown and 40 or 20) * (f.mirrored and -1 or 1), 0)
+    if f.moonOn and ns.HudMoonText then ns.HudMoonText(f) end   -- 초승달 · 빛 한 줄 모양이면 그 자리로
+    if f.lineOn and ns.HudLineText then ns.HudLineText(f) end
 end
+ns.HudPlaceHp = function(f) PlaceHpValue(f, f.cls and f.cls:IsShown()) end
 
 -- 플레이어 캐릭터면 직업 파일명(DRUID 등), 아니면 nil
 local function ClassOf(u)
@@ -695,9 +698,10 @@ function ns.HudTargetCombo(f)
     local function Shift(D)
         if (ns.ComboShift or 0) == D then return end
         ns.ComboShift = D
-        if f.tpower then f.tpower:ClearAllPoints(); f.tpower:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", -16, -8 - D) end
+        if f.tpower then f.tpower:ClearAllPoints(); f.tpower:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", (f.tpowX or -16), (f.tpowY or -8) - D) end
         local tc = ns.casts and ns.casts.target
         if tc and tc.OnLayout then tc:OnLayout()
+        elseif ns.HudLineAuras and ns.HudLineAuras(f) then return
         else
             if f.debuffs then pcall(function() f.debuffs:ClearAllPoints(); f.debuffs:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", -76, -17 - D) end) end
             if f.buffs then pcall(function() f.buffs:ClearAllPoints(); f.buffs:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", -76, -17 - 36 - 6 - D) end) end
@@ -768,6 +772,8 @@ function ns.HudTargetAuras(f)
     local sc = math.max(0.5, math.min(1.6, (tonumber(ns.TgtOpt("debScale")) or 100) / 100))
     if f.debuffs then pcall(function() f.debuffs:SetShown(not ns.TgtOpt("debOff")); f.debuffs:SetScale(sc) end) end
     if f.buffs then pcall(function() f.buffs:SetShown(not ns.TgtOpt("buffOff")); f.buffs:SetScale(sc) end) end
+    if ns.HudLineAuras then ns.HudLineAuras(f) end
+    if ns.HudPlaceToT and ns.db and ns.db.hudShape == "line" and not InCombatLockdown() then ns.HudPlaceToT() end   -- 디버프 크기가 바뀌면 그만큼 아래로
 end
 
 -- 허브에서 대상 창 설정을 바꿀 때
@@ -979,11 +985,12 @@ function ns.BuildHudPreview(parent)
             local sc = (tonumber(ns.db and ns.db.petScale) or 130) / 100
             local ps = p:GetScale()
             pet:SetScale(sc); pet:ClearAllPoints()
-            pet:SetPoint("TOPLEFT", p, "TOPLEFT", 14 * ps / sc, -(POR_H + 14) * ps / sc)
+            local line = ns.db and ns.db.hudShape == "line"
+            pet:SetPoint("TOPLEFT", p, "TOPLEFT", (line and 0 or 14) * ps / sc, -(line and 98 or (POR_H + 14)) * ps / sc)
         end
         local sc2 = (tonumber(ns.db and ns.db.totScale) or 100) / 100
         tt:SetScale(sc2); tt:ClearAllPoints()
-        tt:SetPoint("TOPRIGHT", t.portrait, "TOPRIGHT", 0, -(POR_H + 8) / sc2)
+        tt:SetPoint("TOPRIGHT", t.portrait, "TOPRIGHT", 0, (-POR_H + (ns.HudToTUp and ns.HudToTUp() or -8)) / sc2)
         tt:SetShown(not (ns.db and ns.db.tot == false))
     end
     -- 보일 부분 고르기: all · player · center · target · pet
@@ -998,6 +1005,7 @@ function ns.BuildHudPreview(parent)
     end
     function hud:Refresh()
         PlaceExtras()
+        if ns.HudShapeApply then ns.HudShapeApply(p); ns.HudShapeApply(t) end   -- HUD 모양 (지금 · 초승달 · 빛 한 줄)
         -- 내 캐릭터 대신 늘 같은 모형 '르엘' (누구 화면이든 같고, 전투 중 비밀 값도 안 써요)
         ns.SetText(p.name, "르엘")
         p.name:SetTextColor(C.acc[1], C.acc[2], C.acc[3])
@@ -1055,11 +1063,12 @@ function ns.BuildHudPreview(parent)
         t.pvCombo:SetShown(cOn and true or false)
         if cOn then t.pvCombo:SetCount(ns.hudPvPeek == "combo" and 5 or 3) end
         local D = cOn and (t.pvCombo:GetHeight() + 6) or 0
-        if t.tpower then t.tpower:ClearAllPoints(); t.tpower:SetPoint("TOPRIGHT", t.hp, "BOTTOMRIGHT", -16, -8 - D) end
+        if t.tpower then t.tpower:ClearAllPoints(); t.tpower:SetPoint("TOPRIGHT", t.hp, "BOTTOMRIGHT", (t.tpowX or -16), (t.tpowY or -8) - D) end
         local hudCast = ns.db and ns.db.castStyle == "hud" and not ns.db.castMineOnly
         t.pvCast:SetShown(hudCast and true or false)
         t.pvCast:ClearAllPoints(); t.pvCast:SetPoint("TOPRIGHT", t.hp, "BOTTOMRIGHT", -14, -7 - D)
         t.pvDeb:ClearAllPoints(); t.pvDeb:SetPoint("TOPRIGHT", t.hp, "BOTTOMRIGHT", -76, (hudCast and -51 or -17) - D)
+        if ns.HudLineAuras then ns.HudLineAuras(t) end
         -- 마우스를 올린 줄(ns.hudPvPeek)은 꺼져 있어도 어떤 모습인지 잠깐 보여줘요
         local peek = ns.hudPvPeek
         t.pvThr:SetShown((TO("threatOn") or peek == "thr") and true or false)
@@ -1144,6 +1153,10 @@ function ns.BuildHudPreview(parent)
             st:SetShown(on); if on then st.ag:Play() else st.ag:Stop() end
         end
         dist:SetAlpha(1); sub:SetAlpha(1)
+        if ns.HudLineCenterPv then
+            ns.HudLineCenterPv({ mid = mid, text = dist, unitm = unitm, sub = sub, rule = rule, dots = pdots, streaks = streaks, bolts = bolts, glow = glow },
+                (not hidden and useDist) and n or nil, col, not hidden and useDist and not O.dotsOff)
+        end
         self:SetScale(ns.db.scale or 0.7)
     end
     hud:Refresh()
@@ -1169,7 +1182,24 @@ local function SpellRangeOf(id)
 end
 
 -- { 사거리, 아이템 번호 }: 부두 부적 5, 리넨 붕대 15, 겨우살이 20, 체력의 두루마리 30
-RANGE_ITEMS = { { 5, 8149 }, { 15, 1251 }, { 20, 21519 }, { 30, 1180 } }
+--   우리 편 전용 물건을 적에게 재면 멀어도 "닿는다"고 나올 수 있어서 따로 나눠요 (셋째 칸: harm = 적 · help = 우리 편)
+--   적: 부두 부적 5, 노움 죽음의 광선 20, 큰 밧줄 그물 30, 조빈의 축소기 35
+RANGE_ITEMS = { { 5, 8149, "harm" }, { 20, 10645, "harm" }, { 30, 835, "harm" }, { 35, 18904, "harm" },
+    { 15, 1251, "help" }, { 20, 21519, "help" }, { 30, 1180, "help" } }
+-- 기술이 적에게 쓰는 건지 · 우리 편에게 쓰는 건지 (모르면 nil)
+local function SpellSide(id)
+    local function Ask(k, old)
+        local f = (C_Spell and C_Spell[k]) or _G[old]
+        if not f then return nil end
+        local ok, v = pcall(f, id)
+        if not ok or (issecretvalue and issecretvalue(v)) then return nil end
+        return v and true or false
+    end
+    local h, g = Ask("IsSpellHarmful", "IsHarmfulSpell"), Ask("IsSpellHelpful", "IsHelpfulSpell")
+    if h == nil and g == nil then return nil end
+    if h and not g then return "harm" elseif g and not h then return "help" elseif h and g then return "both" end
+    return "none"      -- 대상을 안 잡는 기술 (소환 · 바닥): 거리 재는 데 안 써요
+end
 local function ItemInRange(id, unit)
     local f = (C_Item and C_Item.IsItemInRange) or IsItemInRange
     if not f then return nil end
@@ -1203,8 +1233,12 @@ local function ScanSpells()
         if r < 5 then r = 5 end            -- 근접 기술 (사거리 0)
         r = math.floor(r + 0.5)
         if r > 45 then return end
+        local side = SpellSide(id)
+        if side == "none" then return end
         by[r] = by[r] or {}
-        if #by[r] < 4 then table.insert(by[r], id) end
+        local n = 0
+        for _, e in ipairs(by[r]) do if e.side == side then n = n + 1 end end
+        if n < 4 then table.insert(by[r], { id = id, side = side }) end
     end
     if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines and C_SpellBook.GetSpellBookItemInfo then
         local bank = (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player) or 0
@@ -1230,10 +1264,12 @@ local function ScanSpells()
         end
     end
     wipe(rangeSpells)
-    for r, ids in pairs(by) do rangeSpells[#rangeSpells + 1] = { r = r, ids = ids } end
+    for r, ids in pairs(by) do
+        for _, e in ipairs(ids) do rangeSpells[#rangeSpells + 1] = { r = r, id = e.id, side = e.side } end
+    end
     -- 아군·NPC도 잴 수 있게 사거리가 정해진 물건 (갖고 있지 않아도 돼요)
     for _, it in ipairs(RANGE_ITEMS) do
-        rangeSpells[#rangeSpells + 1] = { r = it[1], ids = { it[2] }, item = true }
+        rangeSpells[#rangeSpells + 1] = { r = it[1], id = it[2], side = it[3], item = true }
     end
     table.sort(rangeSpells, function(x, y) return x.r < y.r end)
 end
@@ -1270,14 +1306,24 @@ end
 local function TargetRange(unit)
     if rangeDirty then pcall(ScanSpells) end
     local any, maxR, hit = false, 0, nil
+    local okA, atk = pcall(UnitCanAttack, "player", unit)
+    local want
+    if okA and not (issecretvalue and issecretvalue(atk)) then want = atk and "harm" or "help" end
+    -- 모두 물어본 뒤 "안 닿는다" 중 가장 먼 것보다 멀리 있는 "닿는다"만 믿어요
+    --   (20m 물건이 닿는다는데 30m 기술이 안 닿으면 20m 쪽이 틀린 것 → 다음부터 안 써요)
     for _, b in ipairs(rangeSpells) do
-        for _, id in ipairs(b.ids) do
-            local v
-            if b.item then v = ItemInRange(id, unit) else v = InRange(id, unit) end
-            if v == true then hit = b.r break end
-            if v == false then any = true; maxR = b.r end
+        b.v = nil
+        if not b.liar and (not want or not b.side or b.side == "both" or b.side == want) then
+            if b.item then b.v = ItemInRange(b.id, unit) else b.v = InRange(b.id, unit) end
+            if b.v == false then any = true; if b.r > maxR then maxR = b.r end end
         end
-        if hit then break end
+    end
+    for _, b in ipairs(rangeSpells) do
+        if b.v == true then
+            if b.r <= maxR then
+                if b.r < maxR then b.liar = true end
+            elseif not hit then hit = b.r end
+        end
     end
     -- 전투 밖이면 상호작용 거리로 구간을 더 잘게
     --   기술이 이미 "그보다 멀다"고 했으면(maxR) 상호작용 거리는 안 믿어요
@@ -1334,6 +1380,7 @@ local function CreateCenter(hud)
     local DOT_OFF = { 0.36, 0.27, 0.25 }
     local GOLD = { 1, 0.843, 0.353 }
     local function Dots(n, col)
+        c.rN, c.rCol = n or 0, col      -- 빛 한 줄 모양이 읽어 가요 (거리 단계 · 원래 색)
         c.rule:Hide()
         if c.awake and col and col ~= DIST_COL.far then col = GOLD end
         if ns.db and ns.db.ctr and ns.db.ctr.white and col then col = C.acc end
@@ -1344,6 +1391,7 @@ local function CreateCenter(hud)
         end
     end
     local function Rule()
+        c.rN = nil
         c.rule:Show()
         for _, d in ipairs(c.dots) do d:Hide() end
     end
@@ -1510,6 +1558,7 @@ local function CreateCenter(hud)
         if not UnitExists(unit) then
             if UnitAffectingCombat("player") then
                 -- 대상 없음: 숫자 · 점 · 글자는 숨기고 귀(+ 각성 빛)만
+                c.rN = nil
                 self.text:SetText(""); self.unitm:SetText("")
                 c.rule:Hide(); for _, d in ipairs(c.dots) do d:Hide() end
                 self.sub:SetText(""); self:Show()
@@ -1677,6 +1726,24 @@ local function CreateCenter(hud)
         if c.ApplyOpts then c:ApplyOpts() end
         if c.Apply then c:Apply() end
     end
+    -- /르엘거리 : 지금 대상과의 거리를 무엇으로 쟀는지 (이상할 때 확인용)
+    SLASH_LEELRANGE1 = "/르엘거리"
+    SlashCmdList.LEELRANGE = function()
+        if not UnitExists("target") then print("|cfff2b3c2[거리]|r 대상을 먼저 잡아 주세요") return end
+        local v, far = TargetRange("target")
+        print("|cfff2b3c2[거리]|r 결과: " .. tostring(v) .. (far and (" (" .. far .. "m 밖)") or ""))
+        for _, b in ipairs(rangeSpells) do
+            if b.v ~= nil or b.liar then
+                local nm
+                if b.item then nm = "물건 " .. b.id
+                else
+                    local ok, i = pcall(C_Spell and C_Spell.GetSpellName or GetSpellInfo, b.id)
+                    nm = ok and i or b.id
+                end
+                print(("  %dm · %s · %s%s"):format(b.r, tostring(nm), b.v == true and "닿음" or b.v == false and "안 닿음" or "-", b.liar and " (틀려서 뺌)" or ""))
+            end
+        end
+    end
     SLASH_LEELTOTEM1 = "/르엘토템"; SLASH_LEELTOTEM2 = "/leeltotem"
     SlashCmdList.LEELTOTEM = function(msg)
         msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -1719,7 +1786,10 @@ local function Chip(parent)
         self.fs:SetText(text)
         self.fs:SetTextColor(fg[1], fg[2], fg[3])
         self.bg:SetColor(bg, 1)
-        self:SetWidth(self.fs:GetStringWidth() + 16)
+        -- 숨긴 체력 글씨 옆에 붙어 있으면 폭도 숨긴 값이 돼요 (계산하면 오류) · 그때는 글자 수로 어림
+        local w = self.fs:GetStringWidth()
+        if ns.IsSecret(w) or type(w) ~= "number" then w = #tostring(text) / 3 * 11 end
+        self:SetWidth(w + 16)
         self:Show()
     end
     c:Hide()
@@ -2320,7 +2390,8 @@ function ns:CreateHUD()
         local ps = player:GetScale()   -- 내 창 크기만큼 아래로
         pet:SetScale(sc)
         pet:ClearAllPoints()
-        pet:SetPoint("TOPLEFT", player, "TOPLEFT", 14 * ps / sc, -(POR_H + 14) * ps / sc)
+        local line = ns.db and ns.db.hudShape == "line"   -- 빛 한 줄: 초상화가 없으니 줄 바로 아래로
+        pet:SetPoint("TOPLEFT", player, "TOPLEFT", (line and 0 or 14) * ps / sc, -(line and 98 or (POR_H + 14)) * ps / sc)
     end
     PlacePet()
     ns.HudPlacePet = PlacePet
@@ -2398,9 +2469,10 @@ function ns:CreateHUD()
             local sc = (tonumber(ns.db and ns.db.totScale) or 100) / 100
             tt:SetScale(sc)
             tt:ClearAllPoints()
-            tt:SetPoint("TOPRIGHT", target.portrait, "BOTTOMRIGHT", 0, -8 / sc)
+            tt:SetPoint("TOPRIGHT", target.portrait, "BOTTOMRIGHT", 0, (ns.HudToTUp and ns.HudToTUp() or -8) / sc)
         end
         PlaceTT()
+        ns.HudPlaceToT = PlaceTT
         function ns.SetToTScale(v)
             if ns.db then ns.db.totScale = v end
             if InCombatLockdown() then
