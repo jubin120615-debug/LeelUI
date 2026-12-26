@@ -1499,7 +1499,7 @@ ev:RegisterEvent("PLAYER_LEVEL_UP")
 ev:RegisterEvent("PLAYER_LOGOUT")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 -- 지도 미리 불러오기: 리로드 · 접속 후 처음 M을 누를 때 멈추는 것 (퀘스트 핀 · 지도 그림을 처음 만드는 일)을
--- 로딩 화면이 걷히기 전에 몰래 한 번 열었다 닫아서 미리 끝내 둬요 (안 보이게 · 소리 없이 · 전투 중엔 안 함)
+-- 로딩 화면이 걷히기 전에 몰래 한 번 열었다 닫아서 미리 끝내 둬요 (안 보이게 · 전투 중엔 안 함)
 local preloaded = false
 local Preload
 Preload = function()
@@ -1507,8 +1507,7 @@ Preload = function()
     if InCombatLockdown() then C_Timer.After(5, Preload) return end
     if db and db.preload == false then return end
     preloaded = true
-    local sfx = GetCVar("Sound_EnableSFX")
-    if sfx == "1" then SetCVar("Sound_EnableSFX", "0") end
+    -- 효과음 설정은 건드리지 않아요: 잠깐 껐다 켜는 사이에 게임이 꺼지면 꺼진 채로 저장돼 버려요
     local a = WorldMapFrame:GetAlpha()
     WorldMapFrame.leelPreload = true
     WorldMapFrame:SetAlpha(0)
@@ -1517,7 +1516,6 @@ Preload = function()
         if ok and WorldMapFrame:IsShown() then pcall(WorldMapFrame.Hide, WorldMapFrame) end
         WorldMapFrame:SetAlpha(a or 1)
         WorldMapFrame.leelPreload = nil
-        if sfx == "1" then C_Timer.After(0.3, function() SetCVar("Sound_EnableSFX", "1") end) end
     end)
 end
 _G.LeelMap_Preload = function() Preload() end   -- 르엘UI 준비 화면이 덮개 뒤에서 불러요

@@ -1,5 +1,11 @@
 > 🎀 질문 · 제보 · 새 소식은 [채채TV](https://www.youtube.com/channel/UCgIMsz7rfmveQr2jCmH2hWg)에서
 
+# 1.3.114
+
+- 소리: 접속 중에 게임이 꺼지면 효과음이 꺼진 채로 남을 수 있던 문제를 고쳤어요 (이제 소리 설정을 건드리지 않아요)
+- 효과음이 이미 꺼져 있다면: 게임 설정 > 오디오에서 켜거나 채팅창에 /console Sound_EnableSFX 1
+- 채집 자리 자료: GatherLite (MIT 라이선스 · Wuild) 의 Forever 자료를 고맙게 쓰고 있어요
+
 # 1.3.113
 
 - HUD 모양을 고를 수 있어요 (허브 > Leel HUD > 내 창 > HUD 모양): 지금 · 초승달 · 빛 한 줄
