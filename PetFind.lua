@@ -5,7 +5,10 @@
 
 local _, ns = ...
 local M = ns.MEDIA
-local CV = { "nameplateShowFriendlyPlayerMinions", "nameplateShowFriendlyPlayerPets" }
+-- 앞의 것(Minions)을 바꾸면 게임이 나머지 셋도 따라 바꿔요 → 순서대로 다뤄야 해요
+local CV = { "nameplateShowFriendlyPlayerMinions", "nameplateShowFriendlyPlayerPets",
+    "nameplateShowFriendlyPlayerGuardians", "nameplateShowFriendlyPlayerTotems" }
+local USE = { "1", "1", "0", "0" }   -- 펫만 켜고 수호물 · 토템은 꺼 둬요
 local plates = {}      -- [unit] = 르엘이 손댄 이름표
 local mine             -- 내 소환수 이름표에 붙은 표시
 
@@ -31,18 +34,27 @@ local function Want() return ns.PetFindOn() and PetClass() and not Yes(IsInInsta
 local function CVars()
     local db = ns.db
     if not db then return end
+    local sv = db.petFindSaved
+    if sv and db.petFindSavedV ~= 2 then   -- 1.3.115 는 켠 뒤의 값을 원래 값으로 잘못 적었어요 → 맨 앞 것의 값이 진짜
+        for i = 2, #CV do sv[CV[i]] = sv[CV[1]] end
+        db.petFindSavedV = 2
+    end
     if Want() then
-        db.petFindSaved = db.petFindSaved or {}
-        for _, k in ipairs(CV) do
-            local cur = CVar(k)
-            if cur ~= nil then
-                if db.petFindSaved[k] == nil then db.petFindSaved[k] = cur end
-                if cur ~= "1" then pcall(SetCVar, k, "1") end
+        if not sv then
+            sv = {}
+            for _, k in ipairs(CV) do sv[k] = CVar(k) end   -- 하나라도 바꾸기 전에 모두 적어 둬요
+            if sv[CV[1]] == "1" and sv[CV[2]] == "1" and sv[CV[3]] == "0" and sv[CV[4]] == "0" then
+                for _, k in ipairs(CV) do sv[k] = "0" end   -- 다른 PC 의 르엘이 켜 둔 값이 서버로 넘어온 것
             end
+            db.petFindSaved, db.petFindSavedV = sv, 2
         end
-    elseif db.petFindSaved then
-        for k, v in pairs(db.petFindSaved) do pcall(SetCVar, k, v) end
-        db.petFindSaved = nil
+        for i, k in ipairs(CV) do
+            local cur = CVar(k)
+            if cur ~= nil and cur ~= USE[i] then pcall(SetCVar, k, USE[i]) end
+        end
+    elseif sv then
+        for _, k in ipairs(CV) do if sv[k] ~= nil then pcall(SetCVar, k, sv[k]) end end
+        db.petFindSaved, db.petFindSavedV = nil, nil
     end
 end
 
@@ -181,7 +193,6 @@ function ns.PetFindPlate(plate, unit)
     if not (ns.db and ns.db.petFindSaved and Want()) then return false end
     if Yes(UnitIsPlayer, unit) or not Yes(UnitPlayerControlled, unit) or Yes(UnitCanAttack, "player", unit) then return false end
     local me = IsMine(plate, unit)
-    if not me and ns.db.petFindSaved[CV[2]] == "1" then return false end   -- 원래부터 켜 둔 사람은 그대로
     plates[unit] = plate; plate.leelPFOn = true
     if ns.NPBlizzAlpha then ns.NPBlizzAlpha(plate, 0) end
     if me then
