@@ -48,6 +48,8 @@ local function SetBlizzAlpha(plate, a)
     end
 end
 
+ns.NPBlizzAlpha = SetBlizzAlpha
+
 -- Questie가 나중에 붙이는 주머니 아이콘도 숨김 (우리 원으로 대신 표시)
 local function HideQuestieIcon(plate, hide)
     for _, child in ipairs({ plate:GetChildren() }) do
@@ -1461,6 +1463,7 @@ local function OnAdded(unit)
             return
         end
         FNHide(plate); fnPlates[unit] = nil
+        if ns.PetFindPlate and ns.PetFindPlate(plate, unit) then return end   -- 내 소환수 얼굴 표시
         if ns.db.nameplates then SetFriendlyBars(plate, FNOn() or FriendlyForced(unit)) end
         return
     end
@@ -1776,7 +1779,7 @@ function ns:EnableNameplates()
             if not ns.db.nameplates then return end
             for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
                 local u = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-                if u and fnPlates[u] ~= plate and not Try(UnitCanAttack, "player", u) then SetFriendlyBars(plate, FriendlyForced(u)) end   -- 르엘 아군 이름이 붙은 이름표는 건드리지 않아요 (전투 뒤 피통이 다시 보이던 원인)
+                if u and fnPlates[u] ~= plate and not plate.leelPFOn and not Try(UnitCanAttack, "player", u) then SetFriendlyBars(plate, FriendlyForced(u)) end   -- 르엘 아군 이름이 붙은 이름표는 건드리지 않아요 (전투 뒤 피통이 다시 보이던 원인)
             end
         elseif event == "RAID_TARGET_UPDATE" then
             ns.NPMarkRescan()

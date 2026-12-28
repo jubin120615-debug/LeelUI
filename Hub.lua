@@ -501,6 +501,15 @@ local MODULES = {
               mover = function() local f = ns.hudFrames and ns.hudFrames.pet; return f and f.leelSizeOnly end,
               get = function() return tonumber(ns.db.petScale) or 130 end,
               more = "펫 창만 크게 · 작게 (처음 130%). 자리는 내 창 아래 그대로예요." },
+            { t = "toggle", label = "소환수 머리 위 얼굴", hint = "풀숲에 있어도 찾기 쉽게 · 던전 밖에서만",
+              get = function() return ns.PetFindOn and ns.PetFindOn() or false end,
+              set = function(v) if ns.SetPetFind then ns.SetPetFind(v) end end,
+              more = "소환수 머리 위에 소환수를 가리키는 얼굴 표시를 띄워요. 풀이나 벽에 가려도 보여요.\n칼 = 공격 중 · 방패 = 맞는 중. 싸울 땐 적 이름표 위로 올라가요.\n화면 밖이거나 너무 멀면 안 보여요. 게임의 아군 이름표가 켜져 있어야 해요." },
+            { t = "slider", label = "머리 위 얼굴 크기", min = 60, max = 200, step = 5, fmt = "%d%%", noPeek = true,
+              dimIf = function() return not (ns.PetFindOn and ns.PetFindOn()) end, dimWhy = "소환수 머리 위 얼굴을 켜면",
+              get = function() return tonumber(ns.db.petFindScale) or 100 end,
+              set = function(v) if ns.SetPetFindScale then ns.SetPetFindScale(v) end end,
+              more = "소환수 머리 위 얼굴 크기. 100% = 처음 크기." },
             { sec = 2, pvPeek = "mood", t = "toggle", label = "만족도 · 충성도 고리", hint = "사냥꾼 펫 · 초상화 테두리 6조각",
               get = function() return not ns.db.petMoodOff end,
               set = function(v) ns.db.petMoodOff = not v; if ns.HudPetRefresh then ns.HudPetRefresh() end end,
@@ -2162,6 +2171,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.115", "소환수 머리 위 얼굴", "풀숲에서도 찾기 쉽게 (허브 > Leel HUD > 펫) · 가까운 우리 편 거리 · 전투 중 차단 알림 고침" },
     { "1.3.114", "효과음 꺼짐 고침", "르엘이 소리 설정을 건드리지 않아요 · 효과음이 안 들리면 게임 설정 > 오디오에서 켜 주세요" },
     { "1.3.113", "HUD 모양 고르기", "초승달 · 빛 한 줄 (허브 > Leel HUD > 내 창) · 가운데 모양 따로 고르기 · 먼 적 거리 고침" },
     { "1.3.112", "12월 24일 자료 갱신", "BiS 세트 61개 (60레벨 세트 추가) · 지하 심굴 우두머리 9명 · 5초당 마나 점수 고침" },

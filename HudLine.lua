@@ -399,13 +399,24 @@ function ns.HudLineText(f)
 end
 
 -- 나머지 줄 자리 (마나 · 드루이드 마나 · 대상 자원 · 휴식 Zz)
-local function Lines(f, on)
+--   토템 단추처럼 잠긴 단추가 붙어 있는 줄은 전투 중에 못 움직여요 (시도만 해도 '차단' 알림)
+--   → 전투 중이면 건너뛰고, 전투가 끝나면 한 번 다시 맞춰요
+local Lines
+local function Locked(fr, f)
+    if not InCombatLockdown() then return false end
+    local ok, p = pcall(fr.IsProtected, fr)
+    if ok and not p then return false end
+    ns:RunOutOfCombat("hudLines" .. tostring(f.unit), function() Lines(f, f.lineOn and true or false) end)
+    return true
+end
+Lines = function(f, on)
     pcall(function()
         if f.manaLine then
-            local a, rel, ra, _, y = f.manaLine:GetPoint()
-            f.manaLine:SetPoint(a, rel, ra, on and 0 or 108, y)
+            local a, rel, ra, x, y = f.manaLine:GetPoint()
+            local want = on and 0 or 108
+            if a and x ~= want and not Locked(f.manaLine, f) then f.manaLine:SetPoint(a, rel, ra, want, y) end
         end
-        if on and f.power then
+        if on and f.power and not Locked(f.power, f) then
             f.power:ClearAllPoints(); f.power:SetPoint("LEFT", f, "TOPLEFT", 0, PY)
         end
         if f.tpower then
@@ -413,7 +424,7 @@ local function Lines(f, on)
                 local a = ns.HudTextAdd and ns.HudTextAdd(f.unit, "bar") or 0
                 f.tpowX, f.tpowY = 96, -7 - math.floor(a / 2 + 0.5) + a   -- 체력 바 두께 설정과 상관없이 같은 높이
             else f.tpowX, f.tpowY = nil, nil end
-            if not f.isPv then
+            if not f.isPv and not Locked(f.tpower, f) then
                 f.tpower:ClearAllPoints()
                 f.tpower:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", f.tpowX or -16, (f.tpowY or -8) - (ns.ComboShift or 0))
             end

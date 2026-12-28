@@ -941,3 +941,11 @@ E["복사했어요 · 브라우저에 Ctrl+V"] = "Copied · paste with Ctrl+V"
 
 -- 주사위 창
 E["르엘 창을 못 띄워서 게임 기본 주사위 창으로 보여요."] = "Leel's roll window couldn't open, so the game's own roll window is shown."
+
+-- 소환수 머리 위 얼굴
+E["소환수 머리 위 얼굴"] = "Face above your pet"
+E["풀숲에 있어도 찾기 쉽게 · 던전 밖에서만"] = "Easy to find even in tall grass · outside dungeons only"
+E["소환수 머리 위에 소환수를 가리키는 얼굴 표시를 띄워요. 풀이나 벽에 가려도 보여요.\n칼 = 공격 중 · 방패 = 맞는 중. 싸울 땐 적 이름표 위로 올라가요.\n화면 밖이거나 너무 멀면 안 보여요. 게임의 아군 이름표가 켜져 있어야 해요."] = "Shows a portrait marker pointing at your pet, even behind grass or walls.\nSwords = attacking · shield = taking hits. It rises above enemy nameplates in combat.\nHidden when the pet is off screen or too far away. The game's friendly nameplates must be on."
+E["머리 위 얼굴 크기"] = "Face size"
+E["소환수 머리 위 얼굴을 켜면"] = "When the face above your pet is on"
+E["소환수 머리 위 얼굴 크기. 100% = 처음 크기."] = "Size of the face above your pet. 100% = default."

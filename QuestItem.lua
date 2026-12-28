@@ -155,6 +155,21 @@ local function QuestieQuestsFor(unit)
     return out
 end
 
+-- 대상을 잡고 쓰는 템인지: 땅을 파는 삽처럼 아무 데나 쓰는 템은 사거리도 없고 적에게 쓰는 것도 아니에요
+--   (모르면 true = 예전처럼)
+local function NeedsUnit(id)
+    local function Ask(k, old)
+        local f = (C_Item and C_Item[k]) or _G[old]
+        if not f then return nil end
+        local ok, v = pcall(f, id)
+        if not ok or ns.IsSecret(v) or v == nil then return nil end
+        return (v == true or v == 1)
+    end
+    local range, harm = Ask("ItemHasRange", "ItemHasRange"), Ask("IsHarmfulItem", "IsHarmfulItem")
+    if range == nil or harm == nil then return true end
+    return range or harm
+end
+
 local function Pick(unit)
     if #items == 0 or not UnitExists(unit) or UnitIsDead(unit) or not UnitCanAttack("player", unit) then return end
     local ok, name = pcall(UnitName, unit)
@@ -162,7 +177,7 @@ local function Pick(unit)
     local d = DB()
     -- 1) 예전에 이 몹에 쓴 템
     for _, it in ipairs(items) do
-        if d.mobs[it.id] and d.mobs[it.id][name] and not (d.no[it.id] and d.no[it.id][name]) then return it, "기억" end
+        if d.mobs[it.id] and d.mobs[it.id][name] and not (d.no[it.id] and d.no[it.id][name]) and NeedsUnit(it.id) then return it, "기억" end
     end
     -- 2) Questie가 아는 이 몹의 퀘스트
     local qs = QuestieQuestsFor(unit)
@@ -348,15 +363,18 @@ end
 ----------------------------------------------------------------------
 -- 이 템을 대상에게 쓰면 그 몹 이름을 기억 (다음부터 바로 표시)
 ----------------------------------------------------------------------
-local function LearnUse(spellID)
+--   sentTo = 게임이 알려 준 "누구에게 썼는지". 잡고만 있던 몹이면(땅 파기 등) 비어 있어서 안 배워요
+local function LearnUse(spellID, sentTo)
     if not spellID or ns.IsSecret(spellID) then return end
+    if ns.IsSecret(sentTo) or type(sentTo) ~= "string" or sentTo == "" then return end
     if DB().learn == false then return end
     local ok, name = pcall(function() return UnitExists("target") and UnitCanAttack("player", "target") and UnitName("target") end)
     -- 던전 · 전투 중엔 몹 이름이 숨겨진 값일 수 있어요 (표의 열쇠로 못 써요) → 그땐 안 배워요
     if not ok or ns.IsSecret(name) or type(name) ~= "string" then return end
+    if sentTo ~= name then return end
     for _, it in ipairs(items) do
         local _, sid = ItemSpell(it.id)
-        if sid == spellID then
+        if sid == spellID and NeedsUnit(it.id) then
             local d = DB()
             d.mobs[it.id] = d.mobs[it.id] or {}
             d.mobs[it.id][name] = true
@@ -369,7 +387,7 @@ end
 ----------------------------------------------------------------------
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
-ev:SetScript("OnEvent", function(self, e, a1, a2, a3)
+ev:SetScript("OnEvent", function(self, e, a1, a2, a3, a4)
     if e == "PLAYER_LOGIN" then
         if not ns.db then return end
         MakeButton(); MakePlateIcon()
@@ -380,6 +398,7 @@ ev:SetScript("OnEvent", function(self, e, a1, a2, a3)
         self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
         self:RegisterEvent("PLAYER_REGEN_ENABLED")
         self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+        self:RegisterEvent("UNIT_SPELLCAST_SENT")
         self:RegisterEvent("BAG_UPDATE_COOLDOWN")
         return
     end
@@ -394,7 +413,15 @@ ev:SetScript("OnEvent", function(self, e, a1, a2, a3)
     elseif e == "PLAYER_REGEN_ENABLED" then
         PlaceButton(); ns.QuestItemRefresh()
     elseif e == "UNIT_SPELLCAST_SUCCEEDED" then
-        if a1 == "player" then LearnUse(a3) end
+        if a1 == "player" then
+            local to = self.sentSpell and not ns.IsSecret(a3) and a3 == self.sentSpell and self.sentTo or nil
+            LearnUse(a3, to)
+        end
+    elseif e == "UNIT_SPELLCAST_SENT" then
+        if a1 == "player" then
+            if ns.IsSecret(a4) then self.sentSpell, self.sentTo = nil, nil
+            else self.sentSpell, self.sentTo = a4, a2 end
+        end
     end
 end)
 
