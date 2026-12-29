@@ -1846,6 +1846,9 @@ local function CreatePet(hud, preview)
     f:SetPoint("TOPLEFT", hud, "TOPLEFT", 14, -(POR_H + 14))
     f:SetAttribute("unit", "pet")
     f:SetAttribute("*type1", "target")
+    -- Alt + 클릭 = 소환수 머리 위 초록 징표 (던전 안에서도 보여요) · Alt + 오른쪽 클릭 = 지우기
+    f:SetAttribute("alt-type1", "macro"); f:SetAttribute("alt-macrotext1", "/tm [@pet] 4")
+    f:SetAttribute("alt-type2", "macro"); f:SetAttribute("alt-macrotext2", "/tm [@pet] 0")
     f:SetAttribute("*type2", "togglemenu")
     f:RegisterForClicks("AnyUp")
     f.unit = "pet"

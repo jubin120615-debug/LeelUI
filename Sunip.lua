@@ -86,12 +86,23 @@ local function GII(id)
     local ok, n, link, q = pcall(f, id)
     if ok then return n, link, q end
 end
+-- "도면 전부" 선입: 특정 도면이 아니라 어떤 도면이 떠도 그 사람 것 (템 번호 대신 ANY)
+local ANY = -9
+ns.SUNIP_ANY = ANY
+local function IsRecipe(id)
+    local f = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not (f and id) or id == ANY then return false end
+    local ok, _, _, sub, _, _, cls = pcall(f, id)
+    return ok and cls == 9, ok and sub or nil
+end
 local function ItemName(id)
+    if id == ANY then return L("도면 전부") end
     local n = GII(id)
     if not n and id and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
     return n
 end
 local function ItemLink(id)
+    if id == ANY then return "[" .. L("도면 전부") .. "]" end
     local _, link = GII(id)
     if link then return link end
     ItemName(id)
@@ -99,6 +110,7 @@ local function ItemLink(id)
 end
 local function ItemIcon(id)
     if not id then return 134400 end
+    if id == ANY then return "Interface\\Icons\\INV_Scroll_03" end
     if C_Item and C_Item.GetItemIconByID then
         local ok, ic = pcall(C_Item.GetItemIconByID, id); if ok and ic then return ic end
     end
@@ -107,6 +119,7 @@ local function ItemIcon(id)
     return 134400
 end
 local function ItemQColor(id)
+    if id == ANY then return { 1, 0.85, 0.5 } end
     local _, _, q = GII(id)
     if not q and id and C_Item and C_Item.GetItemQualityByID then local ok, r = pcall(C_Item.GetItemQualityByID, id); if ok then q = r end end
     local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q or 1]
@@ -123,6 +136,8 @@ end
 local function OwnerOf(id)
     if not id then return nil end
     for k, c in pairs(Claims()) do if c.id == id then return k end end
+    -- 도면이면: "도면 전부"를 건 사람
+    for k, c in pairs(Claims()) do if c.id == ANY and IsRecipe(id) then return k end end
 end
 ns.SunipOwnerOf = OwnerOf
 
@@ -207,7 +222,7 @@ local function OnAddon(msg, sender)
         SendBoard()
     elseif cmd == "C" then
         local id = tonumber(b)
-        SetClaim(a, (id and id > 0) and id or nil, (c and c ~= "") and c or nil, true)
+        SetClaim(a, (id and (id > 0 or id == ANY)) and id or nil, (c and c ~= "") and c or nil, true)
     elseif cmd == "B" then
         -- 받은 보드: 내가 모르는 사람 칸만 채워요 (내 칸은 내가 정해요)
         local cl = DB().claims
@@ -275,9 +290,10 @@ local function TestDrop()
     table.sort(list, function(a, b) return a.k < b.k end)
     dropN = (dropN % #list) + 1      -- 누를 때마다 다음 사람 선입
     local pick = list[dropN]
-    local _, link = GII(pick.c.id)
-    link = link or ("item:" .. pick.c.id)
-    Say("[" .. L("르엘 선입") .. "] " .. ItemLink(pick.c.id) .. " " .. L("드랍") .. " → " .. pick.k .. " " .. L("선입! 다른 분은 포기해 주세요"))
+    local pid = pick.c.id == ANY and 8030 or pick.c.id      -- "도면 전부" 시험은 아무 도면 하나로
+    local _, link = GII(pid)
+    link = link or ("item:" .. pid)
+    Say("[" .. L("르엘 선입") .. "] " .. ItemLink(pid) .. " " .. L("드랍") .. " → " .. pick.k .. " " .. L("선입! 다른 분은 포기해 주세요"))
     if ns.RollTestLink then ns.RollTestLink(link) end
 end
 -- 르엘 주사위 카드가 불러요: 누구 선입이면 추천을 바꿔요
@@ -322,6 +338,208 @@ local function ClassIcon(t, file)
         end
     end
 end
+
+----------------------------------------------------------------------
+-- 템 · 도면 검색
+--   장비 = 르엘이 아는 던전 드랍 · 도면 = 게임 자료에서 "제조법" 종류를 훑어요 (어디서 나오는지는 자료가 없어요)
+--   이름은 게임이 천천히 불러 줘서, 조금씩 받아 두고 받는 대로 결과를 늘려요
+----------------------------------------------------------------------
+local SR = { src = {}, pool = {}, name = {}, cho = {}, sub = {} }
+local CHO = { "ㄱ", "ㄲ", "ㄴ", "ㄷ", "ㄸ", "ㄹ", "ㅁ", "ㅂ", "ㅃ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅉ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ" }
+-- 도면이 나오는 곳 (공개된 드랍 기록을 모은 사실 자료 · 2026-12): 야영 도면 26종은 이름으로, 나머지는 번호로 맞춰요
+--   { 한국어 이름, 영어 이름, 던전, 우두머리 }
+local BP = {
+    { "발효조", "Fermenter", "ruinsoflordaeron", "라스마엘" }, { "모루", "Anvil", "deadmines", "길니드" },
+    { "수리 로봇", "Repair Bot", "deadmines", "스니드" }, { "쿠키의 잔칫상", "Cookie's Feast", "deadmines", "쿠키" },
+    { "수습 모닥불", "Journeyman Campfire", "wailingcaverns", "군주 서펜티스" }, { "현장 안내서", "Field Guide", "wailingcaverns", "여군주 아나콘드라" },
+    { "무두질 선반", "Tanning Rack", "shadowfang", "도살자 칼날발톱" }, { "독소 연구대", "Toxin Study", "shadowfang", "사령관 스프링베일" },
+    { "낚시 선반", "Fishing Rack", "blackfathom", "겔리하스트" }, { "바위 정원", "Rock Garden", "excavationsite", "유물 수호자" },
+    { "온실", "Greenhouse", "excavationsite", "그늘이빨" }, { "물레", "Spinning Wheel", "dalaran", "불안정한 파수꾼" },
+    { "비전 수거기", "Arcane Salvager", "dalaran", "대마법사의 망령" }, { "숙련 모닥불", "Expert Campfire", "kroldok", "노예파괴자 그록스" },
+    { "낚시 오두막", "Fishing Hut", "sunkentemple", "예언자 잠말란" }, { "타오르는 주조소", "Molten Foundry", "blackrockdepths", "사자 화염채찍" },
+    { "대가의 가열로", "Master Forge", "blackrockdepths", "골렘 군주 아젤마크" }, { "덫사냥꾼의 작업대", "Trapper's Workbench", "upperblackrock", "괴수" },
+    { "철 가마", "Iron Oven", "lowerblackrock", "병참장교 지그리스" }, { "씨앗 교배기", "Seed Hybridizer", "diremaul_west", "굽이나무 텐드리스" },
+    { "베틀", "Loom", "stratholme_ud", "남작부인 아나스타리" }, { "무정부주의자의 작업대", "Anarchist's Workbench", "stratholme", "에즈라 그림" },
+    { "바느질 기계", "Sewing Machine", "scholomance", "벡투스" }, { "연금술 실험실", "Alchemy Laboratory", "scholomance", "라스 프로스트위스퍼" },
+    { "역병 의사의 실험실", "Plague Doctor's Laboratory", "scholomance", "학자 테올렌 크라스티노브" }, { "비전 가열로", "Arcane Forge", "shapersterrace", "나나야" },
+}
+local RSRC = {
+    [13520] = { "scholomance", "라스 프로스트위스퍼" }, [13519] = { "stratholme", "발나자르" }, [13518] = { "upperblackrock", "사령관 드라키사스" },
+    [13521] = { "upperblackrock", "기스" }, [11813] = { "blackrockdepths", "불의군주 록코르" }, [11207] = { "blackrockdepths", "화염술사 로어그레인" },
+    [11610] = { "blackrockdepths", "그리즐" }, [11612] = { "blackrockdepths", "리블리 스크류스피곳" },
+}
+local RANGES = { { 1, 25000 }, { 180000, 280000 } }
+function SR.Key(t) return (t:lower():gsub("[%s%p]+", "")) end
+function SR.Cho(t)
+    local out, i, n = {}, 1, #t
+    while i <= n do
+        local c = t:byte(i)
+        if c >= 0xE0 and c < 0xF0 and i + 2 <= n then
+            local cp = (c - 0xE0) * 4096 + (t:byte(i + 1) - 0x80) * 64 + (t:byte(i + 2) - 0x80)
+            out[#out + 1] = (cp >= 0xAC00 and cp <= 0xD7A3) and CHO[math.floor((cp - 0xAC00) / 588) + 1] or t:sub(i, i + 2)
+            i = i + 3
+        else out[#out + 1] = t:sub(i, i); i = i + 1 end
+    end
+    return table.concat(out)
+end
+function SR.Bad(n)
+    for _, w in ipairs({ "TEST", "Test", "PH]", "OLD", "Old)", "Deprecated", "UNUSED", "Unused", "미사용", "사용하지 않", "사용 안", "테스트", "폐기" }) do if n:find(w, 1, true) then return true end end
+end
+function SR.Put(id, n)
+    if SR.name[id] then return end
+    if SR.src[id] == false or SR.sub[id] then
+        SR.save[id] = n
+        -- 어디서 나오는 도면인지
+        local r = RSRC[id]
+        if not r then
+            local tail = SR.Key((n:gsub("^[^:]+:%s*", "")))
+            r = SR.bp[tail]
+        end
+        if r then SR.src[id] = { { d = r[1], dn = DungeonName(r[1]), b = r[2] } } end
+    end
+    if SR.Bad(n) then SR.name[id] = ""; return end
+    local k = SR.Key(n)
+    SR.name[id] = k; SR.cho[id] = SR.Cho(k); SR.fresh = true
+end
+function SR.Start()
+    if SR.on then return end
+    SR.on = true
+    SR.bp = {}
+    for _, e in ipairs(BP) do SR.bp[SR.Key(e[1])] = { e[3], e[4] }; SR.bp[SR.Key(e[2])] = { e[3], e[4] } end
+    -- 도면 번호와 이름은 한 번 찾으면 기억해 둬요 (게임이 바뀌거나 언어가 바뀌면 다시)
+    local d = DB()
+    local ver = tostring((GetBuildInfo and select(2, GetBuildInfo())) or "") .. (GetLocale and GetLocale() or "")
+    if type(d.rnames) ~= "table" or d.rnames.v ~= ver then d.rnames = { v = ver, ids = {}, n = {} } end
+    SR.save = d.rnames.n
+    local wait, left = {}, 0        -- 이름을 기다리는 번호들 (앞쪽부터)
+    local function Add(id) if not SR.name[id] then wait[#wait + 1] = id end end
+    local function AddRecipe(id)
+        if SR.src[id] ~= nil then return end
+        local _, sub = IsRecipe(id)
+        SR.src[id] = false; SR.sub[id] = type(sub) == "string" and SR.Key(sub) or ""
+        SR.pool[#SR.pool + 1] = id
+        if SR.save[id] then SR.Put(id, SR.save[id]) else Add(id) end
+    end
+    local gear = {}
+    for _, dg in ipairs(ns.BiSSunipDungeons and ns.BiSSunipDungeons() or {}) do
+        for _, b in ipairs(ns.BiSSunipBosses and ns.BiSSunipBosses(dg.key) or {}) do
+            for _, id in ipairs(b.items) do
+                if not SR.src[id] then SR.src[id] = {}; SR.pool[#SR.pool + 1] = id; gear[#gear + 1] = id end
+                table.insert(SR.src[id], { d = dg.key, dn = dg.name, b = b.name })
+                if dg.key == dkey then Add(id) end       -- 지금 고른 던전 먼저
+            end
+        end
+    end
+    local known = d.rnames.done
+    if known then for _, id in ipairs(d.rnames.ids) do AddRecipe(id) end end
+    local ri, at = known and (#RANGES + 1) or 1, RANGES[1][1]
+    local f, el, pos, round, gearIn = CreateFrame("Frame"), 0, 1, 0, false
+    -- 이름이 도착하는 대로
+    pcall(f.RegisterEvent, f, "GET_ITEM_INFO_RECEIVED"); pcall(f.RegisterEvent, f, "ITEM_DATA_LOAD_RESULT")
+    f:SetScript("OnEvent", function(_, _, id)
+        if type(id) == "number" and SR.src[id] ~= nil and not SR.name[id] then local n = GII(id); if n then SR.Put(id, n) end end
+    end)
+    f:SetScript("OnUpdate", function(self, dt)
+        -- 도면 번호 훑기 (한 번만 · 나눠서)
+        if ri <= #RANGES then
+            local last = math.min(RANGES[ri][2], at + 1500)
+            for id = at, last do if IsRecipe(id) then AddRecipe(id); d.rnames.ids[#d.rnames.ids + 1] = id end end
+            at = last + 1
+            if at > RANGES[ri][2] then ri = ri + 1; at = RANGES[ri] and RANGES[ri][1] or 0 end
+            if ri > #RANGES then d.rnames.done = true end
+        elseif not gearIn then
+            gearIn = true; for _, id in ipairs(gear) do Add(id) end        -- 도면 다음에 나머지 장비
+        end
+        -- 이름 묻기: 한 바퀴 돌고, 아직 안 온 것만 모아 1초 뒤에 다시 (한꺼번에 물으면 서버가 흘려요)
+        local n = 0
+        while wait[pos] and n < 30 do
+            local id = wait[pos]; pos = pos + 1
+            if not SR.name[id] then n = n + 1; local nm = ItemName(id); if nm then SR.Put(id, nm) end end
+        end
+        el = el + dt
+        if el > 1 then
+            el = 0
+            if SR.fresh and F and F:IsShown() and (SR.Active() or stage == 3) then SR.fresh = nil; Refresh() end
+            if not wait[pos] and gearIn then
+                local rest = {}
+                for _, id in ipairs(wait) do if not SR.name[id] then rest[#rest + 1] = id end end
+                round = (#rest < left or left == 0) and 0 or round + 1; left = #rest
+                wait, pos = rest, 1
+                if #rest == 0 or round >= 8 then      -- 8번 물어도 그대로면 게임에 없는 이름
+                    SR.done = true; self:SetScript("OnUpdate", nil)
+                    if F and F:IsShown() and (SR.Active() or stage == 3) then Refresh() end
+                end
+            end
+        end
+    end)
+end
+function SR.Text() return F and F.sb and SR.Key(F.sb:GetText() or "") or "" end
+function SR.Active() return F and F.sb and (F.sb:HasFocus() or SR.Text() ~= "") and true or false end
+-- 도면을 뜻하는 말 → 맨 앞에 "도면 전부"
+function SR.WantAny(q)
+    if q == "" then return true end
+    for _, w in ipairs({ "도면전부", "도안", "조리법", "제조법", "주문식", "설계도", "recipe", "plans", "pattern", "formula", "schematic" }) do
+        if w:find(q, 1, true) or q:find(w, 1, true) then return true end
+    end
+    return SR.Cho("도면전부"):find(q, 1, true) ~= nil
+end
+function SR.Find(q)
+    local out = {}
+    if q ~= "" then
+        for _, id in ipairs(SR.pool) do
+            local n = SR.name[id]
+            if n and n ~= "" and (n:find(q, 1, true) or SR.cho[id]:find(q, 1, true) or (SR.sub[id] and SR.sub[id] ~= "" and SR.sub[id]:find(q, 1, true))) then
+                local src, rank = SR.src[id], 3
+                if src then rank = 2; for _, e in ipairs(src) do if e.d == dkey then rank = 1 end end end
+                local at = n:find(q, 1, true)
+                out[#out + 1] = { id = id, r = rank, h = at == 1 and 0 or 1, n = n }
+            end
+        end
+        table.sort(out, function(a, b)
+            if a.r ~= b.r then return a.r < b.r end
+            if a.h ~= b.h then return a.h < b.h end
+            if a.n ~= b.n then return a.n < b.n end
+            return a.id < b.id
+        end)
+    end
+    local list = {}
+    if SR.WantAny(q) then list[1] = ANY end
+    for _, e in ipairs(out) do list[#list + 1] = e.id end
+    return list
+end
+-- 어디서 나오나 (지금 고른 던전 먼저)
+function SR.Where(id)
+    if id == ANY then return L("어떤 도면이 떠도 이 사람 것"), dkey end
+    local src = SR.src[id]
+    if not src then return IsRecipe(id) and L("도면 · 나오는 곳 모름") or L("나오는 곳 모름"), nil end
+    local e = src[1]
+    for _, x in ipairs(src) do if x.d == dkey then e = x break end end
+    return e.b .. " · " .. e.dn, e.d
+end
+function SR.Pick(id)
+    if not (sel and id) then return end
+    local cl = Claims()
+    local owner
+    for k, c in pairs(cl) do if c.id == id then owner = k end end
+    if owner == sel then SetClaim(sel, nil) return end
+    if owner then
+        print("|cfff2b3c2[" .. L("르엘 선입") .. "]|r " .. (L("이미 %s 님 선입이에요 · 그 칸을 오른쪽 클릭하면 비워요")):format(owner))
+        return
+    end
+    local _, d = SR.Where(id)
+    SetClaim(sel, id, d)
+    print("|cfff2b3c2[" .. L("르엘 선입") .. "]|r " .. (L("%s 님 선입: %s")):format(sel, ItemLink(id)))
+end
+-- 검색칸에 커서가 있을 때 템을 Shift + 클릭 → 바로 선입
+function SR.Link(link)
+    if not (F and F:IsVisible() and F.sb and F.sb:HasFocus() and sel) then return end
+    local id = ItemIDOf(link)
+    if not id or (SR.last == id and GetTime() - (SR.lastT or 0) < 0.3) then return end   -- 두 길로 같이 와도 한 번만
+    SR.last, SR.lastT = id, GetTime()
+    if not (Claims()[sel] and Claims()[sel].id == id) then SR.Pick(id) end
+end
+if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", SR.Link) end
+if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", SR.Link) end
 
 local function WowPaint()
     -- 르엘 던전 창이 와우 모양이면 분홍 → 금색 (창을 처음 만들 때 한 번)
@@ -434,7 +652,7 @@ local function Build()
         b:SetWidth((b.t:GetStringWidth() or 40) + 12)
         b.ul = b:CreateTexture(nil, "OVERLAY"); b.ul:SetTexture(ns.WHITE); b.ul:SetHeight(1.5)
         b.ul:SetPoint("TOPLEFT", b.t, "BOTTOMLEFT", 0, -3); b.ul:SetPoint("TOPRIGHT", b.t, "BOTTOMRIGHT", 0, -3); b.ul:SetVertexColor(PINK[1], PINK[2], PINK[3], 1)
-        if prev then b:SetPoint("RIGHT", prev, "LEFT", -2, 0) else b:SetPoint("TOPRIGHT", F, "TOPRIGHT", -14, -126) end
+        if prev then b:SetPoint("RIGHT", prev, "LEFT", -2, 0) else b:SetPoint("TOPRIGHT", F, "TOPRIGHT", -14, -98) end   -- 아랫줄 오른쪽은 검색칸
         b.key = d[1]
         b:SetScript("OnClick", function() DB().sort = d[1]; scroll = 0; Refresh() end)
         b:SetScript("OnEnter", function(self) self.t:SetTextColor(1, 1, 1) end)
@@ -443,6 +661,30 @@ local function Build()
         prev = b
     end
     F.sortLab = ns.Font(F, 11, { 0.45, 0.39, 0.37 }); F.sortLab:SetPoint("RIGHT", prev, "LEFT", -4, 0); F.sortLab:SetText(L("정렬"))
+    -- 템 · 도면 검색 (단계 줄 오른쪽): 쓰면 모든 던전에서 · 템을 Shift + 클릭하면 바로 선입
+    local sb = CreateFrame("EditBox", nil, F); F.sb = sb
+    sb:SetSize(236, 24); sb:SetPoint("TOPRIGHT", F, "TOPRIGHT", -14, -122)
+    Plate(sb, 7); sb:Look({ 0.04, 0.03, 0.03 }, 1, PINK, 0.35)
+    sb:SetAutoFocus(false); sb:SetFont(ns.FONT, 12.5, ""); sb:SetTextColor(1, 0.97, 0.92); sb:SetTextInsets(26, 22, 0, 0); sb:SetMaxLetters(40)
+    sb.ic = sb:CreateTexture(nil, "OVERLAY"); sb.ic:SetSize(12, 12); sb.ic:SetPoint("LEFT", 8, 0)
+    if not pcall(sb.ic.SetAtlas, sb.ic, "common-search-magnifyingglass") then sb.ic:SetTexture("Interface\\Common\\UI-Searchbox-Icon") end
+    sb.ic:SetVertexColor(PINK[1], PINK[2], PINK[3])
+    sb.ph = ns.Font(sb, 11.5, { 0.55, 0.48, 0.46 }); sb.ph:SetPoint("LEFT", 26, 0); sb.ph:SetText(L("템 · 도면 찾기 (초성도 돼요)"))
+    sb.x = CreateFrame("Button", nil, sb); sb.x:SetSize(20, 20); sb.x:SetPoint("RIGHT", -2, 0)
+    sb.x.t = ns.Font(sb.x, 14, DIM); sb.x.t:SetPoint("CENTER"); sb.x.t:SetText("×"); sb.x:Hide()
+    sb.x:SetScript("OnClick", function() sb:SetText(""); sb:ClearFocus(); Refresh() end)
+    sb:SetScript("OnTextChanged", function(self)
+        local tx = self:GetText() or ""
+        self.ph:SetShown(tx == ""); self.x:SetShown(tx ~= "")
+        scroll = 0
+        Refresh()
+    end)
+    sb:SetScript("OnEditFocusGained", function(self) self:Look({ 0.04, 0.03, 0.03 }, 1, PINK, 1); SR.Start(); scroll = 0; Refresh() end)
+    sb:SetScript("OnEditFocusLost", function(self) self:Look({ 0.04, 0.03, 0.03 }, 1, PINK, 0.35); Refresh() end)
+    sb:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+    sb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    F.cnt = ns.Font(F, 10.5, DIM); F.cnt:SetPoint("BOTTOMLEFT", 18, 4)
+    F:HookScript("OnHide", function() sb:SetText(""); sb:ClearFocus() end)
     F.steps = {}
     for i = 1, 3 do
         local s = CreateFrame("Button", nil, F); s:SetHeight(24)
@@ -450,7 +692,11 @@ local function Build()
         s.v = ns.Font(s, 12, { 0.62, 0.55, 0.53 }); s.v:SetPoint("LEFT", s.t, "RIGHT", 4, 0); s.v:SetWordWrap(false)
         s.ul = s:CreateTexture(nil, "OVERLAY"); s.ul:SetTexture(ns.WHITE); s.ul:SetHeight(2)
         s.ul:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", 0, -2); s.ul:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", 0, -2); s.ul:SetVertexColor(PINK[1], PINK[2], PINK[3], 1)
-        s:SetScript("OnClick", function() if i < stage then stage = i; scroll = 0; Refresh() end end)
+        s:SetScript("OnClick", function()
+            local was = SR.Active()
+            if was then F.sb:SetText(""); F.sb:ClearFocus() end      -- 검색 중이면 검색부터 닫아요
+            if i < stage or was then stage = math.min(stage, i); scroll = 0; Refresh() end
+        end)
         s:SetScript("OnEnter", function(self) if i < stage then self.t:SetTextColor(1, 1, 1) end end)
         s:SetScript("OnLeave", function() Refresh() end)
         F.steps[i] = s
@@ -508,7 +754,7 @@ end
 local function ResetCell(c)
     c:Hide(); c.itemID = nil; c.col, c.alpha, c.edgeC, c.edgeA = nil, nil, nil, nil
     c.ic:Hide(); c.nb:Hide(); c.art:Hide(); c.shade:Hide(); c.star:Hide()
-    c.t:SetText(""); c.s:SetText(""); c.r:SetText(""); c:SetAlpha(1)
+    c.t:SetText(""); c.s:SetText(""); c.r:SetText(""); c:SetAlpha(1); c.s:SetWidth(0)
     c.t:ClearAllPoints(); c.s:ClearAllPoints(); c.r:ClearAllPoints(); c.ic:ClearAllPoints()
 end
 local function Paint(c, on, dim)
@@ -548,7 +794,8 @@ function Refresh()
         end
     end
     for _, c in ipairs(F.cells) do ResetCell(c) end
-    F.more:SetText("")
+    F.more:SetText(""); F.cnt:SetText("")
+    F.sb:SetShown(sel ~= nil)
     if not sel then
         F.who:SetText(""); F.tabLine:Hide(); for _, s in ipairs(F.steps) do s:Hide() end
         for _, b in ipairs(F.sorts) do b:Hide() end; F.sortLab:Hide()
@@ -566,11 +813,11 @@ function Refresh()
     F.tabLine:Show()
     local sortKey = DB().sort or "lo"
     for _, b in ipairs(F.sorts) do
-        b:SetShown(stage == 1)
+        b:SetShown(stage == 1 and not SR.Active())
         local on = b.key == sortKey
         b.t:SetTextColor(on and 1 or 0.6, on and 1 or 0.53, on and 1 or 0.51); b.ul:SetShown(on)
     end
-    F.sortLab:SetShown(stage == 1)
+    F.sortLab:SetShown(stage == 1 and not SR.Active())
     for i, s in ipairs(F.steps) do
         s.t:SetText(names[i]); s.v:SetText(vals[i] ~= "" and ("· " .. vals[i]) or "")
         local w = (s.t:GetStringWidth() or 30) + ((vals[i] ~= "") and ((s.v:GetStringWidth() or 0) + 4) or 0)
@@ -584,6 +831,7 @@ function Refresh()
         x = x + w + 30
     end
     local aw = AW
+    if SR.Active() then SR.Paint(aw) return end
     if stage == 1 then
         local list = ns.BiSSunipDungeons and ns.BiSSunipDungeons() or {}
         local here = _G.LeelMap_CurrentDungeonKey and _G.LeelMap_CurrentDungeonKey()
@@ -685,7 +933,13 @@ function Refresh()
         if #list == 0 then F.empty:SetText(L("이 던전엔 아는 드랍이 없어요")); F.empty:Show() end
         if maxSkip > 0 then F.more:SetText(L("휠 = 더 보기")) end
     elseif stage == 3 and boss then
-        local list = boss.items
+        SR.Start()      -- 이 우두머리가 주는 도면도 끝에 붙여요
+        local list = {}
+        for _, id in ipairs(boss.items) do list[#list + 1] = id end
+        for _, id in ipairs(SR.pool) do
+            local r = SR.sub[id] and SR.src[id]
+            if r and r[1].d == dkey and r[1].b == boss.name then list[#list + 1] = id end
+        end
         local cols, ch = 2, 38
         local cw = (aw - 6) / cols
         local rows = math.floor(AH / (ch + 6))
@@ -721,6 +975,42 @@ function Refresh()
         end
         if maxSkip > 0 then F.more:SetText(L("휠 = 더 보기")) end
     end
+end
+
+-- 검색 결과 칸 (4줄 칸 · 그림 · 이름 · 우두머리와 던전 · 누구 선입)
+function SR.Paint(aw)
+    local q = SR.Text()
+    local list = SR.Find(q)
+    local cols, ch = 4, 52
+    local cw = (aw - (cols - 1) * 6) / cols
+    local rows = math.floor(AH / (ch + 6))
+    local maxSkip = math.max(0, math.ceil(#list / cols) - rows)
+    scroll = math.min(scroll, maxSkip)
+    local cl, own = Claims(), {}
+    for k, c in pairs(cl) do own[c.id] = k end
+    local n = 0
+    for i = scroll * cols + 1, #list do
+        if n >= rows * cols then break end
+        local id = list[i]
+        n = n + 1
+        local c = Cell(n)
+        c:SetSize(cw, ch); c:ClearAllPoints(); c:SetPoint("TOPLEFT", ((n - 1) % cols) * (cw + 6), -math.floor((n - 1) / cols) * (ch + 6))
+        c.ic:SetSize(32, 32); c.ic:SetPoint("LEFT", 8, 0); c.ic:SetTexture(ItemIcon(id)); c.ic:Show()
+        local qc = ItemQColor(id)
+        c.t:SetPoint("TOPLEFT", 47, -10); c.t:SetWidth(cw - 54); c.t:SetText(ItemName(id) or "…"); c.t:SetTextColor(qc[1], qc[2], qc[3])
+        local owner = own[id]
+        c.s:SetPoint("TOPLEFT", c.t, "BOTTOMLEFT", 0, -4); c.s:SetWidth(cw - 54)
+        c.s:SetText(owner and ("|cfff2b3c2" .. (L("%s 선입")):format(owner) .. "|r") or (SR.Where(id)))
+        if id ~= ANY then c.itemID = id end
+        Paint(c, owner == sel, owner and owner ~= sel)
+        c:SetScript("OnClick", function() SR.Pick(id) end)
+        c:Show()
+    end
+    local found = #list - (list[1] == ANY and 1 or 0)
+    if q == "" then F.cnt:SetText(L("템 이름을 쓰거나, 템을 Shift + 클릭하면 바로 선입돼요"))
+    elseif not SR.done then F.cnt:SetText((L("%d개 찾음 · 이름을 불러오는 중")):format(found))
+    else F.cnt:SetText((L("%d개 찾음 · 누르면 바로 선입")):format(found)) end
+    if maxSkip > 0 then F.more:SetText(L("휠 = 더 보기")) end
 end
 
 function ns.SunipTest()

@@ -944,8 +944,24 @@ E["르엘 창을 못 띄워서 게임 기본 주사위 창으로 보여요."] = 
 
 -- 소환수 머리 위 얼굴
 E["소환수 머리 위 얼굴"] = "Face above your pet"
-E["풀숲에 있어도 찾기 쉽게 · 던전 밖에서만"] = "Easy to find even in tall grass · outside dungeons only"
-E["소환수 머리 위에 소환수를 가리키는 얼굴 표시를 띄워요. 풀이나 벽에 가려도 보여요.\n칼 = 공격 중 · 방패 = 맞는 중. 싸울 땐 적 이름표 위로 올라가요.\n화면 밖이거나 너무 멀면 안 보여요. 게임의 아군 이름표가 켜져 있어야 해요."] = "Shows a portrait marker pointing at your pet, even behind grass or walls.\nSwords = attacking · shield = taking hits. It rises above enemy nameplates in combat.\nHidden when the pet is off screen or too far away. The game's friendly nameplates must be on."
+E["풀숲에 있어도 찾기 쉽게 · 던전 안은 아래 줄로"] = "Easy to find even in tall grass · see below for dungeons"
+E["던전 안 소환수 표시"] = "Show pet inside dungeons"
+E["게임이 그리는 작은 초록 바 · 파티원 소환수도 같이"] = "Small green bar drawn by the game · party pets too"
+E["던전 · 공격대 안에서는 게임이 소환수 이름표를 잠가서 얼굴 핀을 못 붙여요.\n대신 게임이 그리는 작은 체력 바를 소환수 머리 위에 켜요. 다른 사람 소환수에도 같이 떠요."] = "Inside dungeons and raids the game locks pet nameplates, so the portrait pin can't be attached.\nInstead the game's own small health bar is shown above your pet. Other players' pets show one too."
+E["소환수 머리 위에 소환수를 가리키는 얼굴 표시를 띄워요. 풀이나 벽에 가려도 보여요.\n칼 = 공격 중 · 방패 = 맞는 중. 싸울 땐 적 이름표 위로 올라가요.\n화면 밖이거나 너무 멀면 안 보여요. 게임의 아군 이름표가 켜져 있어야 해요.\n던전 안에서는 소환수 창을 Alt + 클릭 = 초록 징표 (파티원에게도 보여요) · Alt + 오른쪽 클릭 = 지우기."] = "Shows a portrait marker pointing at your pet, even behind grass or walls.\nSwords = attacking · shield = taking hits. It rises above enemy nameplates in combat.\nHidden when the pet is off screen or too far away. The game's friendly nameplates must be on.\nInside dungeons: Alt + click the pet frame = green marker (your party sees it too) · Alt + right click = clear."
 E["머리 위 얼굴 크기"] = "Face size"
 E["소환수 머리 위 얼굴을 켜면"] = "When the face above your pet is on"
 E["소환수 머리 위 얼굴 크기. 100% = 처음 크기."] = "Size of the face above your pet. 100% = default."
+
+-- 르엘 던전: 대화 목록
+E["누르면 대화가 열려요"] = "Click to open the conversation"
+
+-- 선입 보드: 템 · 도면 검색
+E["도면 전부"] = "Any recipe"
+E["템 · 도면 찾기 (초성도 돼요)"] = "Search items and recipes"
+E["어떤 도면이 떠도 이 사람 것"] = "Every recipe drop goes to this player"
+E["도면 · 나오는 곳 모름"] = "Recipe · source unknown"
+E["나오는 곳 모름"] = "Source unknown"
+E["템 이름을 쓰거나, 템을 Shift + 클릭하면 바로 선입돼요"] = "Type a name, or Shift + click an item to reserve it"
+E["%d개 찾음 · 이름을 불러오는 중"] = "%d found · still loading names"
+E["%d개 찾음 · 누르면 바로 선입"] = "%d found · click to reserve"

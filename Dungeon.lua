@@ -1784,7 +1784,7 @@ function Paint()
     -- 지금 파티 선입
     local parts = {}
     for _, c in ipairs(ns.SunipClaimList and ns.SunipClaimList() or {}) do
-        parts[#parts + 1] = c.who .. " = " .. ItemName(c.id)
+        parts[#parts + 1] = c.who .. " = " .. (c.id == ns.SUNIP_ANY and L("도면 전부") or ItemName(c.id))
     end
     local pl = ns.db.sunip and ns.db.sunip.partyList
     local preN = #PRE.List(key)

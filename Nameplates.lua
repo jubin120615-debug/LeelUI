@@ -1779,7 +1779,7 @@ function ns:EnableNameplates()
             if not ns.db.nameplates then return end
             for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
                 local u = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-                if u and fnPlates[u] ~= plate and not plate.leelPFOn and not Try(UnitCanAttack, "player", u) then SetFriendlyBars(plate, FriendlyForced(u)) end   -- 르엘 아군 이름이 붙은 이름표는 건드리지 않아요 (전투 뒤 피통이 다시 보이던 원인)
+                if u and fnPlates[u] ~= plate and not plate.leelPFOn and not Try(UnitCanAttack, "player", u) then SetFriendlyBars(plate, FNOn() or FriendlyForced(u)) end   -- 르엘 아군 이름이 붙은 이름표는 건드리지 않아요 (전투 뒤 피통이 다시 보이던 원인)
             end
         elseif event == "RAID_TARGET_UPDATE" then
             ns.NPMarkRescan()

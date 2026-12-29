@@ -501,10 +501,15 @@ local MODULES = {
               mover = function() local f = ns.hudFrames and ns.hudFrames.pet; return f and f.leelSizeOnly end,
               get = function() return tonumber(ns.db.petScale) or 130 end,
               more = "펫 창만 크게 · 작게 (처음 130%). 자리는 내 창 아래 그대로예요." },
-            { t = "toggle", label = "소환수 머리 위 얼굴", hint = "풀숲에 있어도 찾기 쉽게 · 던전 밖에서만",
+            { t = "toggle", label = "소환수 머리 위 얼굴", hint = "풀숲에 있어도 찾기 쉽게 · 던전 안은 아래 줄로",
               get = function() return ns.PetFindOn and ns.PetFindOn() or false end,
               set = function(v) if ns.SetPetFind then ns.SetPetFind(v) end end,
-              more = "소환수 머리 위에 소환수를 가리키는 얼굴 표시를 띄워요. 풀이나 벽에 가려도 보여요.\n칼 = 공격 중 · 방패 = 맞는 중. 싸울 땐 적 이름표 위로 올라가요.\n화면 밖이거나 너무 멀면 안 보여요. 게임의 아군 이름표가 켜져 있어야 해요." },
+              more = "소환수 머리 위에 소환수를 가리키는 얼굴 표시를 띄워요. 풀이나 벽에 가려도 보여요.\n칼 = 공격 중 · 방패 = 맞는 중. 싸울 땐 적 이름표 위로 올라가요.\n화면 밖이거나 너무 멀면 안 보여요. 게임의 아군 이름표가 켜져 있어야 해요.\n던전 안에서는 소환수 창을 Alt + 클릭 = 초록 징표 (파티원에게도 보여요) · Alt + 오른쪽 클릭 = 지우기." },
+            { t = "toggle", label = "던전 안 소환수 표시", hint = "게임이 그리는 작은 초록 바 · 파티원 소환수도 같이",
+              dimIf = function() return not (ns.PetFindOn and ns.PetFindOn()) end, dimWhy = "소환수 머리 위 얼굴을 켜면",
+              get = function() return ns.db.petFindInst ~= false end,
+              set = function(v) if ns.SetPetFindInst then ns.SetPetFindInst(v) end end,
+              more = "던전 · 공격대 안에서는 게임이 소환수 이름표를 잠가서 얼굴 핀을 못 붙여요.\n대신 게임이 그리는 작은 체력 바를 소환수 머리 위에 켜요. 다른 사람 소환수에도 같이 떠요." },
             { t = "slider", label = "머리 위 얼굴 크기", min = 60, max = 200, step = 5, fmt = "%d%%", noPeek = true,
               dimIf = function() return not (ns.PetFindOn and ns.PetFindOn()) end, dimWhy = "소환수 머리 위 얼굴을 켜면",
               get = function() return tonumber(ns.db.petFindScale) or 100 end,
@@ -2171,6 +2176,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.117", "선입 템 · 도면 검색", "이름 · 초성으로 찾기 · 도면 전부 선입 · 던전 대화 목록 · 남의 소환수 이름표 고침" },
     { "1.3.116", "남의 소환수 이름표 숨김", "소환수 머리 위 얼굴을 켜면 다른 사람 소환수 이름표까지 뜨던 문제를 고쳤어요" },
     { "1.3.115", "소환수 머리 위 얼굴", "풀숲에서도 찾기 쉽게 (허브 > Leel HUD > 펫) · 가까운 우리 편 거리 · 전투 중 차단 알림 고침" },
     { "1.3.114", "효과음 꺼짐 고침", "르엘이 소리 설정을 건드리지 않아요 · 효과음이 안 들리면 게임 설정 > 오디오에서 켜 주세요" },

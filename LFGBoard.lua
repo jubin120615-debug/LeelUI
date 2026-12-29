@@ -1905,6 +1905,7 @@ local function BuildChat()
         Invite(p and p.full or chatWith)
     end)
     local hl = ch:CreateTexture(nil, "ARTWORK"); hl:SetTexture(ns.WHITE); hl:SetHeight(1); hl:SetPoint("TOPLEFT", 0, -42); hl:SetPoint("TOPRIGHT", 0, -42); hl:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 0.12)
+    M.hl = hl
     M.msgs = CreateFrame("Frame", nil, mn); M.msgs:SetPoint("TOPLEFT", 10, -8); M.msgs:SetPoint("BOTTOMRIGHT", -10, 88); M.msgs:SetClipsChildren(true)
     -- W2: 대화창 맨 위 「이 글에 귓말 중」 카드 (이름 · 던전 · 인원 · 글 · [신청])
     local cd = CreateFrame("Frame", nil, mn); cd:SetPoint("TOPLEFT", 8, -6); cd:SetPoint("TOPRIGHT", -8, -6); cd:SetHeight(92)
@@ -2239,11 +2240,22 @@ function R.Cls(who)
     return cv and cv.cls or nil
 end
 R.wcls = wcls
+R.t0 = time()   -- 접속하기 전의 옛 기록은 안 읽은 말로 세지 않아요
 function R.Unread(who)
     local lines = R.Conv(who)
+    local from = M and M.seen[who] or R.t0
     local n = 0
-    for i = (M.seen[who] or 0) + 1, #lines do if not lines[i].me and not lines[i].sys then n = n + 1 end end
+    for i = #lines, 1, -1 do
+        local ln = lines[i]
+        if ln.me or (ln.t or 0) <= from then break end   -- 내가 답했으면 그 앞은 읽은 것
+        if not ln.sys then n = n + 1 end
+    end
     return n
+end
+function R.Seen(who)
+    local lines = R.Conv(who)
+    local ln = lines[#lines]
+    M.seen[who] = math.max(M.seen[who] or R.t0, ln and ln.t or 0)
 end
 function R.Initial(w) return (tostring(w):match("^[%z\1-\127\194-\244][\128-\191]*") or "?") end
 -- 왼쪽 기둥 동그라미
@@ -2287,14 +2299,117 @@ function R.Av(i)
     return a
 end
 
+-- 르엘 던전 창: 대화 목록 먼저 (한 줄 = 한 사람 · 마지막 말 · 시간 · 안 읽은 수) → 누르면 그 대화
+function R.Row(i)
+    local b = M.rows[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, M.lst); b:SetHeight(52)
+    b:SetPoint("TOPLEFT", 8, -8 - (i - 1) * 58); b:SetPoint("TOPRIGHT", -8, -8 - (i - 1) * 58)
+    b.edge = Rect(b, 7, C.acc, 0.3, "BACKGROUND", -1)
+    b.bg = Smooth(ns.RoundRect(b, 7, C.raise, "BACKGROUND", 0, 1)); b.bg:SetColor(C.raise, 1)
+    b.c = b:CreateTexture(nil, "ARTWORK"); b.c:SetTexture(MEDIA .. "circle"); b.c:SetSize(30, 30); b.c:SetPoint("LEFT", 10, 0)
+    b.ini = Font(b, 12.5, C.ink); b.ini:SetPoint("CENTER", b.c, "CENTER", 0, 0)
+    b.tm = Font(b, 10, C.tx3); b.tm:SetPoint("TOPRIGHT", -10, -9); b.tm:SetJustifyH("RIGHT")
+    b.nm = Font(b, 12.5, C.tx); b.nm:SetPoint("TOPLEFT", 50, -8); b.nm:SetPoint("RIGHT", b, "RIGHT", -50, 0); b.nm:SetJustifyH("LEFT"); b.nm:SetWordWrap(false)
+    b.tx = Font(b, 11, C.tx3); b.tx:SetPoint("BOTTOMLEFT", 50, 9); b.tx:SetPoint("RIGHT", b, "RIGHT", -34, 0); b.tx:SetJustifyH("LEFT"); b.tx:SetWordWrap(false)
+    b.b = CreateFrame("Frame", nil, b); b.b:SetSize(18, 15); b.b:SetPoint("BOTTOMRIGHT", -9, 8)
+    b.b.bg = Rect(b.b, 7, { 0.88, 0.22, 0.29 }, 1); b.b.t = Font(b.b, 9.5, { 1, 1, 1 }); b.b.t:SetPoint("CENTER")
+    -- 마우스를 올리면 시간 자리에 × = 목록에서 빼기 (또 귓속말이 오면 다시 생겨요)
+    b.x = TextBtn(b, "×", 14, C.tx3); b.x:SetPoint("TOPRIGHT", -5, -3); b.x:Hide()
+    b.x:SetScript("OnClick", function()
+        for k = #chatTabs, 1, -1 do if chatTabs[k] == b.who then table.remove(chatTabs, k) end end
+        if chatWith == b.who then chatWith = nil end
+        GameTooltip:Hide(); PaintRight()
+    end)
+    local function Over(on)
+        on = on or b:IsMouseOver()
+        b.x:SetShown(on and true or false); b.tm:SetShown(not on)
+        b.edge:SetColor(C.acc, on and 1 or (b.un and 0.6 or 0.25))
+    end
+    b.Over = Over
+    b:SetScript("OnEnter", function() Over(true) end)
+    b:SetScript("OnLeave", function() Over(false) end)
+    b.x:HookScript("OnEnter", function(self)
+        Over(true)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT"); GameTooltip:SetText(L("대화 닫기"), 1, 1, 1)
+        GameTooltip:AddLine(L("목록에서만 빼요 · 또 귓속말이 오면 다시 생겨요"), 0.8, 0.75, 0.73, true); GameTooltip:Show()
+    end)
+    b.x:HookScript("OnLeave", function() GameTooltip:Hide(); Over(false) end)
+    b:SetScript("OnClick", function() chatWith = b.who; R.list = false; PaintRight() end)
+    M.rows[i] = b
+    return b
+end
+function R.PaintList()
+    for _, b in ipairs(M.rows) do b:Hide() end
+    local n = 0
+    for i, w in ipairs(chatTabs) do
+        if i > 8 then break end
+        n = i
+        local b = R.Row(i)
+        b.who = w
+        local cr, cg, cb = ClassRGB(R.Cls(w))
+        b.c:SetVertexColor(cr, cg, cb, 1); b.ini:SetText(R.Initial(w))
+        b.nm:SetText(w); b.nm:SetTextColor(cr, cg, cb)
+        local lines, last = R.Conv(w), nil
+        for k = #lines, 1, -1 do
+            local ln = lines[k]
+            if not ln.sys and type(ln.x) == "string" and not Secret(ln.x) then last = ln break end
+        end
+        local un = R.Unread(w)
+        b.un = un > 0
+        if last then
+            b.tx:SetText((last.me and (L("나") .. ": ") or "") .. Clean(last.x)); b.tm:SetText(last.t and date("%H:%M", last.t) or "")
+        else
+            local p = PostOf(w)
+            b.tx:SetText(p and R.ShortD(p.key) or L("귓속말")); b.tm:SetText("")
+        end
+        local tc = un > 0 and C.tx or C.tx3
+        b.tx:SetTextColor(tc[1], tc[2], tc[3])
+        b.b:SetShown(un > 0); b.b.t:SetText(un > 99 and "99" or un)
+        b.Over(false)
+        b:Show()
+    end
+    M.lst.hint:ClearAllPoints(); M.lst.hint:SetPoint("TOP", 0, -8 - n * 58 - 10)
+end
+function R.ListInit()
+    M.rows = {}
+    M.lst = CreateFrame("Frame", nil, M.chat); M.lst:SetAllPoints(); M.lst:Hide()
+    M.lst.hint = Font(M.lst, 10.5, C.tx3); M.lst.hint:SetText(L("누르면 대화가 열려요"))
+    -- 대화 안: 위 띠에 [< 목록] · 상대 이름 · 다른 사람의 안 읽은 수
+    local bk = CreateFrame("Frame", nil, M.chat); bk:SetPoint("TOPLEFT"); bk:SetPoint("TOPRIGHT"); bk:SetHeight(42); bk:Hide()
+    M.bk = bk
+    bk.b = TextBtn(bk, "< " .. L("목록"), 11.5, C.acc); bk.b:SetPoint("LEFT", 10, 0)
+    bk.b:SetScript("OnClick", function() R.list = true; PaintRight() end)
+    bk.n = CreateFrame("Frame", nil, bk); bk.n:SetSize(18, 15); bk.n:SetPoint("LEFT", bk.b, "RIGHT", 1, 0)
+    bk.n.bg = Rect(bk.n, 7, { 0.88, 0.22, 0.29 }, 1); bk.n.t = Font(bk.n, 9.5, { 1, 1, 1 }); bk.n.t:SetPoint("CENTER")
+    bk.nm = Font(bk, 12.5, C.tx); bk.nm:SetPoint("LEFT", bk.b, "RIGHT", 28, 0); bk.nm:SetPoint("RIGHT", -14, 0); bk.nm:SetJustifyH("LEFT"); bk.nm:SetWordWrap(false)
+    M:HookScript("OnShow", function() if M.hosted then PaintRight() end end)   -- 창을 다시 열 때 그사이 온 말까지
+end
+
 function PaintChat()
     if not M then return end
     local has = #chatTabs > 0
+    if M.hosted then
+        if has and not chatWith then R.list = true end
+        local list = has and R.list or false
+        M.lst:SetShown(list); M.bk:SetShown(has and not list); M.hl:SetShown(has and not list)
+        if list then
+            M.rail:Hide(); M.head:Hide(); M.main:Hide(); M.empty:Hide()
+            R.PaintList()
+            return
+        end
+        if has then
+            local un = 0
+            for _, w in ipairs(chatTabs) do if w ~= chatWith then un = un + R.Unread(w) end end
+            M.bk.n:SetShown(un > 0); M.bk.n.t:SetText(un > 99 and "99" or un)
+            M.bk.nm:SetText(chatWith); M.bk.nm:SetTextColor(ClassRGB(R.Cls(chatWith)))
+        end
+    end
     if has and not chatWith then chatWith = chatTabs[1] end
     M.rail:SetShown(has and not M.hosted); M.main:SetShown(has); M.head:SetShown(has and not M.hosted); M.empty:SetShown(not has)
     if not has then return end
     local p = PostOf(chatWith)
-    M.seen[chatWith] = #R.Conv(chatWith)
+    if M:IsVisible() then R.Seen(chatWith) end   -- 창이 닫혀 있으면 읽은 걸로 치지 않아요
     -- 기둥
     for _, a in ipairs(M.avs) do a:Hide() end
     for i, w in ipairs(chatTabs) do
@@ -2589,9 +2704,8 @@ function OpenChat(p)
     chatWith = p.who
     for i = #chatTabs, 1, -1 do if chatTabs[i] == p.who then table.remove(chatTabs, i) end end
     table.insert(chatTabs, 1, p.who)
-    if M.hosted then for i = #chatTabs, 2, -1 do table.remove(chatTabs, i) end end   -- 르엘 던전: 대화 상대는 한 사람
     while #chatTabs > 8 do table.remove(chatTabs) end
-    M.mode = "chat"
+    M.mode = "chat"; R.list = false
     M:Show()
     PaintRight()
 end
@@ -2931,7 +3045,7 @@ function ns.LFGHostChat(parent)
     M:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, 0); M:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0)
     M:SetWidth(CW)
     M:SetFrameLevel(parent:GetFrameLevel() + 20)
-    -- 대화 · 모집 글을 따로: 위 탭 대신 제목 한 줄 · 대화 상대는 한 사람 (동그라미 기둥 없이)
+    -- 대화 · 모집 글을 따로: 위 탭 대신 제목 한 줄 · 대화는 목록에서 골라요 (동그라미 기둥 없이)
     for _, b in ipairs(M.mt) do b:Hide() end
     if not M.ttl then
         M.ttl = Font(M, 13.5, C.acc); M.ttl:SetPoint("TOPLEFT", 14, -14)
@@ -2939,7 +3053,8 @@ function ns.LFGHostChat(parent)
         ul:SetPoint("TOPLEFT", 8, -36); ul:SetPoint("TOPRIGHT", -8, -36); ul:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 0.35)
     end
     M.rail:Hide()
-    M.main:ClearAllPoints(); M.main:SetPoint("TOPLEFT", M.chat, "TOPLEFT", 0, 0); M.main:SetPoint("BOTTOMRIGHT", M.chat, "BOTTOMRIGHT", 0, 0)
+    M.main:ClearAllPoints(); M.main:SetPoint("TOPLEFT", M.chat, "TOPLEFT", 0, -43); M.main:SetPoint("BOTTOMRIGHT", M.chat, "BOTTOMRIGHT", 0, 0)
+    if not M.lst then R.ListInit() end
     if not M.hbg then
         M.hbg = M:CreateTexture(nil, "BACKGROUND", nil, -7); M.hbg:SetTexture(ns.WHITE); M.hbg:SetAllPoints()
         M.hbg:SetVertexColor(C.bg[1], C.bg[2], C.bg[3], 1)
@@ -2970,6 +3085,9 @@ end
 function ns.LFGCurrentSel() return sel end
 function ns.LFGChatOpen()
     if not M then return end
+    -- 여러 명이면 목록부터 · 한 명뿐이면 바로 그 대화
+    R.list = #chatTabs ~= 1
+    if #chatTabs == 1 then chatWith = chatTabs[1] end
     M.mode = "chat"; M:Show(); PaintRight()
 end
 function ns.LFGUnread()

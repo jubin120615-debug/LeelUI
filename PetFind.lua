@@ -1,7 +1,7 @@
 -- LeelUI / PetFind.lua
 -- 소환수 머리 위 얼굴 표시: 아래를 콕 가리키는 물방울 핀 속 얼굴 + 옆에 칼(공격 중) · 방패(맞는 중) (풀 · 벽에 가려도 보여요)
 --   게임의 "소환수 이름표" 자리를 빌려 써요 · 화면 밖이거나 너무 멀면 이름표가 없어서 안 보여요
---   던전 안은 게임이 아군 이름표를 잠가서 (남의 펫 이름표를 못 숨겨요) 거기선 꺼요
+--   던전 안은 게임이 아군 이름표를 잠가서 핀을 못 붙여요 (시험으로 확인) → 게임이 직접 그리는 작은 체력 바를 켜요
 
 local _, ns = ...
 local M = ns.MEDIA
@@ -28,7 +28,27 @@ local function PetClass()
     local _, c = UnitClass("player")
     return c == "HUNTER" or c == "WARLOCK"
 end
-local function Want() return ns.PetFindOn() and PetClass() and not Yes(IsInInstance) end
+local function Want() return ns.PetFindOn() and PetClass() and (ns.petFindTry or not Yes(IsInInstance)) end
+-- 던전 · 공격대 안: 게임 이름표를 "간단히"(이름 없이 작은 바)로 켜요 · 게임이 그려서 남의 소환수도 같이 떠요
+local function WantIn()
+    if Want() or not ns.PetFindOn() or not PetClass() or ns.db.petFindInst == false then return false end
+    local ok, inst, typ = pcall(IsInInstance)
+    return ok and inst and (typ == "party" or typ == "raid" or typ == "scenario") and true or false
+end
+local SIMP, MINION = "nameplateSimplifiedTypes", 1
+local function Simple(on)
+    local g, st = C_CVar and C_CVar.GetCVarBitfield, C_CVar and C_CVar.SetCVarBitfield
+    if not (g and st) then return end
+    local db = ns.db
+    if on then
+        local ok, cur = pcall(g, SIMP, MINION)
+        if not ok then return end
+        if db.petFindSimp == nil then db.petFindSimp = cur and true or false end
+        if not cur then pcall(st, SIMP, MINION, true) end
+    elseif db.petFindSimp ~= nil then
+        pcall(st, SIMP, MINION, db.petFindSimp); db.petFindSimp = nil
+    end
+end
 
 -- 게임 설정: 소환수 이름표만 켜요 · 끄면 원래 값으로
 local function CVars()
@@ -39,7 +59,8 @@ local function CVars()
         for i = 2, #CV do sv[CV[i]] = sv[CV[1]] end
         db.petFindSavedV = 2
     end
-    if Want() then
+    Simple(WantIn())
+    if Want() or WantIn() then
         if not sv then
             sv = {}
             for _, k in ipairs(CV) do sv[k] = CVar(k) end   -- 하나라도 바꾸기 전에 모두 적어 둬요
@@ -55,6 +76,10 @@ local function CVars()
     elseif sv then
         for _, k in ipairs(CV) do if sv[k] ~= nil then pcall(SetCVar, k, sv[k]) end end
         db.petFindSaved, db.petFindSavedV = nil, nil
+    else
+        -- 이 PC 에선 켠 적이 없는데 켜져 있음 = 다른 PC 의 르엘이 켠 값이 서버로 넘어온 것 (소환수 없는 캐릭터에서 남의 소환수가 다 떴어요) → 끄기
+        for i, k in ipairs(CV) do if CVar(k) ~= USE[i] then return end end
+        for _, k in ipairs(CV) do pcall(SetCVar, k, "0") end
     end
 end
 
@@ -223,6 +248,7 @@ function ns.PetFindApply()
         Scan()
     end)
 end
+function ns.SetPetFindInst(v) ns.db.petFindInst = v and true or false; ns.PetFindApply() end
 function ns.SetPetFind(v) ns.db.petFind = v and true or false; ns.PetFindApply() end
 function ns.SetPetFindScale(v) ns.db.petFindScale = v; if mine then Paint(mine) end end
 
@@ -246,7 +272,21 @@ end)
 
 -- /르엘펫찾기 : 안 보일 때 점검
 SLASH_LEELPETFIND1 = "/르엘펫찾기"
-SlashCmdList.LEELPETFIND = function()
+SlashCmdList.LEELPETFIND = function(msg)
+    -- 던전 시험: 이번 접속 동안만 던전 안에서도 켜 보고, 내 소환수 이름표에 붙일 수 있는지 봐요 (/reload 하면 원래대로)
+    if msg and msg:find("던전") then
+        if InCombatLockdown() then print("|cfff2b3c2[펫 찾기]|r 전투가 끝난 뒤에 다시 쳐 주세요"); return end
+        ns.petFindTry = true; ns.PetFindApply()
+        print("|cfff2b3c2[펫 찾기]|r 던전 시험 중 · 소환수를 화면에 보이게 두고 3초만 기다려 주세요")
+        C_Timer.After(3, function()
+            local ok, p = pcall(C_NamePlate.GetNamePlateForUnit, "pet")
+            local ok2, q = pcall(C_NamePlate.GetNamePlateForUnit, "pet", true)
+            print(("|cfff2b3c2[펫 찾기]|r 던전 안 %s · 설정 %s/%s · 쓸 수 있는 이름표 %s · 잠긴 이름표 %s · 핀 %s"):format(
+                tostring(Yes(IsInInstance)), tostring(CVar(CV[1])), tostring(CVar(CV[2])), tostring(ok and p ~= nil),
+                tostring(ok2 and q ~= nil and not (ok and p ~= nil)), tostring(mine ~= nil and mine:IsShown())))
+        end)
+        return
+    end
     local ok, p = pcall(C_NamePlate.GetNamePlateForUnit, "pet")
     print(("|cfff2b3c2[펫 찾기]|r 켬 %s · 던전 안 %s · 아군 이름표 %s · 소환수 설정 %s/%s · 소환수 있음 %s · 이름표 %s · 얼굴 %s"):format(
         tostring(ns.PetFindOn()), tostring(Yes(IsInInstance)), tostring(CVar("nameplateShowFriendlyPlayers")),
