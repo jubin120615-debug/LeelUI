@@ -289,6 +289,9 @@ function ns.GatherTrackToggle()
     C_Timer.After(0.3, function() if ns.GatherTrackPaint then ns.GatherTrackPaint() end end)
 end
 _G.LeelUI_GatherTrack = ns.GatherTrackToggle
+_G.BINDING_NAME_LEELUI_DMAPBIG = "던전 전체 지도: 크게 / 작게"
+_G.BINDING_NAME_LEELUI_DMAPNEXT = "던전 전체 지도: 다음 층"
+_G.BINDING_NAME_LEELUI_DMAPPREV = "던전 전체 지도: 이전 층"
 _G.BINDING_NAME_LEELUI_GATHERTRACK = "채집 길: 약초 ↔ 광물 추적 바꾸기"
 
 local function Sec(v) return ns.IsSecret and ns.IsSecret(v) end
@@ -480,7 +483,7 @@ function ns.GatherBindKey(cmd, key)
         pcall(SetBinding, key, cmd)
         if was and was ~= "" and was ~= cmd then
             local nm = (GetBindingName and GetBindingName(was)) or was
-            ns.Print((L("%s 키는 「%s」에 쓰이고 있었어요. 이제 채집 길에 써요.")):format(key, nm))
+            ns.Print((L("%s 키는 「%s」에 쓰이고 있었어요. 이제 르엘 UI 에 써요.")):format(key, nm))
         end
     end
     local set = (GetCurrentBindingSet and GetCurrentBindingSet()) or 1

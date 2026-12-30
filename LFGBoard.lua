@@ -2301,7 +2301,7 @@ end
 
 -- 르엘 던전 창: 대화 목록 먼저 (한 줄 = 한 사람 · 마지막 말 · 시간 · 안 읽은 수) → 누르면 그 대화
 function R.Row(i)
-    local b = M.rows[i]
+    local b = M.lrows[i]
     if b then return b end
     b = CreateFrame("Button", nil, M.lst); b:SetHeight(52)
     b:SetPoint("TOPLEFT", 8, -8 - (i - 1) * 58); b:SetPoint("TOPRIGHT", -8, -8 - (i - 1) * 58)
@@ -2336,11 +2336,11 @@ function R.Row(i)
     end)
     b.x:HookScript("OnLeave", function() GameTooltip:Hide(); Over(false) end)
     b:SetScript("OnClick", function() chatWith = b.who; R.list = false; PaintRight() end)
-    M.rows[i] = b
+    M.lrows[i] = b
     return b
 end
 function R.PaintList()
-    for _, b in ipairs(M.rows) do b:Hide() end
+    for _, b in ipairs(M.lrows) do b:Hide() end
     local n = 0
     for i, w in ipairs(chatTabs) do
         if i > 8 then break end
@@ -2372,7 +2372,7 @@ function R.PaintList()
     M.lst.hint:ClearAllPoints(); M.lst.hint:SetPoint("TOP", 0, -8 - n * 58 - 10)
 end
 function R.ListInit()
-    M.rows = {}
+    M.lrows = {}
     M.lst = CreateFrame("Frame", nil, M.chat); M.lst:SetAllPoints(); M.lst:Hide()
     M.lst.hint = Font(M.lst, 10.5, C.tx3); M.lst.hint:SetText(L("누르면 대화가 열려요"))
     -- 대화 안: 위 띠에 [< 목록] · 상대 이름 · 다른 사람의 안 읽은 수

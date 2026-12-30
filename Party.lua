@@ -211,7 +211,90 @@ local function InitWS(size, shape)
     end
 end
 
-local function AuraBox(f, key, filter, max, size, shape, point, x, y, initFn)
+-- 해제할 디버프 칸 (3번 시안 「단축바처럼」 · 2026-12-30): 게임이 직접 그려요 (전투 중엔 애드온이 디버프 목록을 못 읽어요)
+--   디버프 아이콘 + 둘레 = 종류 색 + 구석에 눌러야 할 키. 키 글자는 종류마다 다른 그림(pkeys)을 게임이 골라 띄워요
+do
+    local PK = { "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+        "`", "-", "=", "[", "]", "\\", ";", "'", ",", ".", "/", "SPACE", "TAB", "MOUSEWHEELUP", "MOUSEWHEELDOWN", "BUTTON1", "BUTTON2", "BUTTON3", "BUTTON4", "BUTTON5" }
+    local AT = {}
+    for i, k in ipairs(PK) do AT[k] = i - 1 end
+    -- 키 이름 → 그림 속 자리 (없는 키면 빈 자리)
+    function ns.PartyKeyCell(key)
+        local n
+        if key then
+            local base, a, c, sh = key, false, false, false
+            for _ = 1, 3 do
+                if base:find("^ALT%-.") then a = true; base = base:sub(5) elseif base:find("^CTRL%-.") then c = true; base = base:sub(6) elseif base:find("^SHIFT%-.") then sh = true; base = base:sub(7) end
+            end
+            base = base:gsub("^NUMPAD(%d)$", "%1")
+            local m = (a and c) and 6 or (a and sh) and 5 or (c and sh) and 4 or a and 3 or c and 2 or sh and 1 or 0
+            if AT[base] then n = m * #PK + AT[base] end
+        end
+        n = n or 511          -- 맨 끝 = 빈 칸
+        local x, y = n % 16, math.floor(n / 16)
+        return { left = x / 16, right = (x + 1) / 16, top = y / 32, bottom = (y + 1) / 32 }
+    end
+    local btns = {}
+    local function Reg(btn)
+        if not btn.AddDispelTypeTexture then return end
+        local St = Enum and Enum.CustomAuraButtonDispelTypeTextureStyle or {}
+        if btn.ClearDispelTypeTextures then pcall(btn.ClearDispelTypeTextures, btn) end
+        -- 둘레 색
+        local ok, err = pcall(function()
+            local col = {}
+            for t, q in pairs(DISPEL) do col[t] = CreateColor(q[1], q[2], q[3]) end
+            btn:AddDispelTypeTexture(btn.leelRing, { style = St.PreserveAsset or 3, customDispelColorMap = col })
+        end)
+        if not ok then btn.leelRing:SetVertexColor(1.00, 0.56, 0.67, 1); btn.leelRing:Show() end          -- 안 되면 예전처럼 분홍 테
+        -- 키 글자: 종류마다 다른 그림 (파일 이름으로 안 받으면 파일 번호로 한 번 더)
+        local slots = ns.PartyDispelSlots and ns.PartyDispelSlots() or {}
+        local file = ns.MEDIA .. "pkeys"
+        local okK, errK
+        for try = 1, 2 do
+            local asset = file
+            if try == 2 then asset = GetFileIDFromPath and GetFileIDFromPath(file .. ".blp") or nil end
+            if asset then
+                okK, errK = pcall(function()
+                    local map, white = {}, {}
+                    for t in pairs(DISPEL) do
+                        local key
+                        for n, d in ipairs(slots) do if d.types[t] and not key then key = ns.PartyDKey and ns.PartyDKey(n) end end
+                        map[t] = { asset = asset, texCoords = ns.PartyKeyCell(key) }; white[t] = CreateColor(1, 1, 1)
+                    end
+                    btn:AddDispelTypeTexture(btn.leelKey, { style = St.CustomAsset or 4, customDispelAssetMap = map, customDispelColorMap = white })
+                end)
+                if okK then break end
+            end
+        end
+        if not okK then btn.leelKey:Hide() end
+        if ns.db then ns.db.dspKey = (ok and "테 됨" or "테 " .. tostring(err):sub(1, 200)) .. " / " .. (okK and "키 됨" or "키 " .. tostring(errK):sub(1, 200)) end
+    end
+    -- 해제 키나 해제 주문이 바뀌면 다시 (전투 밖에서만)
+    function ns.PartyDspKeys() if InCombatLockdown() then return end for _, b in ipairs(btns) do Reg(b) end end
+    function ns.PartyInitDsp(size, shape)
+        local base = InitAura(size, shape)
+        return function(btn)
+            base(btn)
+            local ring = btn:CreateTexture(nil, "BACKGROUND", nil, -1)
+            ring:SetTexture(ns.MEDIA .. shape); ring:SetVertexColor(1.00, 0.56, 0.67, 1)
+            ring:SetPoint("TOPLEFT", -3.5, 3.5); ring:SetPoint("BOTTOMRIGHT", 3.5, -3.5)
+            local key = btn:CreateTexture(nil, "OVERLAY", nil, 7)
+            key:SetSize(size * 1.7, size * 0.85); key:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 7, -5)
+            btn.leelRing, btn.leelKey = ring, key
+            btns[#btns + 1] = btn
+            Reg(btn)
+        end
+    end
+    -- 아이콘 크기: 아래 체력 숫자를 안 가리는 만큼만 (칸 세로 80 → 30)
+    function ns.PartyDspSize()
+        if Modern() then return DSIZE end
+        local H = CH()
+        return math.max(16, math.min(30, H - PAD - 3 - math.max(14, math.min(26, math.floor(H * 0.34))) - 9))
+    end
+end
+
+local function AuraBox(f, key, filter, max, size, shape, point, x, y, initFn, gap)
     local ok, cont = pcall(CreateFrame, "AuraContainer", nil, f.top, "CustomAuraContainerTemplate")
     if not ok or not cont then return end
     local ok2 = pcall(function()
@@ -226,7 +309,7 @@ local function AuraBox(f, key, filter, max, size, shape, point, x, y, initFn)
             sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Expiration or 0,
             sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal or 0,
             initializeFrame = (initFn or InitAura)(size, shape),
-            layout = { elementSpacing = 3, elementWidth = size, elementHeight = size },
+            layout = { elementSpacing = gap or 3, elementWidth = size, elementHeight = size },
         })
         cont:SetUnit(f.unit)
     end)
@@ -677,7 +760,7 @@ local function CreateMember(parent, i, unit, preview)
         if f.ws then wsX = BSIZE + 4 end
     end
     f.buffs = AuraBox(f, "leelMine", "HELPFUL|PLAYER", 3, BSIZE, "mm_squircle", "BOTTOMLEFT", PAD + wsX, PAD + 4)
-    f.debuffs = AuraBox(f, "leelDispel", "HARMFUL|RAID", 2, DSIZE, "mm_squircle", "TOPRIGHT", -PAD + 2, -PAD + 2)
+    f.debuffs = AuraBox(f, "leelDispel", "HARMFUL|RAID", 2, ns.PartyDspSize(), "mm_squircle", "TOPRIGHT", -PAD - 1, -PAD + 1, ns.PartyInitDsp, 14)
     if f.debuffs then f.debuffs:SetAlpha(0) end
     end
     -- 빈 칸 물들이기: 체력 끝부터 칸 오른쪽 끝까지 디버프 색 (글씨 층 아래)
@@ -1122,13 +1205,14 @@ local function PlaceSlots(f)
     end
 end
 
+ns.DSPN = 8      -- 한 칸에서 같이 보는 디버프 수 (전투 중 숨김 값)
 function ns.PartyMakeSlots(f)
     f.slots, f.chips = {}, {}
     for i = 1, 2 do
         local v = CreateFrame("Frame", nil, f.top); v:SetSize(SS, SS); v:SetFrameLevel(f.top:GetFrameLevel() + 3)
         -- 둘레 빛 (풀릴 종류 색) · 오라 하나당 한 장씩 겹쳐요 (숨김 값이라 합칠 수 없어서)
         v.lamps, v.lits, v.dots = {}, {}, {}
-        for k = 1, 4 do
+        for k = 1, ns.DSPN do
             local l = v:CreateTexture(nil, "BACKGROUND", nil, -3); l:SetTexture(ns.MEDIA .. "mm_squircle")
             l:SetPoint("TOPLEFT", -2.5, 2.5); l:SetPoint("BOTTOMRIGHT", 2.5, -2.5); l:SetVertexColor(0, 0, 0, 0)
             v.lamps[k] = l
@@ -1140,7 +1224,7 @@ function ns.PartyMakeSlots(f)
         v.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92); v.icon:SetAlpha(0)
         local m = v:CreateMaskTexture(); m:SetTexture(ns.MEDIA .. "mm_squircle", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE"); m:SetAllPoints(v.icon)
         v.icon:AddMaskTexture(m)
-        for k = 1, 4 do
+        for k = 1, ns.DSPN do
             -- 켜짐: 같은 아이콘을 밝게 한 장 더 (곡선 투명도)
             local bk = v:CreateTexture(nil, "BACKGROUND", nil, 1); bk:SetTexture(ns.MEDIA .. "mm_squircle"); bk:SetAllPoints(); bk:SetVertexColor(0, 0, 0, 0)
             v.bks = v.bks or {}; v.bks[k] = bk
@@ -1148,14 +1232,15 @@ function ns.PartyMakeSlots(f)
             li:AddMaskTexture(m); li:SetVertexColor(0, 0, 0, 0)
             v.lits[k] = li
             local d = v:CreateTexture(nil, "OVERLAY"); d:SetTexture(ns.WHITE); d:SetSize(4, 3)
-            d:SetPoint("BOTTOM", v, "BOTTOM", (k - 2.5) * 5, 1.5); d:SetVertexColor(0, 0, 0, 0)
+            d:SetPoint("BOTTOM", v, "BOTTOM", ((k - 1) % 4 - 1.5) * 5, 1.5); d:SetVertexColor(0, 0, 0, 0)
             v.dots[k] = d
         end
         -- 키 글자 (켜졌을 때만 · 곡선 색)
         v.keys = {}
-        for k = 1, 4 do
-            local kt = v:CreateFontString(nil, "OVERLAY"); kt:SetFont(ns.FONT, 9, "OUTLINE"); kt:SetPoint("TOPLEFT", v, "TOPLEFT", -4, 5)
-            kt:SetTextColor(0, 0, 0, 0)
+        for k = 1, ns.DSPN do
+            -- 글자색은 늘 흰색 · 보이고 안 보이고는 투명도로만 (글자에 곡선 색을 곱하면 처음 검정이 남아 안 보였어요)
+            local kt = v:CreateFontString(nil, "OVERLAY", nil, 7); kt:SetFont(ns.FONT, 12, "OUTLINE"); kt:SetPoint("BOTTOMRIGHT", v, "BOTTOMRIGHT", 5, -3)
+            kt:SetTextColor(1, 1, 1, 1); kt:SetAlpha(0)
             v.keys[k] = kt
         end
         -- 쿨다운 바늘
@@ -1171,15 +1256,18 @@ function ns.PartyMakeSlots(f)
     end
     -- 해제할 디버프 (26안 · 2026-12): 체력 채움 위에 그 종류 색이 덮이고 · 디버프 남은 시간만큼 줄어들어요
     --   체력 채움 그림에 붙어서 체력이 줄면 같이 짧아져요 · 글씨 층 아래
-    do
+    --   전투 중엔 종류가 숨김 값이라 어느 것이 풀 수 있는 건지 몰라요 → 디버프마다 한 장씩 겹치고, 못 푸는 건 색 곡선이 투명으로 둬요
+    f.dTms = {}
+    for n = 1, ns.DSPN do
         local sb = CreateFrame("StatusBar", nil, f); sb:SetFrameLevel(f:GetFrameLevel() + 2)
         sb:SetStatusBarTexture(ns.WHITE); sb:SetMinMaxValues(0, 1); sb:SetValue(1)
         local ht = f.hp and f.hp:GetStatusBarTexture()
         if ht then sb:SetPoint("TOPLEFT", ht, "TOPLEFT"); sb:SetPoint("BOTTOMRIGHT", ht, "BOTTOMRIGHT") else sb:SetAllPoints() end
         sb:GetStatusBarTexture():AddMaskTexture(f.mask)
         sb:SetAlpha(0.78); sb:Hide()
-        f.dTm = sb
+        f.dTms[n] = sb
     end
+    f.dTm = f.dTms[1]
     -- 걸린 디버프 종류 칩 (최대 3) · 지금은 안 보여요 (테두리로 대신)
     for k = 1, 3 do
         local ch = CreateFrame("Frame", nil, f.top); ch:SetSize(16, 16); ch:SetFrameLevel(f.top:GetFrameLevel() + 3)
@@ -1208,6 +1296,17 @@ function ns.PartyMakeSlots(f)
     PlaceSlots(f)
 end
 
+-- 단축키 글자: 풀 수 있는 종류면 보이고 아니면 투명 (전투 중엔 곡선이 준 숨김 투명도를 그대로 넘겨요)
+local function KeyShow(fs, unit, e, types, ckey)
+    if e.typ then fs:SetAlpha(types[e.typ] and 1 or 0) return end
+    local cv = e.id and C_UnitAuras and C_UnitAuras.GetAuraDispelTypeColor and TypeCurve(ckey, types, 1, true)
+    local ok = cv and pcall(function()
+        local _, _, _, a = C_UnitAuras.GetAuraDispelTypeColor(unit, e.id, cv):GetRGBA()
+        fs:SetAlpha(a)
+    end)
+    if not ok then fs:SetAlpha(e.mine and not e.maybe and 1 or 0) end
+end
+
 -- 해제 칸 · 칩 칠하기 · list = Gather 결과 (미리 보기는 typ 아는 가짜 목록)
 local function PaintDsp(f, list, unit)
     if not f.slots then return end
@@ -1221,7 +1320,7 @@ local function PaintDsp(f, list, unit)
         local d = defs[i]
         if d then
             v.icon:SetTexture(d.icon)
-            for k = 1, 4 do
+            for k = 1, ns.DSPN do
                 local e = mine[k]
                 if e then
                     Tint(v.lamps[k], unit, e, d.types, "lamp" .. i .. tostring(d.name), 1)
@@ -1231,10 +1330,10 @@ local function PaintDsp(f, list, unit)
                     Tint(v.bks[k], unit, e, d.types, "bk" .. i .. tostring(d.name), 0.92, "dark")
                     local kk = ns.PartyDKey and ns.PartyDKey(i)
                     v.keys[k]:SetText(kk and ns.PartyKeyText(kk):gsub("Shift%+", "S+") or "")
-                    Tint(v.keys[k], unit, e, d.types, "lit" .. i .. tostring(d.name), 1, true)
+                    KeyShow(v.keys[k], unit, e, d.types, "lit" .. i .. tostring(d.name))
                 else
                     v.lamps[k]:SetVertexColor(0, 0, 0, 0); v.dots[k]:SetVertexColor(0, 0, 0, 0); v.lits[k]:SetVertexColor(0, 0, 0, 0)
-                    v.bks[k]:SetVertexColor(0, 0, 0, 0); v.keys[k]:SetTextColor(0, 0, 0, 0)
+                    v.bks[k]:SetVertexColor(0, 0, 0, 0); v.keys[k]:SetAlpha(0)
                 end
             end
             v:Show()
@@ -1243,9 +1342,10 @@ local function PaintDsp(f, list, unit)
         end
     end
     -- 체력 위 덮개: 내가 풀 수 있는 첫 디버프의 색 · 남은 시간만큼
-    if f.dTm then
-        local e = mine[1]
-        local sb = f.dTm
+    --   아는 종류면 첫 것 하나만 · 숨김 값(전투 중)이면 있는 만큼 다 겹쳐요 (예전엔 맨 앞 하나만 봐서 전투 중에 안 보였어요)
+    for n, sb in ipairs(f.dTms or {}) do
+        local e = mine[n]
+        if e and n > 1 and mine[1].typ then e = nil end
         if e then
             local myAll = {}
             for _, d2 in ipairs(defs) do for t in pairs(d2.types) do myAll[t] = true end end
@@ -1370,15 +1470,49 @@ local function Dbg(u, list)
         kind("HARMFUL"), kind("HARMFUL|RAID_PLAYER_DISPELLABLE"), ai, #(list or {})))
 end
 
+-- 전투 중 기록 (문제 찾기용 · 최근 14줄 · 칸마다 6초에 한 번): 게임이 디버프를 어떻게 주는지
+--   번호 목록까지 막힌 판이면: 게임이 직접 그리는 디버프 칸을 대신 보여 줘요
+local noteT = {}
+function ns.PartyAuraNote(f, u, list)
+    if not InCombatLockdown() then return end
+    local all = IDs(u, "HARMFUL")
+    if not all and f.debuffs then f.debuffs:SetAlpha(1) end
+    if (all and #all == 0) or (noteT[u] and GetTime() - noteT[u] < 6) then return end
+    noteT[u] = GetTime()
+    local can = IDs(u, "HARMFUL|RAID_PLAYER_DISPELLABLE")
+    local hid, known, col = 0, 0, "-"
+    if not all then
+        local ok, t = pcall(C_UnitAuras.GetUnitAuraInstanceIDs, u, "HARMFUL")
+        local ok2, a = pcall(C_UnitAuras.GetAuraDataByIndex, u, 1, "HARMFUL")
+        col = (ok and (ns.IsSecret(t) and "숨김" or type(t)) or tostring(t):sub(1, 90)) .. " / " .. (ok2 and (ns.IsSecret(a) and "숨김" or type(a)) or tostring(a):sub(1, 90)) .. " / 칸 " .. (f.debuffs and (f.debuffs:IsShown() and "보임" or "안보임") or "없음")
+    end
+    for _, e in ipairs(list) do if e.typ then known = known + 1 elseif e.typ == nil then hid = hid + 1 end end
+    local e = list[1]
+    if e and e.id then
+        local ok, c = pcall(function() return C_UnitAuras.GetAuraDispelTypeColor(u, e.id, TypeCurve("dtm", ALLT, 1)) end)
+        col = not ok and ("오류 " .. tostring(c):sub(1, 60)) or c == nil and "nil" or "됨"
+    end
+    ns.db.auraLog = ns.db.auraLog or {}
+    table.insert(ns.db.auraLog, 1, ("%s %s 전체 %s · 풀수있음 %s · 숨김 %d · 앎 %d · 색 %s · 해제주문 %d"):format(date("%m/%d %H:%M:%S"), u, all and #all or "막힘", can and #can or "막힘", hid, known, col, #mySlots))
+    while #ns.db.auraLog > 14 do table.remove(ns.db.auraLog) end
+end
+
 local function UpdateDispel(f)
     if ns.party and ns.party.preview then return end
     local u = f.unit
-    if f.debuffs then f.debuffs:SetAlpha(0) end
+    -- 게임이 그리는 칸 (아이콘 + 키): 전투 중이거나, 내가 풀 게 걸려 있으면 · 게임 목록이 놓친 것만 옛 칸으로
+    local box = false
+    if f.debuffs and UnitExists(u) and not f.gone and not (ns.db and ns.db.partyDispelFx == false) then
+        if not IDs(u, "HARMFUL") then box = true else local r = IDs(u, "HARMFUL|RAID"); box = r and #r > 0 or false end
+    end
+    if f.debuffs then f.debuffs:SetAlpha(box and 1 or 0) end
+    for _, v in ipairs(f.slots or {}) do v:SetAlpha(box and 0 or 1) end
     if not UnitExists(u) or f.gone or (ns.db and ns.db.partyDispelFx == false) then
         PaintDsp(f, {}, u); f.defOn = false
     else
         local list = Gather(u)
         Dbg(u, list)
+        ns.PartyAuraNote(f, u, list)
         PaintDsp(f, list, u)
         f.defOn = DefOn(u)
         -- 전투 밖: 해제 1번 키 = 지금 걸린 종류에 맞는 주문으로 바꿔 둬요 (전투 중엔 못 바꿔서 그대로)
@@ -1530,6 +1664,7 @@ do
         local helpSet   -- 단축바 도움 주문 칸 (한 번만 계산)
         if InCombatLockdown() then pending = true return end
         pending = false
+        if ns.PartyDspKeys then ns.PartyDspKeys() end
         local heals = Heals()
         for _, f in ipairs(members) do
             if not f.preview and f.SetAttribute then

@@ -33,6 +33,44 @@ end
 ----------------------------------------------------------------------
 local D
 local function Data() D = D or ns.DungeonData; return D end
+-- 길 고르기 (DungeonData 의 ways): 고른 길이 있으면 그 길로 만든 경로를 · 없으면 원래 경로를 줘요
+--   원래 경로 (routes) 의 멈춤 번호는 드랍 목록이 쓰니까 절대 바꾸지 않아요
+ns.wayHooks = {}
+local wayMade, waySig = {}, {}
+function ns.WayOf(key)
+    local W = key and Data() and D.ways and D.ways[key]
+    if not W then return end
+    local id = (LeelMapDB and LeelMapDB.way and LeelMapDB.way[key]) or W.def
+    if id then for _, w in ipairs(W) do if w.id == id then return w end end end
+end
+function ns.WayKey(w)          -- 이 길에 쓰는 열쇠를 가지고 있나
+    if not w.need then return false end
+    local fn = C_Item and C_Item.GetItemCount or GetItemCount
+    local ok, n = pcall(fn or function() return 0 end, w.need)
+    return ok and type(n) == "number" and not (issecretvalue and issecretvalue(n)) and n > 0 or false
+end
+function ns.RouteOf(key)
+    local base = key and Data() and D.routes[key]
+    if not base then return end
+    local w = ns.WayOf(key)
+    local has = w and ns.WayKey(w)
+    local sig = w and (w.id .. (has and "+" or "")) or ""
+    if (waySig[key] or "") ~= sig then waySig[key] = sig; for _, f in ipairs(ns.wayHooks) do f(key) end end
+    if not w then return base end
+    local ck = key .. ":" .. sig
+    if wayMade[ck] then return wayMade[ck] end
+    local r = { main = has and w.key or w.main, side = w.side or {}, notes = base.notes, links = base.links, stops = {} }
+    local used = {}
+    local function Add(s)
+        local a = w.at and w.at[s[6]]
+        if a then local c = {}; for k, v in pairs(s) do c[k] = v end; c[2], c[3], c[4] = a[1], a[2], a[3]; s = c end
+        r.stops[#r.stops + 1] = s
+    end
+    for _, n in ipairs(not has and w.orderNo or w.order) do for _, s in ipairs(base.stops) do if s[6] == n and not used[s] then used[s] = true; Add(s); break end end end
+    for _, s in ipairs(base.stops) do if not used[s] then Add(s) end end
+    wayMade[ck] = r
+    return r
+end
 local byKey = {}
 local function Dungeon(key)
     if not next(byKey) and Data() then for _, d in ipairs(D.dungeons) do byKey[d.key] = d end end
@@ -82,6 +120,14 @@ local function ByEntrance(cands)
     -- 들어오기 직전(입장 2분 안)에 남긴 바깥 자리만 · 던전 안에서 오래 있어도 그대로 써요
     local et = DB().enterT
     if not lo or not et or (lo.t or 0) > et or (et - (lo.t or 0)) > 120 then return nil end
+    -- 스트라솔름: 정문은 역병지대 지도 왼쪽 · 정비용 입구(후문)는 오른쪽
+    if cands[1] and cands[1].inst == 329 and type(lo.name) == "string" and (lo.name:find("동부 역병지대", 1, true) or lo.name:find("Eastern Plaguelands", 1, true)) then
+        return lo.x > 38 and "stratholme_ud" or "stratholme"
+    end
+    -- 입구 앞에서는 게임이 대륙 지도(동부 왕국) 자리를 줘요: 정문 55.0 · 정비용 57.0
+    if cands[1] and cands[1].inst == 329 and type(lo.name) == "string" and (lo.name:find("동부 왕국", 1, true) or lo.name:find("Eastern Kingdoms", 1, true)) and lo.y > 14 and lo.y < 22 and lo.x > 52 and lo.x < 60 then
+        return lo.x > 56 and "stratholme_ud" or "stratholme"
+    end
     if not (type(lo.name) == "string" and (lo.name:find("페랄라스", 1, true) or lo.name:find("Feralas", 1, true))) then return nil end
     local best, bd
     local learned = DB().wingSeen or {}
@@ -173,6 +219,9 @@ end
 -- 이번 판 기록 (잡은 우두머리)
 ----------------------------------------------------------------------
 local function Run(key)
+    local pk, pr = nil, nil
+    if ns.DungeonPreview then pk, pr = ns.DungeonPreview() end
+    if pk and pk == key then return pr end
     local db = DB()
     local r = db.drun
     if not r or r.key ~= key then
@@ -202,15 +251,22 @@ local function LastBoss(run, bosses)
 end
 -- 다음 차례: 경로 순서대로가 기본이지만, 순서를 건너뛰어 잡고 있으면 (거꾸로 도는 파티 등)
 --   마지막으로 잡은 우두머리에서 가장 가까운 남은 우두머리 (같은 층 먼저)
+--   직팟: 건너뛰기로 한 우두머리는 없는 셈 쳐요
+local function Skipped(key, bs) local a = DB().skip; a = a and key and a[key]; return (a and a[bs[6]]) and true or false end
 local function NextBoss(run, bosses)
     local first
-    for i, bs in ipairs(bosses) do if not StopDone(run, bs) then first = i; break end end
+    for i, bs in ipairs(bosses) do if not StopDone(run, bs) and not Skipped(run.key, bs) then first = i; break end end
     if not first then return end
     local lb, li = LastBoss(run, bosses)
     if not lb or li == first - 1 then return first end
+    if li < first then
+        local gap = false
+        for i = li + 1, first - 1 do if not Skipped(run.key, bosses[i]) then gap = true end end
+        if not gap then return first end
+    end
     local best, bd
     for i, bs in ipairs(bosses) do
-        if not StopDone(run, bs) then
+        if not StopDone(run, bs) and not Skipped(run.key, bs) then
             local d = (bs[3] - lb[3]) ^ 2 + (bs[4] - lb[4]) ^ 2 + ((bs[2] ~= lb[2]) and 4 or 0)
             if not bd or d < bd then best, bd = i, d end
         end
@@ -221,20 +277,37 @@ end
 -- 지금 여기쯤 (B안): 화면에 뜬 몹 이름표 · 내 대상 · 마우스 · 우두머리 전투로 본 「근처」 멈춤
 --   게임이 던전 안 좌표를 안 줘서 (포에버) 경로 자료의 우두머리 · 희귀 · 선택 몹 이름으로 짚어요
 local seen = { key = nil, s = nil, t = 0 }
-local nameIdx = { key = nil, map = {} }
+local nameIdx = {}      -- [던전 열쇠] = { [이름] = 멈춤 } · 띄어쓰기 · 대소문자는 달라도 맞춰요
+local function NameKey(n) return (n:gsub("%s+", ""):lower()) end
 local function StopByName(key, nm)
-    if nameIdx.key ~= key then
-        nameIdx.key, nameIdx.map = key, {}
-        local route = Data() and D.routes[key]
+    local map = nameIdx[key]
+    if not map then
+        map = {}; nameIdx[key] = map
+        local route = Data() and ns.RouteOf(key)
         if route then
             for _, st in ipairs(route.stops) do
                 if st[1] == "boss" or st[1] == "rare" or st[1] == "optional" then
-                    for _, n in ipairs({ st[5], st[6] }) do if type(n) == "string" and n ~= "" then nameIdx.map[n] = st end end
+                    for _, n in ipairs({ st[5], st[6] }) do if type(n) == "string" and n ~= "" then map[NameKey(n)] = st end end
                 end
             end
         end
     end
-    return nameIdx.map[nm]
+    return map[NameKey(nm)]
+end
+-- 지금 지도에 없는 이름인데 같은 던전 다른 쪽(정문 · 정비용 …)의 우두머리면: 그쪽 지도로 바꿔요
+local function OtherWing(key, nm)
+    local inst
+    for _, d in ipairs(D.dungeons) do if d.key == key then inst = d.inst end end
+    if not inst then return end
+    for _, d in ipairs(D.dungeons) do
+        if d.inst == inst and d.key ~= key then
+            local st = StopByName(d.key, nm)
+            if st and st[1] == "boss" then
+                DB().wingPick = { key = d.key, inst = inst }; ckT = 0
+                return st
+            end
+        end
+    end
 end
 local Paint
 local function Saw(st)
@@ -250,22 +323,23 @@ local function SawUnit(u)
     local ok, nm = pcall(UnitName, u)
     if not ok or type(nm) ~= "string" or (issecretvalue and issecretvalue(nm)) then return end
     local key = CurrentKey()
-    if key then Saw(StopByName(key, nm)) end
+    if key then Saw(StopByName(key, nm) or OtherWing(key, nm)) end
 end
 do
     local pe = CreateFrame("Frame")
-    for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "ENCOUNTER_START" }) do pcall(pe.RegisterEvent, pe, e) end
+    for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "ENCOUNTER_START", "ENCOUNTER_END", "PLAYER_ENTERING_WORLD" }) do pcall(pe.RegisterEvent, pe, e) end
     pe:SetScript("OnEvent", function(_, e, a1)
         if e == "NAME_PLATE_UNIT_ADDED" then SawUnit(a1)
         elseif e == "PLAYER_TARGET_CHANGED" then SawUnit("target")
         elseif e == "UPDATE_MOUSEOVER_UNIT" then SawUnit("mouseover")
+        elseif e == "ENCOUNTER_END" or e == "PLAYER_ENTERING_WORLD" then ns.DungeonFight = nil
         elseif e == "ENCOUNTER_START" then
             if not a1 or (issecretvalue and issecretvalue(a1)) then return end
             local key = CurrentKey()
-            local route = key and Data() and D.routes[key]
+            local route = key and Data() and ns.RouteOf(key)
             if not route then return end
             for _, st in ipairs(route.stops) do
-                if st[9] then for _, id in ipairs(st[9]) do if id == a1 then Saw(st); return end end end
+                if st[9] then for _, id in ipairs(st[9]) do if id == a1 then ns.DungeonFight = { key = key, s = st }; Saw(st); return end end end
             end
         end
     end)
@@ -394,7 +468,54 @@ end
 -- 큰 길을 우두머리(멈춤)마다 구간으로 나눠요: 구간 = 앞 멈춤 → 이 멈춤까지 가는 길
 --   멈춤은 길이 그 근처를 처음 제대로 지나가는 곳에서 잘라요 (가장 가까운 거리 + 12픽셀 안에 처음 든 점)
 local legCache = {}
+ns.wayHooks[#ns.wayHooks + 1] = function(key) legCache[key], nameIdx[key] = nil, nil end
+----------------------------------------------------------------------
+-- 공물 런: 우두머리를 살려 두고 마지막만 잡는 길 (혈투의 전장 북쪽)
+--   길 = 첫 마당 남쪽 (몰다르 · 크리그 · 펜구스를 살리고 지나간 판과 견줘 봤어요) · 함정 자리는 어림
+----------------------------------------------------------------------
+ns.TRIB = {
+    diremaul_north = {
+        floor = 235, last = "King Gordok",
+        pts = { 0.7187, 0.9054, 0.7165, 0.8927, 0.7084, 0.8819, 0.6968, 0.8752, 0.6771, 0.8672, 0.6144, 0.8631, 0.5956, 0.8578, 0.5763, 0.8537, 0.5651, 0.847, 0.5571, 0.8336, 0.5508, 0.8101, 0.5428, 0.7899, 0.5316, 0.7819, 0.5069, 0.7792, 0.4863, 0.779, 0.3993, 0.7801, 0.3804, 0.7825, 0.3594, 0.7802, 0.3318, 0.7801, 0.3093, 0.7767, 0.298, 0.7726, 0.2901, 0.7672, 0.2818, 0.7577, 0.277, 0.7476, 0.2752, 0.7406, 0.2742, 0.7247, 0.2712, 0.7044, 0.269, 0.6433, 0.2669, 0.6146, 0.2669, 0.5981, 0.2637, 0.5718, 0.262, 0.5653, 0.2601, 0.5624, 0.2579, 0.5631, 0.2459, 0.5831, 0.2426, 0.5932, 0.2414, 0.6148, 0.2418, 0.6571, 0.241, 0.6678, 0.2391, 0.6732, 0.236, 0.6731, 0.2346, 0.6708, 0.233, 0.6616, 0.2324, 0.6259, 0.2332, 0.6061, 0.2346, 0.5944, 0.238, 0.5827, 0.2527, 0.5514, 0.2576, 0.547, 0.2704, 0.5489, 0.2741, 0.5546, 0.2752, 0.5593, 0.2771, 0.6003, 0.2834, 0.6372, 0.2836, 0.6499, 0.2847, 0.6552, 0.2927, 0.657, 0.3101, 0.655, 0.3145, 0.6527, 0.3169, 0.6481, 0.3184, 0.636, 0.3208, 0.5649, 0.3178, 0.5028, 0.3178, 0.4723, 0.3124, 0.3595, 0.3133, 0.318, 0.3169, 0.2851, 0.3164, 0.2648 },
+        -- 할 일: { 자리 u, v, 한글, 영어, 설명, 영어 설명 } · 마지막 번호 = 왕
+        steps = {
+            { 0.6413, 0.8645, "남쪽 통로로", "South walkway", "몰다르와 크리그를 피해 남쪽 통로로 지나가요", "Pass Mol'dar and Kreeg along the south side" },
+            { 0.495, 0.7781, "펜구스 상자 열쇠", "Fengus's chest key", "펜구스가 비켰을 때 가운데 상자에서 안마당 열쇠를 챙겨요", "Loot the courtyard key from the chest while Fengus is away" },
+            { 0.2539, 0.5683, "함정으로 슬립킥 얼리기", "Freeze Slip'kik", "슬립킥이 비켰을 때 부서진 함정을 고치고 기다려요", "Fix the broken trap while Slip'kik is away, then wait" },
+            { 0.2857, 0.5582, "노트에게 오우거 옷", "Ogre suit from Knot", "옷부터 받고 나서 풀어 주세요 (풀어 주면 떠나요)", "Get the suit before freeing him: he leaves once freed" },
+            { 0.3174, 0.4998, "크롬크러쉬에게 말 걸기", "Talk to Kromcrush", "안 보이는 데서 오우거 옷을 입고, 비킬 때까지 말을 걸어요", "Put the suit on out of his sight, then talk until he leaves" },
+        },
+        pin = { ["Guard Mol'dar"] = true, ["Stomper Kreeg"] = true, ["Cho'Rush the Observer"] = true },      -- 지도에 「살리기」 표시를 할 우두머리 (나머지는 할 일 번호와 겹쳐요)
+        need = { { 15994, 1 }, { 3829, 1 }, { 8170, 8 }, { 14048, 4 }, { 14341, 2 }, { 18240, 1 } },          -- 함정: 앞 둘 · 오우거 옷: 뒤 넷
+    },
+}
+function ns.TribOn(key)
+    local t = key and ns.TRIB[key]
+    if t and DB().pickBy and DB().pickBy[key] == "trib" then return t end
+end
+local function NeedText(t)
+    local out = {}
+    for _, n in ipairs(t.need) do
+        local nm = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(n[1]) or GetItemInfo and (GetItemInfo(n[1]))
+        if not nm and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, n[1]) end
+        local fn = C_Item and C_Item.GetItemCount or GetItemCount
+        local have = fn and fn(n[1]) or 0
+        if type(have) ~= "number" then have = 0 end
+        out[#out + 1] = { nm or ("#" .. n[1]), have, n[2] }
+    end
+    return out
+end
+
 local function Legs(key, route)
+    local tb = ns.TribOn(key)
+    if tb then
+        if not tb.legs then
+            local si = #route.stops
+            for i, s in ipairs(route.stops) do if s[6] == tb.last then si = i end end
+            tb.legs = { { floor = tb.floor, pts = tb.pts, stop = si } }
+        end
+        return tb.legs
+    end
     if legCache[key] then return legCache[key] end
     local legs = {}
     local si = 1
@@ -403,7 +524,9 @@ local function Legs(key, route)
         local floor, pts = p[1], p[4]
         local n = #pts / 2
         local from = 1
-        while stops[si] and stops[si][2] == floor do
+        local upto = p[5]          -- 이 구간에서 잡을 마지막 우두머리 ("" = 지나가기만 · 없으면 층이 같은 데까지)
+        while stops[si] and stops[si][2] == floor and upto ~= "" do
+            if stops[si][6] == upto then upto = "" end
             local sx, sy = stops[si][3] * MAP_W, stops[si][4] * MAP_H
             local best = math.huge
             for k = from, n do
@@ -430,7 +553,7 @@ local function Legs(key, route)
         if from < n then
             local seg = {}
             for k = from, n do seg[#seg + 1] = pts[2 * k - 1]; seg[#seg + 1] = pts[2 * k] end
-            legs[#legs + 1] = { floor = floor, pts = seg, stop = si }
+            legs[#legs + 1] = { floor = floor, pts = seg, stop = math.min(si, #stops) }
         end
     end
     legCache[key] = legs
@@ -524,7 +647,7 @@ end
 
 function Paint()
     if not V or not V:IsShown() or not cur.key then return end
-    local route = D.routes[cur.key]
+    local route = ns.RouteOf(cur.key)
     local dg = Dungeon(cur.key)
     ResetPools()
     DrawArt(cur.floor)
@@ -1064,7 +1187,7 @@ local function Update(opening)
     local db = DB()
     if db.droute == false then if V then V:Hide() end return end
     local key = CurrentKey() or previewKey or seenKey
-    if not key or not Data() or not D.routes[key] then if V then V:Hide() end return end
+    if not key or not Data() or not ns.RouteOf(key) then if V then V:Hide() end return end
     if opening and key == previewKey and key ~= CurrentKey() then opening = false end
     if opening then
         hiddenByUser = false
@@ -1081,7 +1204,7 @@ local function Update(opening)
         end
         if not floor then
             local run = Run(key)
-            for _, s in ipairs(Bosses(D.routes[key])) do if not StopDone(run, s) then floor = s[2]; break end end
+            for _, s in ipairs(Bosses(ns.RouteOf(key))) do if not StopDone(run, s) then floor = s[2]; break end end
         end
         cur.key, cur.floor = key, floor or dg.floors[1]
     end
@@ -1244,7 +1367,7 @@ local function HudPaint()
     local key = (IsInInstance and IsInInstance()) and CurrentKey() or nil
     local want = key and DB().dhud == true and not (WorldMapFrame and WorldMapFrame:IsShown())
     if not want then if hud then hud:Hide() end return end
-    local route = Data() and D.routes[key]
+    local route = Data() and ns.RouteOf(key)
     local dg = Dungeon(key)
     if not (route and dg) then if hud then hud:Hide() end return end
     if not hud then HudBuild() end
@@ -1302,26 +1425,178 @@ local function Flat(f, edge, ea)
     local acc = f:CreateTexture(nil, "ARTWORK", nil, 7); acc:SetColorTexture(edge[1], edge[2], edge[3], 1)
     acc:SetPoint("TOPLEFT", 0, 0); acc:SetPoint("BOTTOMLEFT", 0, 0); acc:SetWidth(2)
 end
+----------------------------------------------------------------------
+-- 직팟: 안 잡을 우두머리 고르기 (던전마다 기억) · DB().skip[던전][영어 이름] = true
+----------------------------------------------------------------------
+local pickN = 0        -- 고른 게 바뀔 때마다 하나씩 (지도가 길을 다시 만들어요)
+local function SkipSet(key) local a = DB().skip; return a and a[key] end
+local function Changed()
+    pickN = pickN + 1
+    if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end
+    if V and V:IsShown() then Paint() end
+    if ns.DungeonOverRefresh then pcall(ns.DungeonOverRefresh) end
+end
+local function SetSkips(key, keep)      -- keep(번호, 우두머리) = true 면 잡아요 · nil 이면 전부
+    local db = DB(); db.skip = db.skip or {}
+    local set, n, left = {}, 0, 0
+    if keep then
+        for i, b in ipairs(Bosses(ns.RouteOf(key))) do if keep(i, b) then left = left + 1 else set[b[6]] = true; n = n + 1 end end
+        if left == 0 then return false end
+    end
+    db.skip[key] = n > 0 and set or nil
+    return true
+end
+-- 진행 중인 퀘스트 목표 글에 이름이 나오는 우두머리
+local function QuestBosses(key)
+    local text = {}
+    if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo and C_QuestLog.GetQuestObjectives then
+        for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
+            local info = C_QuestLog.GetInfo(i)
+            if info and not info.isHeader and info.questID then
+                for _, o in ipairs(C_QuestLog.GetQuestObjectives(info.questID) or {}) do
+                    if type(o.text) == "string" and not o.finished then text[#text + 1] = o.text end
+                end
+            end
+        end
+    end
+    local hit, all = {}, table.concat(text, "\n")
+    for _, b in ipairs(Bosses(ns.RouteOf(key))) do
+        if (b[5] ~= "" and all:find(b[5], 1, true)) or (b[6] ~= "" and all:find(b[6], 1, true)) then hit[b[6]] = true end
+    end
+    return hit
+end
+-- 막보까지 가려면 꼭 잡아야 하는 우두머리 (열쇠 · 문 · 나타나는 조건)
+local PRESET_NEED = {
+    scholomance = { ["Rattlegore"] = true, ["Lorekeeper Polkelt"] = true, ["Doctor Theolen Krastinov"] = true, ["Instructor Malicia"] = true,
+        ["The Ravenian"] = true, ["Lord Alexei Barov"] = true, ["Lady Illucia Barov"] = true },
+    stratholme_ud = { ["Nerub'enkan"] = true, ["Baroness Anastari"] = true, ["Maleki the Pallid"] = true, ["Ramstein the Gorger"] = true },
+}
+local PRESET = {
+    { "all", "전부", function() return nil end, "모든 우두머리" },
+    { "last", "막보만", function(key) local n, nd = #Bosses(ns.RouteOf(key)), PRESET_NEED[key] or {}; return function(i, b) return i == n or nd[b[6]] end end, "마지막 우두머리로 곧장 · 열쇠나 문 때문에 꼭 잡아야 하는 우두머리는 남겨요 (스칼로맨스 · 스트라솔름)" },
+    { "quest", "내 퀘스트", function(key) local h = QuestBosses(key); return function(_, b) return h[b[6]] end end, "진행 중인 퀘스트 목표에 이름이 나오는 우두머리" },
+    { "gear", "내 템", function(key)
+        local ok, d = false, nil
+        if _G.LeelUI_BiSDungeonDrops then ok, d = pcall(_G.LeelUI_BiSDungeonDrops, key) end
+        local h = {}
+        if ok and d then for si, s in ipairs(D.routes[key].stops) do if d[si] then h[s[6]] = true end end end
+        return function(_, b) return h[b[6]] end
+    end, "르엘 BiS 가 내게 좋다고 보는 템을 주는 우두머리" },
+    { "trib", "공물 런", function(key) local tb = ns.TRIB[key]; return function(_, b) return b[6] == tb.last end end, "우두머리를 살려 두고 왕만 잡는 길 · 많이 살릴수록 공물 상자가 좋아져요" },
+}
+
+-- 이 던전에서 보일 단추: 길 고르기가 있으면 전부 · 길들 · 내 템
+local function PresetOf(key)
+    local W = key and Data() and D.ways and D.ways[key]
+    if not W or not (W[1] and W[1].ko) then return ns.TRIB[key] and PRESET or { PRESET[1], PRESET[2], PRESET[3], PRESET[4] } end
+    W.defs = W.defs or (function()
+        local l = { PRESET[1] }
+        for _, w in ipairs(W) do if w.ko then l[#l + 1] = { w.id, w.ko, nil, w.tip, w } end end
+        l[#l + 1] = PRESET[4]
+        return l
+    end)()
+    return W.defs
+end
+function ns.DungeonWaySet(key, w)      -- w = 길 (nil = 원래 길)
+    local db = DB(); db.way = db.way or {}; db.pickBy = db.pickBy or {}
+    db.way[key] = w and w.id or nil
+    if not w then return end
+    local hit = {}
+    for _, n in ipairs(w.keep) do hit[n] = true end
+    if w.nokey and not ns.WayKey(w) then for _, n in ipairs(w.nokey) do hit[n] = true end end
+    SetSkips(key, function(_, b) return hit[b[6]] end)
+    db.pickBy[key] = w.id
+end
+
+----------------------------------------------------------------------
+-- 던전 진행 카드: 평소 = 글자만 (마우스 통과) · 마우스를 올리면 = 직팟 고르기 · 기록
+----------------------------------------------------------------------
 local card
-local CARD_W, ROW_H = 250, 22
+local CARD_W = 292
+local function Rest(run, bosses)      -- 잡기로 한 우두머리만
+    local l = {}
+    for i, b in ipairs(bosses) do if not Skipped(run.key, b) then l[#l + 1] = i end end
+    return l
+end
+local function OutFS(parent, size, col) local fs = parent:CreateFontString(nil, "OVERLAY"); fs:SetFont(FontOf(), size, "OUTLINE"); fs:SetTextColor(col[1], col[2], col[3]); fs:SetShadowColor(0, 0, 0, 0.8); fs:SetShadowOffset(1, -1); return fs end
+local function PlaceCard()
+    card:ClearAllPoints()
+    local p = DB().dcardAt
+    if p then card:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", p[1], p[2]); return end
+    local old = DB().dcardPos     -- 예전 카드 자리 이어받기
+    if old then card:SetPoint(old[1], UIParent, old[1], old[2], old[3]) else card:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -250) end
+    local r, t = card:GetRight(), card:GetTop()
+    if r and t then card:ClearAllPoints(); card:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", r, t); DB().dcardAt = { r, t } end
+end
+function ns.PlaceDungeonCard() PlaceCard() end
+function ns.DungeonCardOver() return card and card.dock and card:IsShown() and card:IsMouseOver() and true or false end
+-- 쐐기판은 작은 던전 지도 바로 밑 오른쪽 끝에 붙어요 (지도를 옮기면 같이) · 따로 두기 = /르엘던전위치 따로
+function ns.CardDock(c)
+    local m = DB().dcardFree ~= true and DB().dover ~= false and ns.DungeonSmallMap and ns.DungeonSmallMap() or nil
+    if m then
+        local k = m:GetScale() or 1
+        if c.dock ~= m or c.dockK ~= k then c.dock, c.dockK = m, k; c:SetScale(k); c:ClearAllPoints(); c:SetPoint("TOPRIGHT", m, "BOTTOMRIGHT", -4, -4) end
+    elseif c.dock ~= false then c.dock, c.dockK, c.dodge = false, nil, nil; c:SetScale(1); PlaceCard() end
+    return m
+end
+function ns.DungeonWayAll(key) SetSkips(key, nil); DB().pickBy = DB().pickBy or {}; DB().pickBy[key] = "all" end
+function ns.DungeonWayTouch() Changed() end
+function ns.DungeonTribSet(key, on)
+    if not ns.TRIB[key] or not Data() then return end
+    DB().pickBy = DB().pickBy or {}
+    if on then SetSkips(key, function(_, b) return b[6] == ns.TRIB[key].last end); DB().pickBy[key] = "trib"
+    else SetSkips(key, nil); DB().pickBy[key] = "all" end
+    Changed()
+end
+-- 화면 자리 (UIParent 기준 왼 · 아래 · 오른 · 위)
+local function Box(f)
+    if not (f and f.IsVisible and f:IsVisible() and f.GetLeft) then return end
+    local l, b, r, t = f:GetLeft(), f:GetBottom(), f:GetRight(), f:GetTop()
+    if not (l and b and r and t) then return end
+    local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return l * k, b * k, r * k, t * k
+end
+-- 퀘스트 목록과 겹치면 비켜요 (직접 끌어 놓은 자리는 그대로): 목록 왼쪽 · 던전 지도가 있으면 그 아래
+local function DodgeCard()
+    if card.dock or DB().dcardMine or card.open or card.moving then return end
+    local p = DB().dcardAt
+    if not p then return end
+    local W, H = card:GetWidth(), card:GetHeight()
+    local r, t = p[1], p[2]
+    local function Hits(l, b, rr, tt) return l and r - W < rr and r > l and t - H < tt and t > b end
+    for _, n in ipairs({ "ForgLevelingFrame", "Questie_BaseFrame", "ObjectiveTrackerFrame", "WatchFrame" }) do
+        local l, b, rr, tt = Box(_G[n])
+        if Hits(l, b, rr, tt) then r = l - 18; if r - W < 0 then r = math.min(UIParent:GetWidth() - 10, rr + W + 18) end; break end
+    end
+    local l, b, rr, tt = Box(_G.LeelMap_DungeonOver)
+    if l then b = b - 48; if Hits(l, b, rr, tt) then t = math.max(H + 10, b - 8) end end
+    local sg = math.floor(r) .. ":" .. math.floor(t)
+    if card.dodge ~= sg then card.dodge = sg; card:ClearAllPoints(); card:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", r, t) end
+end
 local function CardBuild()
     card = CreateFrame("Frame", "LeelMap_DungeonCard", UIParent)
-    card:SetSize(CARD_W, 60); card:SetFrameStrata("MEDIUM"); card:SetClampedToScreen(true); card:SetMovable(true)
-    local pos = DB().dcardPos
-    if pos then card:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3]) else card:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -250) end
-    Flat(card, ACC, 0.22)
-    -- 머리줄
+    card:SetSize(CARD_W, 200); card:SetFrameStrata("MEDIUM"); card:SetClampedToScreen(true); card:SetMovable(true); card:EnableMouse(false)
+    PlaceCard()
+    card.bg = CreateFrame("Frame", nil, card); card.bg:SetPoint("TOPLEFT", -10, 10); card.bg:SetPoint("BOTTOMRIGHT", 10, -10); card.bg:SetFrameLevel(card:GetFrameLevel()); card.bg:EnableMouse(false)
+    card.bg:Hide()      -- 안 보여요: 펼친 동안 마우스가 머무는 자리만 재요
     local hd = CreateFrame("Button", nil, card)
-    hd:SetPoint("TOPLEFT", 0, 0); hd:SetPoint("TOPRIGHT", 0, 0); hd:SetHeight(30)
+    hd:SetPoint("TOPLEFT"); hd:SetPoint("TOPRIGHT"); hd:SetHeight(46); hd:EnableMouse(false)
     hd:RegisterForDrag("LeftButton"); hd:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    card.name = MakeFS(hd, 14, ACC); card.name:SetPoint("LEFT", 12, -1)
-    card.clock = MakeFS(hd, 13, YEL); card.clock:SetPoint("RIGHT", -12, -1)
-    card.count = MakeFS(hd, 12, { 0.6, 0.56, 0.62 }); card.count:SetPoint("RIGHT", card.clock, "LEFT", -8, 0)
-    hd:SetScript("OnDragStart", function() card:StartMoving() end)
+    card.hd = hd
+    card.name = OutFS(hd, 14, ACC); card.name:SetPoint("TOPRIGHT", 0, 0)
+    card.clock = OutFS(hd, 26, { 1, 1, 1 }); card.clock:SetPoint("TOPRIGHT", 0, -17)
+    card.count = OutFS(hd, 14, YEL); card.count:SetPoint("BOTTOMRIGHT", card.clock, "BOTTOMLEFT", -9, 3)
+    card.bar0 = card:CreateTexture(nil, "ARTWORK"); card.bar0:SetColorTexture(0.2, 0.17, 0.19, 0.85); card.bar0:SetSize(180, 4); card.bar0:SetPoint("TOPRIGHT", 0, -50)
+    card.bar = card:CreateTexture(nil, "ARTWORK", nil, 2); card.bar:SetColorTexture(ACC[1], ACC[2], ACC[3], 1); card.bar:SetHeight(4); card.bar:SetPoint("LEFT", card.bar0, "LEFT")
+    hd:SetScript("OnDragStart", function()
+        if card.dock and ns.DungeonMapDrag then card.mapDrag = true; ns.DungeonMapDrag(true); return end      -- 지도째로
+        card.moving = true; card:StartMoving()
+    end)
     hd:SetScript("OnDragStop", function()
-        card:StopMovingOrSizing()
-        local p, _, _, x, y = card:GetPoint()
-        DB().dcardPos = { p, x, y }
+        if card.mapDrag then card.mapDrag = nil; ns.DungeonMapDrag(false); return end
+        card:StopMovingOrSizing(); card.moving = nil
+        local r, t = card:GetRight(), card:GetTop()
+        if r and t then DB().dcardAt = { r, t }; DB().dcardMine = true; PlaceCard() end
     end)
     hd:SetScript("OnClick", function(_, btn)
         if btn == "RightButton" then
@@ -1334,51 +1609,171 @@ local function CardBuild()
     end)
     hd:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT"); GameTooltip:SetText(T("르엘 지도 · 던전 진행"))
-        GameTooltip:AddLine(T("클릭: 접기 · 펴기 · 끌어서 옮기기 · 오른쪽 클릭: 끄기"), 0.8, 0.75, 0.73, true)
-        GameTooltip:AddLine(T("노란 줄 = 다음 우두머리 · 근처 = 이름판이 보인 우두머리 · 시간 = 들어온 뒤 잡은 때"), 0.6, 0.56, 0.55, true)
+        GameTooltip:AddLine(T("끌어서 옮기기 · 클릭: 평소에 다음 우두머리만 / 목록도 · 오른쪽 클릭: 끄기"), 0.8, 0.75, 0.73, true)
         GameTooltip:Show()
     end)
     hd:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- 묶음 단추
+    card.chips = {}
+    for i = 1, 5 do
+        local b = CreateFrame("Button", nil, card)
+        b:SetSize(66, 22); b:SetPoint("TOPLEFT", (i - 1) * 72, -60)
+        b.fs = OutFS(b, 13, { 0.72, 0.67, 0.67 }); b.fs:SetPoint("CENTER")
+        b:SetScript("OnClick", function()
+            local key = card.key
+            if not key then return end
+            local p = PresetOf(key)[i]
+            if not p then return end
+            if p[5] then ns.DungeonWaySet(key, p[5]); Changed() return end
+            local was = DB().way and DB().way[key]
+            if was then DB().way[key] = nil end
+            if not SetSkips(key, p[3](key)) then if was then DB().way[key] = was end print("|cfff2b3c2[르엘 지도]|r " .. T("여기에 맞는 우두머리가 없어요") .. ": " .. T(p[2])) return end
+            DB().pickBy = DB().pickBy or {}; DB().pickBy[key] = p[1]
+            Changed()
+        end)
+        b:SetScript("OnEnter", function(self)
+            local p = PresetOf(card.key)[i]
+            if not p then return end
+            if not self.on then self.fs:SetTextColor(1, 1, 1) end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(T(p[2])); GameTooltip:AddLine(T(p[4]), 0.8, 0.75, 0.73, true)
+            if p[5] and p[5].need then
+                local has = ns.WayKey(p[5])
+                GameTooltip:AddLine(has and T("어둠괴철로 열쇠: 있음 (가까운 문으로 가요)") or T("어둠괴철로 열쇠: 없음 (법의 심판장 쪽으로 돌아가요)"), has and 0.47 or 1, has and 1 or 0.7, has and 0.78 or 0.6, true)
+            end
+            if p[1] == "trib" and ns.TRIB[card.key] then
+                GameTooltip:AddLine(T("준비물 (앞 둘 = 함정 · 나머지 = 오우거 옷)"), YEL[1], YEL[2], YEL[3])
+                for _, n in ipairs(NeedText(ns.TRIB[card.key])) do
+                    local ok = n[2] >= n[3]
+                    GameTooltip:AddDoubleLine(n[1], n[2] .. " / " .. n[3], 0.9, 0.87, 0.86, ok and 0.47 or 1, ok and 1 or 0.6, ok and 0.78 or 0.6)
+                end
+                GameTooltip:AddLine(T("안쪽 문: 도적 자물쇠 따기 · 대장장이 열쇠 · 기계공학 폭탄 중 하나"), 0.8, 0.75, 0.73, true)
+            end
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function(self) if not self.on then self.fs:SetTextColor(0.72, 0.67, 0.67) end GameTooltip:Hide() end)
+        b:Hide(); card.chips[i] = b
+    end
+    card.more = OutFS(card, 13, { 0.72, 0.67, 0.67 })
     card.rows = {}
+    -- Shift: 지도와 쐐기판이 한 덩어리로 잡혀요 (어느 쪽을 끌어도 같이)
+    local gb = CreateFrame("Frame", nil, card); gb:SetPoint("TOPLEFT", -4, 4); gb:SetPoint("BOTTOMRIGHT", 4, -4); gb:SetFrameLevel(card:GetFrameLevel() + 30)
+    gb.t = gb:CreateTexture(nil, "BACKGROUND"); gb.t:SetAllPoints(); gb.t:SetColorTexture(1, 0.69, 0.77, 0.22)
+    gb:EnableMouse(true); gb:RegisterForDrag("LeftButton"); gb:Hide()
+    gb:SetScript("OnDragStart", function() if card.dock and ns.DungeonMapDrag then card.mapDrag = true; ns.DungeonMapDrag(true) end end)
+    local function Drop() if card.mapDrag then card.mapDrag = nil; ns.DungeonMapDrag(false) end end
+    gb:SetScript("OnDragStop", Drop); gb:SetScript("OnHide", Drop)
+    card.gb = gb
+    -- 마우스가 0.25초 머물면 펼치고, 떠나면 0.4초 뒤 접어요 (평소엔 마우스가 그대로 통과해요)
+    local t, hold = 0, 0
+    card:SetScript("OnUpdate", function(self, el)
+        t = t + el
+        if t < 0.1 then return end
+        local d = t; t = 0
+        if self.moving then return end
+        local shift = self.dock and (self.mapDrag or (ns.DungeonMoving and ns.DungeonMoving()) or (IsShiftKeyDown and IsShiftKeyDown())) and true or false
+        if shift then
+            if self.open then self.open = false; hold = 0; ns.DungeonCardPaint() end
+            self.gb:Show(); self.gb.t:SetShown(self.mapDrag or self:IsMouseOver() or self.dock:IsMouseOver() or (ns.DungeonMoving and ns.DungeonMoving()) or false)
+            if ns.DungeonMoveMouse then ns.DungeonMoveMouse() end
+            self.wasShift = true
+            return
+        elseif self.wasShift then self.wasShift = nil; self.gb:Hide(); if ns.DungeonMoveMouse then ns.DungeonMoveMouse() end end
+        local over = (self.open and self.bg or self):IsMouseOver() and not InCombatLockdown() and not (IsMouselooking and IsMouselooking())
+        if InCombatLockdown() and self.open then self.open = false; hold = 0; ns.DungeonCardPaint() return end
+        if (over and true or false) == (self.open and true or false) then hold = 0 return end
+        hold = hold + d
+        if hold >= (self.open and 0.4 or 0.25) then hold = 0; self.open = over and true or false; ns.DungeonCardPaint() end
+    end)
 end
 local function CardRow(i)
     local r = card.rows[i]
     if r then return r end
     r = CreateFrame("Button", nil, card)
-    r:SetSize(CARD_W - 12, ROW_H)
-    r.hl = r:CreateTexture(nil, "BACKGROUND", nil, 1); r.hl:SetTexture(MEDIA .. "pill22"); r.hl:SetAllPoints()
-    r.hl:SetVertexColor(YEL[1], YEL[2], YEL[3], 0.13)
-    r.dot = r:CreateTexture(nil, "ARTWORK"); r.dot:SetTexture(MEDIA .. "circle"); r.dot:SetSize(18, 18); r.dot:SetPoint("LEFT", 6, 0)
-    r.ring = r:CreateTexture(nil, "ARTWORK", nil, 1); r.ring:SetTexture(MEDIA .. "circle"); r.ring:SetSize(14, 14); r.ring:SetPoint("CENTER", r.dot)
-    r.num = r:CreateFontString(nil, "OVERLAY"); r.num:SetFont(NUM, 13, ""); r.num:SetPoint("CENTER", r.dot, "CENTER", 0, 0)
-    r.name = MakeFS(r, 13); r.name:SetPoint("LEFT", r.dot, "RIGHT", 8, 0); r.name:SetJustifyH("LEFT")
-    r.strike = r:CreateTexture(nil, "OVERLAY"); r.strike:SetColorTexture(0.55, 0.52, 0.6, 0.8); r.strike:SetHeight(1)
-    r.strike:SetPoint("LEFT", r.name, "LEFT", -1, 0)
-    r.right = MakeFS(r, 12); r.right:SetPoint("RIGHT", -8, 0)
-    r.tagbg = r:CreateTexture(nil, "ARTWORK"); r.tagbg:SetTexture(MEDIA .. "pill22")
-    r.tagbg:SetPoint("TOPLEFT", r.right, "TOPLEFT", -6, 3); r.tagbg:SetPoint("BOTTOMRIGHT", r.right, "BOTTOMRIGHT", 6, -3)
-    r.tagbg:SetVertexColor(YEL[1], YEL[2], YEL[3], 0.2)
+    r:SetSize(CARD_W, 24); r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    -- 금빛은 따로 둔 틀에 그려요: 번짐(그라데이션)을 건 그림은 게임에서 투명도가 안 먹어서, 틀째로 숨기고 흐리게 해요
+    r.hl = CreateFrame("Frame", nil, r); r.hl:SetPoint("TOPLEFT", 0, 0); r.hl:SetPoint("BOTTOMRIGHT", 6, 0); r.hl:SetFrameLevel(math.max(0, r:GetFrameLevel() - 1))
+    r.hl.t = r.hl:CreateTexture(nil, "BACKGROUND"); r.hl.t:SetAllPoints(); r.hl.t:SetColorTexture(1, 1, 1, 1)
+    if not (r.hl.t.SetGradient and CreateColor and pcall(r.hl.t.SetGradient, r.hl.t, "HORIZONTAL", CreateColor(YEL[1], YEL[2], YEL[3], 0), CreateColor(YEL[1], YEL[2], YEL[3], 0.34))) then r.hl.t:SetColorTexture(YEL[1], YEL[2], YEL[3], 0.18) end
+    r.hl.a = 0; r.hl:SetAlpha(0); r.hl:Hide()
+    -- 마우스를 댄 줄: 금빛이 번지고 「빼기 / 넣기」가 떠요
+    function r.Hov(on)
+        r.hov = on
+        local n, f = r.nc, r.ic
+        if on and r.act then r.name:SetTextColor(1, 1, 1); r.info:SetText(r.act); r.info:SetTextColor(1, 0.91, 0.66)
+        elseif n then r.name:SetTextColor(n[1], n[2], n[3]); r.info:SetText(r.it); r.info:SetTextColor(f[1], f[2], f[3]) end
+    end
+    r:SetScript("OnUpdate", function(self, el)
+        local h, to = self.hl, self.hov and 1 or 0
+        if h.a == to then return end
+        h.a = to > h.a and math.min(1, h.a + el * 7) or math.max(0, h.a - el * 5)
+        h:SetAlpha(h.a); h:SetShown(h.a > 0)
+    end)
+    r.name = OutFS(r, 14, { 1, 1, 1 }); r.info = OutFS(r, 13, ACC); r.delta = OutFS(r, 12, { 0.47, 1, 0.78 })
     r:SetScript("OnEnter", function(self)
         local bs = self.bs
         if not bs then return end
+        self.Hov(true)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT"); GameTooltip:SetText(Pick(bs[5], bs[6]))
         local note = Pick(bs[7], bs[8])
         if note and note ~= "" then GameTooltip:AddLine(note, 0.85, 0.8, 0.78, true) end
-        GameTooltip:AddLine(T("클릭: 지도 열기"), 0.6, 0.56, 0.55)
+        GameTooltip:AddLine(T("클릭: 잡기 / 건너뛰기 · 오른쪽 클릭: 잡았어요 표시"), 0.6, 0.56, 0.55, true)
         GameTooltip:Show()
     end)
-    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    r:SetScript("OnClick", function()
-        if InCombatLockdown() then print("|cfff2b3c2[르엘 지도]|r " .. T("전투가 끝나면 지도를 열 수 있어요")); return end
-        if ToggleWorldMap then ToggleWorldMap() elseif WorldMapFrame then WorldMapFrame:Show() end
+    r:SetScript("OnLeave", function(self) self.Hov(false); GameTooltip:Hide() end)
+    r:SetScript("OnHide", function(self) self.hov = nil; self.hl.a = 0; self.hl:SetAlpha(0); self.hl:Hide() end)
+    r:SetScript("OnClick", function(self, btn)
+        local key, bs = card.key, self.bs
+        if not (key and bs) then return end
+        local run = Run(key)
+        if btn == "RightButton" then
+            local e = bs[9]
+            if StopDone(run, bs) then
+                if e then for _, x in ipairs(e) do run.done[x] = nil end end
+                run.done["s:" .. bs[5]] = nil
+            else run.done[(e and e[1]) or ("s:" .. bs[5])] = true end
+            run.hand = true          -- 손으로 표시한 판은 기록에 안 넣어요
+        else
+            local set = SkipSet(key) or {}
+            local on = not set[bs[6]]
+            if on then
+                local left = 0
+                for _, b in ipairs(Bosses(ns.RouteOf(key))) do if not set[b[6]] then left = left + 1 end end
+                if left <= 1 then print("|cfff2b3c2[르엘 지도]|r " .. T("하나는 남겨 두세요")) return end
+            end
+            local new = {}
+            for k in pairs(set) do new[k] = true end
+            new[bs[6]] = on or nil
+            SetSkips(key, function(_, b) return not new[b[6]] end)
+            DB().pickBy = DB().pickBy or {}; DB().pickBy[key] = next(new) and "own" or "all"
+        end
+        Changed()
     end)
     card.rows[i] = r
     return r
 end
+-- 최고 기록: 같은 우두머리들을 다 잡은 판끼리만 견줘요
+local function BestKey(key, bosses)
+    local l = {}
+    for i, b in ipairs(bosses) do if not Skipped(key, b) then l[#l + 1] = i end end
+    local w = ns.WayOf(key)
+    return key .. (w and w.ko and "/" .. w.id or "") .. ":" .. table.concat(l, ",")
+end
+-- 고른 길에서는 잡기로 한 우두머리만 1, 2, 3 …
+function ns.WayNo(key, bosses, i)
+    local w = ns.WayOf(key)
+    if not (w and w.ko) then return tostring(i) end
+    if Skipped(key, bosses[i]) then return "-" end
+    local n = 0
+    for j = 1, i do if not Skipped(key, bosses[j]) then n = n + 1 end end
+    return tostring(n)
+end
 function ns.DungeonCardPaint()
-    local key = (IsInInstance and IsInInstance()) and CurrentKey() or nil
+    -- 지도 밑에 붙인 뒤 처음 한 번: 접어 둔 목록을 펴요 (다음 우두머리만 보이게 돼 있던 것)
+    if DB().dcardV ~= 2 then DB().dcardV = 2; DB().dcardMin = nil end
+    local pv = ns.DungeonPreview and ns.DungeonPreview() or nil
+    local key = pv or (IsInInstance and IsInInstance()) and CurrentKey() or nil
     if not key or DB().dcard == false then if card then card:Hide() end return end
-    local route = Data() and D.routes[key]
+    local route = Data() and ns.RouteOf(key)
     local dg = Dungeon(key)
     if not (route and dg) then if card then card:Hide() end return end
     local bosses = Bosses(route)
@@ -1387,65 +1782,176 @@ function ns.DungeonCardPaint()
     local run = Run(key)
     run.t0 = run.t0 or time()
     run.t = time()   -- 던전 안에 있는 동안 「마지막으로 본 때」
+    card.key = key
     local nextIdx = NextBoss(run, bosses)
     local near = (seen.key == key and seen.s and GetTime() - seen.t < 30) and seen.s or nil
-    local doneN = 0
-    for _, bs in ipairs(bosses) do if StopDone(run, bs) then doneN = doneN + 1 end end
-    card.name:SetText(Pick(dg.ko, dg.en))
-    card.clock:SetText(Clock(time() - run.t0))
-    card.count:SetText(doneN .. " / " .. #bosses)
-    local min = DB().dcardMin
-    local y = -30
-    for i = 1, math.max(#bosses, #card.rows) do
-        local r = (i <= #bosses) and CardRow(i) or card.rows[i]
-        if i > #bosses or min then
-            if r then r:Hide() end
-        else
-            local bs = bosses[i]
-            r.bs = bs
-            r:ClearAllPoints(); r:SetPoint("TOPLEFT", card, "TOPLEFT", 6, y); y = y - ROW_H - 2
-            r.num:SetText(i)
-            r.name:SetText(Pick(bs[5], bs[6]))
-            r.name:SetWidth(0)
-            local nw = math.min(r.name:GetStringWidth(), CARD_W - 110)
-            r.name:SetWidth(nw); r.name:SetWordWrap(false)
-            local done = StopDone(run, bs)
-            r.hl:Hide(); r.tagbg:Hide(); r.strike:Hide(); r.ring:Hide(); r.right:SetText("")
-            if done then
-                r.dot:SetVertexColor(ACC[1], ACC[2], ACC[3], 1); r.num:SetTextColor(0.16, 0.1, 0.12)
-                r.name:SetTextColor(0.55, 0.52, 0.6)
-                r.strike:SetWidth(nw + 2); r.strike:Show()
-                local at = KillAt(run, bs)
-                if at then r.right:SetText(Clock(at - run.t0)) end
-                r.right:SetTextColor(0.55, 0.52, 0.6)
-            elseif i == nextIdx then
-                r.hl:Show()
-                r.dot:SetVertexColor(YEL[1], YEL[2], YEL[3], 1); r.num:SetTextColor(0.16, 0.14, 0.06)
-                r.name:SetTextColor(YEL[1], YEL[2], YEL[3])
-                if near == bs then r.right:SetText(T("근처")); r.right:SetTextColor(YEL[1], YEL[2], YEL[3]); r.tagbg:Show()
-                else r.right:SetText(T("다음")); r.right:SetTextColor(YEL[1], YEL[2], YEL[3], 0.75) end
-            else
-                r.dot:SetVertexColor(0.43, 0.4, 0.47, 1)
-                r.ring:SetVertexColor(0.07, 0.06, 0.09, 1); r.ring:Show()
-                r.num:SetTextColor(0.62, 0.58, 0.66)
-                r.name:SetTextColor(0.85, 0.82, 0.88)
-                if near == bs then r.right:SetText(T("근처")); r.right:SetTextColor(YEL[1], YEL[2], YEL[3]); r.tagbg:Show() end
+    local rest = Rest(run, bosses)
+    local doneN, last = 0, nil
+    for _, i in ipairs(rest) do
+        if StopDone(run, bosses[i]) then
+            doneN = doneN + 1
+            local at = KillAt(run, bosses[i]); if at and (not last or at > last) then last = at end
+        end
+    end
+    local fin = doneN == #rest
+    local all = (fin and last or time()) - run.t0
+    -- 기록
+    DB().best = DB().best or {}
+    local bk = BestKey(key, bosses)
+    local best = DB().best[bk]
+    if fin and last and not run.hand and not pv and run.saved ~= bk then
+        local kt, ok = {}, true
+        for _, i in ipairs(rest) do local at = KillAt(run, bosses[i]); if at then kt[bosses[i][6]] = at - run.t0 else ok = false end end
+        run.saved = bk
+        run.old = best       -- 이번 판은 지난 기록과 견줘요
+        if ok and all > 0 and (not best or all < best.all) then DB().best[bk] = { all = all, kt = kt } end
+    end
+    if run.saved == bk then best = run.old end
+    local open = card.open and not InCombatLockdown()
+    local dock = not card.moving and ns.CardDock(card) or nil
+    local no = dock and #dg.floors > 1 and ns.DungeonFloorNow and ns.DungeonFloorNow(key)
+    local jump = dock and nextIdx and bosses[nextIdx][6] == "Immol'thar" and ns.DungeonUpper and ns.DungeonUpper(key)
+    card.name:SetText(jump and T("안마당으로 뛰어내려서 왼쪽 문으로") or Pick(dg.ko, dg.en) .. (no and "  " .. (T("%d층")):format(no) or ""))
+    if jump then card.name:SetTextColor(0.47, 1, 0.78) else card.name:SetTextColor(ACC[1], ACC[2], ACC[3]) end
+    card.clock:SetText(Clock(all)); card.count:SetText(doneN .. " / " .. #rest)
+    if fin then card.clock:SetTextColor(0.62, 0.89, 0.75) else card.clock:SetTextColor(1, 1, 1) end
+    card.bg:SetShown(open); card.hd:EnableMouse(open)
+    local W = dock and math.max(200, math.min(290, dock:GetWidth() - 14)) or 180
+    card.bar0:SetWidth(W); card.bar:SetWidth(math.max(1, W * doneN / math.max(1, #rest)))
+    if open then W = math.max(W, CARD_W) end
+    local by = DB().pickBy and DB().pickBy[key] or (SkipSet(key) and "own" or "all")
+    local tb = ns.TribOn(key)
+    local defs, cx = PresetOf(key), 0
+    for i = #card.chips, 1, -1 do
+        local b, d = card.chips[i], defs[i]
+        b:SetShown((open and d) and true or false)
+        if d then
+            b.on = by == d[1]
+            b.fs:SetText(T(d[2]))
+            if b.on then b.fs:SetTextColor(YEL[1], YEL[2], YEL[3]) elseif not (b:IsShown() and b:IsMouseOver()) then b.fs:SetTextColor(0.72, 0.67, 0.67) end
+            local w = (b.fs:GetStringWidth() or 40) + 12
+            b:SetWidth(w); b:ClearAllPoints(); b:SetPoint("TOPRIGHT", 6 - cx, -58); cx = cx + w
+        end
+    end
+    -- 보일 줄: 펼치면 전부 · 평소엔 방금 잡은 하나 + 앞으로 넷 (일곱 이하면 전부)
+    local show, hidden = {}, 0
+    if open then for i = 1, #bosses do show[i] = i end
+    elseif DB().dcardMin then if nextIdx then show[1] = nextIdx end
+    elseif #rest <= 7 then show = rest
+    else
+        local lastAt, li
+        for _, i in ipairs(rest) do local at = StopDone(run, bosses[i]) and (KillAt(run, bosses[i]) or 0); if at and (not lastAt or at >= lastAt) then lastAt, li = at, i end end
+        if li then show[1] = li end
+        if nextIdx then show[#show + 1] = nextIdx end
+        local n = 0
+        for _, i in ipairs(rest) do
+            if i ~= nextIdx and not StopDone(run, bosses[i]) then
+                if n < 3 then show[#show + 1] = i; n = n + 1 else hidden = hidden + 1 end
             end
+        end
+    end
+    local left = ns.DungeonLeft and ns.DungeonLeft(key)
+    local y = open and -90 or -62
+    for k = 1, math.max(#show, #card.rows) do
+        local r = show[k] and CardRow(k) or card.rows[k]
+        if not show[k] then r:Hide(); r.bs = nil
+        else
+            local i = show[k]
+            local bs = bosses[i]
+            local done, cur, off = StopDone(run, bs), i == nextIdx, Skipped(key, bs)
+            local h = cur and 27 or 24
+            r.bs = bs
+            r:EnableMouse(open)
+            r:ClearAllPoints(); r:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, y); r:SetSize(W, h); y = y - h
+            local at = done and KillAt(run, bs)
+            local info, ic = "", ACC
+            if at then info = Clock(at - run.t0)
+            elseif cur then
+                ic = { 0.47, 1, 0.78 }
+                info = near == bs and T("근처") or (left and (T("약 %dm")):format(left)) or T("다음")
+            elseif near == bs and not done then info, ic = T("근처"), YEL
+            elseif open and off then info, ic = tb and T("살리기") or T("건너뛰기"), tb and { 0.43, 0.88, 0.75 } or { 0.55, 0.51, 0.51 } end
+            local c = cur and YEL or (done or off) and { 0.6, 0.56, 0.56 } or { 0.95, 0.92, 0.91 }
+            r.name:SetFont(FontOf(), cur and 18 or 14, "OUTLINE"); r.name:SetText(Pick(bs[5], bs[6])); r.name:SetTextColor(c[1], c[2], c[3])
+            r.info:SetText(info); r.info:SetTextColor(ic[1], ic[2], ic[3]); r.delta:SetText("")
+            r.name:ClearAllPoints(); r.info:ClearAllPoints(); r.delta:ClearAllPoints()
+            r.name:SetPoint("RIGHT", 0, 0); r.info:SetPoint("RIGHT", r.name, "LEFT", -9, 0)
+            r.nc, r.it, r.ic = c, info, ic
+            r.act = open and not done and (tb and (off and T("잡기") or T("살리기")) or off and T("넣기") or T("빼기")) or nil
+            local b = open and at and best and best.kt and best.kt[bs[6]]
+            if b then
+                local df = math.floor(at - run.t0 - b)
+                r.delta:SetText((df <= 0 and "-" or "+") .. Clock(math.abs(df)))
+                if df <= 0 then r.delta:SetTextColor(0.47, 1, 0.78) else r.delta:SetTextColor(1, 0.51, 0.51) end
+                r.delta:SetPoint("RIGHT", r.info, "LEFT", -8, 0)
+            end
+            r.Hov(open and r.hov or nil)
             r:Show()
         end
     end
-    card:SetHeight(min and 30 or (-y + 6))
+    card.more:ClearAllPoints()
+    if hidden > 0 then card.more:SetText((T("+ %d명 더")):format(hidden)); card.more:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, y - 4); card.more:Show(); y = y - 22
+    else card.more:Hide() end
+    -- 공물 런: 살린 우두머리 수 · 할 일 (지금 할 일 = 노랑 · 지난 일 = 회색)
+    card.trib = card.trib or {}
+    local tl = {}
+    if tb and not (DB().dcardMin and not open) then
+        local n, live = 0, 0
+        for _, b in ipairs(bosses) do if b[6] ~= tb.last then n = n + 1; if not StopDone(run, b) then live = live + 1 end end end
+        tl[1] = { T("살린 우두머리") .. "  " .. live .. " / " .. n, live == n and { 0.43, 0.88, 0.75 } or { 1, 0.6, 0.55 }, 14 }
+        local at = ns.DungeonTribAt and ns.DungeonTribAt(key)
+        for i, s in ipairs(tb.steps) do
+            local c = fin and { 0.6, 0.56, 0.56 } or at and i < at and { 0.6, 0.56, 0.56 } or at == i and YEL or { 0.95, 0.92, 0.91 }
+            tl[#tl + 1] = { i .. "  " .. Pick(s[3], s[4]), c, 14 }
+        end
+        y = y - 8
+    end
+    for i = 1, math.max(#tl, #card.trib) do
+        local fs = card.trib[i]
+        if not fs then fs = OutFS(card, 14, { 1, 1, 1 }); card.trib[i] = fs end
+        if tl[i] then
+            fs:SetText(tl[i][1]); fs:SetTextColor(tl[i][2][1], tl[i][2][2], tl[i][2][3])
+            fs:ClearAllPoints(); fs:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, y); fs:Show(); y = y - 20
+        else fs:Hide() end
+    end
+    card:SetWidth(open and W or math.max(200, W))
+    card:SetHeight(-y)
     card:Show()
+    DodgeCard()
 end
 C_Timer.NewTicker(1, function() local ok = pcall(ns.DungeonCardPaint); if not ok and card then card:Hide() end end)
 
 -- 처치 알림 (위 가운데, 8초): 「X 처치 · 시간 · n / 7」 · 「다음 · Y」 · 메모 한 줄 · 잡은 곳 → 다음 우두머리 길 그림
 --   + 이름판이 보이면 「근처 · 이름」 작은 알림 (4초)
 local toast, near
-local TH_W, TH_H = 132, 84
+-- 글자만 크게 (판 없이): 가운데 금빛 선이 양쪽으로 펴지고 → 위에 처치 · 아래에 다음 우두머리 이름이 떠요
+local function Ease(t) t = math.max(0, math.min(1, t)); return 1 - (1 - t) ^ 3 end
+local function LineBuild(f, half, h)
+    f.half, f.ln = half, {}
+    for i = 1, 2 do
+        local g = f:CreateTexture(nil, "ARTWORK", nil, 0); g:SetTexture(MEDIA .. "glowline"); g:SetHeight(h * 7); g:SetBlendMode("ADD")
+        local c = f:CreateTexture(nil, "ARTWORK", nil, 1); c:SetTexture("Interface\\Buttons\\WHITE8X8"); c:SetHeight(h)
+        for _, t in ipairs({ g, c }) do
+            t:SetPoint(i == 1 and "RIGHT" or "LEFT", f.mid, "CENTER", 0, 0); t:SetWidth(1)
+            local a = t == g and 0.35 or 1
+            -- 가운데는 진하고 끝으로 갈수록 옅어져요
+            local ok = CreateColor and t.SetGradient and pcall(t.SetGradient, t, "HORIZONTAL",
+                CreateColor(YEL[1], YEL[2], YEL[3], i == 1 and 0 or a), CreateColor(YEL[1], YEL[2], YEL[3], i == 1 and a or 0))
+            if not ok then t:SetVertexColor(YEL[1], YEL[2], YEL[3], a * 0.6) end
+            f.ln[#f.ln + 1] = t
+        end
+    end
+end
+local function LineWide(f, k) for _, t in ipairs(f.ln) do t:SetWidth(math.max(1, f.half * k)) end end
+-- 밝은 곳에서도 읽히게 글자 뒤에 옅은 그늘
+local function Shade(f, w, h, a)
+    local t = f:CreateTexture(nil, "BACKGROUND"); t:SetTexture(MEDIA .. "glow_soft"); t:SetVertexColor(0, 0, 0, a)
+    t:SetPoint("CENTER", f, "CENTER", 0, 0); t:SetSize(w, h); return t
+end
+local TOAST_SEC = 6.5
 local function ToastBuild()
     toast = CreateFrame("Button", "LeelMap_DungeonToast", UIParent)
-    toast:SetSize(400, 100); toast:SetFrameStrata("HIGH"); toast:SetClampedToScreen(true); toast:SetMovable(true)
+    toast:SetSize(320, 96); toast:SetFrameStrata("HIGH"); toast:SetClampedToScreen(true); toast:SetMovable(true)
     local pos = DB().dtoastPos
     if pos then toast:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3]) else toast:SetPoint("TOP", UIParent, "TOP", 0, -110) end
     toast:RegisterForDrag("LeftButton"); toast:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -1459,113 +1965,52 @@ local function ToastBuild()
         self:Hide()
         if btn == "LeftButton" and not InCombatLockdown() and ToggleWorldMap then ToggleWorldMap() end
     end)
-    Flat(toast, YEL, 0.3)
-    -- 길 그림 (지도 그림을 잘라서)
-    toast.th = CreateFrame("Frame", nil, toast)
-    toast.th:SetSize(TH_W, TH_H); toast.th:SetPoint("LEFT", 10, 0)
-    pcall(toast.th.SetClipsChildren, toast.th, true)
-    toast.thbg = toast.th:CreateTexture(nil, "BACKGROUND", nil, -8); toast.thbg:SetAllPoints(); toast.thbg:SetColorTexture(0.23, 0.2, 0.14, 1)
-    toast.cv = CreateFrame("Frame", nil, toast.th)
-    toast.tex, toast.dots = {}, {}
-    toast.k = MakeFS(toast, 12, ACC); toast.k:SetPoint("TOPLEFT", toast.th, "TOPRIGHT", 14, -2); toast.k:SetJustifyH("LEFT")
-    toast.nb = MakeFS(toast, 16, YEL); toast.nb:SetPoint("TOPLEFT", toast.k, "BOTTOMLEFT", 0, -5); toast.nb:SetJustifyH("LEFT")
-    toast.note = MakeFS(toast, 11, { 0.62, 0.58, 0.66 }); toast.note:SetPoint("TOPLEFT", toast.nb, "BOTTOMLEFT", 0, -5)
-    toast.note:SetWidth(234); toast.note:SetJustifyH("LEFT"); pcall(toast.note.SetMaxLines, toast.note, 2)
-    toast.bar = toast:CreateTexture(nil, "ARTWORK"); toast.bar:SetColorTexture(1, 1, 1, 1); toast.bar:SetHeight(2)
-    toast.bar:SetPoint("BOTTOMLEFT", toast.th, "BOTTOMRIGHT", 14, 2); toast.bar:SetVertexColor(YEL[1], YEL[2], YEL[3], 1)
+    toast.sh = Shade(toast, 560, 190, 0.55)
+    toast.mid = CreateFrame("Frame", nil, toast); toast.mid:SetSize(2, 2); toast.mid:SetPoint("TOP", 0, -23)
+    LineBuild(toast, 230, 2)
+    toast.k = MakeFS(toast, 13, ACC); toast.k:SetPoint("BOTTOM", toast.mid, "CENTER", 0, 8)
+    toast.nb = MakeFS(toast, 30, YEL); toast.nb:SetShadowOffset(2, -2)
+    toast.lb = MakeFS(toast, 14, { 0.87, 0.82, 0.78 }); toast.lb:SetPoint("RIGHT", toast.nb, "LEFT", -9, -2)
+    toast.dots = {}
     toast:SetScript("OnUpdate", function(self, el)
-        self.left = (self.left or 0) - el
-        if self.left <= 0 then self:Hide(); return end
-        self.bar:SetWidth(math.max(1, 234 * self.left / 8))
-        self:SetAlpha(math.min(1, self.left / 0.8, (8 - self.left) / 0.25))
+        self.age = (self.age or 0) + el
+        local a, left = self.age, TOAST_SEC - self.age
+        if left <= 0 then self:Hide(); return end
+        self:SetAlpha(math.min(1, left / 0.7))
+        LineWide(self, math.min(Ease(a / 0.45), Ease(left / 0.7)))
+        self.sh:SetAlpha(Ease(a / 0.4))
+        self.k:SetAlpha(Ease((a - 0.12) / 0.35))
+        local e = Ease((a - 0.28) / 0.4)
+        self.nb:SetAlpha(e); self.lb:SetAlpha(e)
+        self.nb:ClearAllPoints(); self.nb:SetPoint("TOP", self.mid, "CENTER", self.off or 0, -9 + (1 - e) * 12)
+        for i, d in ipairs(self.dots) do
+            if d:IsShown() then
+                local x = Ease((a - 0.5 - i * 0.05) / 0.25)
+                if d.now then x = x * (0.7 + 0.3 * math.sin(a * 5)) end      -- 다음 차례는 숨 쉬듯
+                d:SetAlpha(x)
+            end
+        end
     end)
 end
-local function ThumbTex(i, layer, sub)
-    local t = toast.tex[i]
-    if not t then t = toast.cv:CreateTexture(nil, layer or "BACKGROUND"); toast.tex[i] = t end
-    t:SetDrawLayer(layer or "BACKGROUND", sub or 0); t:ClearAllPoints(); t:SetTexCoord(0, 1, 0, 1); t:SetVertexColor(1, 1, 1, 1); t:Show()
-    return t
-end
-local function ThumbDot(i)
-    local d = toast.dots[i]
-    if not d then
-        d = CreateFrame("Frame", nil, toast.cv); d:SetSize(18, 18)
-        d.t = d:CreateTexture(nil, "ARTWORK"); d.t:SetTexture(MEDIA .. "circle"); d.t:SetAllPoints()
-        d.fs = d:CreateFontString(nil, "OVERLAY"); d.fs:SetFont(NUM, 12, ""); d.fs:SetPoint("CENTER", 0, 0)
-        toast.dots[i] = d
-    end
-    d.fs:SetText(""); d:ClearAllPoints(); d:Show()
-    return d
-end
--- lb (잡은 우두머리) → nb (다음) 를 가운데 두고 지도 그림을 잘라 그려요
-local function DrawThumb(key, route, bosses, lb, nb, nbIdx)
-    for _, t in ipairs(toast.tex) do t:Hide() end
+-- 진행 점: 분홍 = 잡음 · 금색 = 다음 · 옅은 흰색 = 남음
+local function ToastDots(run, bosses, nb)
     for _, d in ipairs(toast.dots) do d:Hide() end
-    local floor = (nb or lb)[2]
-    local a = (lb and lb[2] == floor) and lb or nil
-    local x0, x1, y0, y1 = nb[3], nb[3], nb[4], nb[4]
-    if a then x0, x1, y0, y1 = math.min(x0, a[3]), math.max(x1, a[3]), math.min(y0, a[4]), math.max(y1, a[4]) end
-    local cx, cy = (x0 + x1) / 2 * MAP_W, (y0 + y1) / 2 * MAP_H
-    local bw, bh = (x1 - x0) * MAP_W + 70, (y1 - y0) * MAP_H + 60
-    local sc = math.min(TH_W / bw, TH_H / bh, 0.75)
-    sc = math.max(sc, TH_W / MAP_W)
-    toast.cv:SetSize(MAP_W * sc, MAP_H * sc)
-    toast.cv:ClearAllPoints(); toast.cv:SetPoint("TOPLEFT", toast.th, "TOPLEFT", TH_W / 2 - cx * sc, -(TH_H / 2 - cy * sc))
-    local n = 0
-    local info = D.floors[floor]
-    if info and info.tiles then
-        for i = 1, 12 do
-            local row, col = math.floor((i - 1) / 4), (i - 1) % 4
-            local w = math.min(TILE, MAP_W - col * TILE)
-            local h = math.min(TILE, MAP_H - row * TILE)
-            n = n + 1; local t = ThumbTex(n, "BACKGROUND", 0)
-            t:SetTexture(info.tiles[i]); t:SetSize(w * sc, h * sc)
-            t:SetPoint("TOPLEFT", toast.cv, "TOPLEFT", col * TILE * sc, -row * TILE * sc)
-            t:SetTexCoord(0, w / TILE, 0, h / TILE)
-        end
-    elseif info and info.mm then
-        for _, p in ipairs(info.mm) do
-            n = n + 1; local t = ThumbTex(n, "BACKGROUND", math.max(-7, math.min(7, (p[14] or 0) + 1)))
-            t:SetTexture(p[1]); t:SetSize(p[4] * sc, p[5] * sc)
-            t:SetPoint("TOPLEFT", toast.cv, "TOPLEFT", p[2] * sc, -p[3] * sc)
-            t:SetTexCoord(p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13])
-        end
-    end
-    -- 점선: 잡은 곳 → 다음
-    if a then
-        local ax, ay, bx, by = a[3] * MAP_W * sc, a[4] * MAP_H * sc, nb[3] * MAP_W * sc, nb[4] * MAP_H * sc
-        local len = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
-        local k = math.floor(len / 8)
-        for j = 1, k - 1 do
-            local f = j / k
-            n = n + 1; local t = ThumbTex(n, "ARTWORK", 0)
-            t:SetTexture(MEDIA .. "circle"); t:SetSize(4, 4); t:SetVertexColor(YEL[1], YEL[2], YEL[3], 0.95)
-            t:SetPoint("CENTER", toast.cv, "TOPLEFT", ax + (bx - ax) * f, -(ay + (by - ay) * f))
-        end
-    end
-    -- 우두머리 점 (이 층)
-    local m = 0
-    local run = Run(key)
+    local n = #bosses
     for i, bs in ipairs(bosses) do
-        if bs[2] == floor then
-            m = m + 1; local d = ThumbDot(m)
-            d:SetPoint("CENTER", toast.cv, "TOPLEFT", bs[3] * MAP_W * sc, -bs[4] * MAP_H * sc)
-            d.fs:SetText(i)
-            if bs == nb then d:SetSize(20, 20); d.t:SetVertexColor(YEL[1], YEL[2], YEL[3], 1); d.fs:SetTextColor(0.16, 0.14, 0.06); d:SetFrameLevel(toast.cv:GetFrameLevel() + 3)
-            elseif StopDone(run, bs) then d:SetSize(16, 16); d.t:SetVertexColor(ACC[1], ACC[2], ACC[3], 1); d.fs:SetTextColor(0.16, 0.1, 0.12); d:SetFrameLevel(toast.cv:GetFrameLevel() + 2)
-            else d:SetSize(14, 14); d.t:SetVertexColor(0.16, 0.15, 0.19, 0.9); d.fs:SetTextColor(0.75, 0.72, 0.8); d:SetFrameLevel(toast.cv:GetFrameLevel() + 1) end
-        end
+        local d = toast.dots[i]
+        if not d then d = toast:CreateTexture(nil, "OVERLAY"); d:SetTexture(MEDIA .. "circle"); toast.dots[i] = d end
+        local done = StopDone(run, bs)
+        d.now = bs == nb
+        d:SetSize(d.now and 10 or 7, d.now and 10 or 7)
+        if d.now then d:SetVertexColor(YEL[1], YEL[2], YEL[3], 1)
+        elseif done then d:SetVertexColor(ACC[1], ACC[2], ACC[3], 1)
+        else d:SetVertexColor(1, 1, 1, 0.28) end
+        d:ClearAllPoints(); d:SetPoint("CENTER", toast.mid, "CENTER", (i - (n + 1) / 2) * 15, -57); d:Show()
     end
-end
-local function ShortNote(t)
-    if type(t) ~= "string" or t == "" then return "" end
-    local cut = t:find("[%.;:]")
-    if cut and cut > 12 then t = t:sub(1, cut - 1) end
-    return t
 end
 function ns.DungeonKillToast(key, encID, test)
     if DB().dtoast == false and not test then return end
-    local route = Data() and D.routes[key]
+    local route = Data() and ns.RouteOf(key)
     if not route then return end
     local bosses = Bosses(route)
     local run = Run(key)
@@ -1577,60 +2022,61 @@ function ns.DungeonKillToast(key, encID, test)
     if not toast then ToastBuild() end
     local fake
     if test and not StopDone(run, kb) then fake = kb[9][1]; run.done[fake] = true; run.lastEnc0 = run.lastEnc; run.lastEnc = fake end
-    local doneN = 0
-    for _, bs in ipairs(bosses) do if StopDone(run, bs) then doneN = doneN + 1 end end
     local at = KillAt(run, kb)
     local tm = (at and run.t0) and (" · " .. Clock(at - run.t0)) or ""
-    toast.k:SetText(Pick(kb[5], kb[6]) .. " " .. T("처치") .. tm .. " · " .. doneN .. "/" .. #bosses)
+    toast.k:SetText(Pick(kb[5], kb[6]) .. " " .. T("처치") .. tm)
     local ni = NextBoss(run, bosses)
     local nb = ni and bosses[ni]
     if nb then
-        toast.nb:SetText("|cffb8b0c4" .. T("다음") .. "|r  " .. Pick(nb[5], nb[6]))
-        toast.note:SetText(ShortNote(Pick(nb[7], nb[8])) ~= "" and ShortNote(Pick(nb[7], nb[8])) or T("지도에 길이 그려져 있어요"))
-        toast.th:Show()
-        DrawThumb(key, route, bosses, kb, nb, ni)
-        toast.k:ClearAllPoints(); toast.k:SetPoint("TOPLEFT", toast.th, "TOPRIGHT", 14, -2)
-        toast.bar:ClearAllPoints(); toast.bar:SetPoint("BOTTOMLEFT", toast.th, "BOTTOMRIGHT", 14, 2)
-        toast:SetSize(400, 100)
+        toast.lb:SetText(T("다음")); toast.lb:Show()
+        toast.nb:SetText(Pick(nb[5], nb[6])); toast.nb:SetTextColor(YEL[1], YEL[2], YEL[3])
+        toast.off = ((toast.lb:GetStringWidth() or 0) + 9) / 2      -- 「다음」 까지 합쳐서 가운데
     else
-        toast.nb:SetText("|cff9fe3c0" .. T("다 잡았어요") .. "|r")
-        toast.note:SetText(Clock(time() - (run.t0 or time())) .. " " .. T("걸렸어요"))
-        toast.th:Hide()
-        toast.k:ClearAllPoints(); toast.k:SetPoint("TOPLEFT", 16, -12)
-        toast.bar:ClearAllPoints(); toast.bar:SetPoint("BOTTOMLEFT", 16, 8)
-        toast:SetSize(300, 84)
+        toast.lb:Hide(); toast.off = 0
+        toast.nb:SetText(T("다 잡았어요")); toast.nb:SetTextColor(0.62, 0.89, 0.75)
     end
+    ToastDots(run, bosses, nb)
+    local w = (toast.nb:GetStringWidth() or 200) + (toast.off or 0) * 2
+    toast:SetSize(math.max(200, w + 30), 96); toast.sh:SetWidth(math.max(420, w * 1.7))
     if fake then run.done[fake] = nil; run.lastEnc = run.lastEnc0; run.lastEnc0 = nil end
-    toast.left = 8
+    toast.age = 0
     toast:SetAlpha(0); toast:Show()
     if near then near:Hide() end
 end
 local nearLast = {}
-function ns.DungeonNearToast(key, st)
-    if DB().dtoast == false or not st or st[1] == "rare" then return end
-    if not (IsInInstance and IsInInstance()) then return end
-    if StopDone(Run(key), st) then return end
-    if toast and toast:IsShown() then return end
-    if nearLast[st] and GetTime() - nearLast[st] < 90 then return end
-    nearLast[st] = GetTime()
+function ns.DungeonNearToast(key, st, test)
+    if not test then
+        if DB().dtoast == false or not st or st[1] == "rare" then return end
+        if not (IsInInstance and IsInInstance()) then return end
+        if StopDone(Run(key), st) then return end
+        if toast and toast:IsShown() then return end
+        if nearLast[st] and GetTime() - nearLast[st] < 90 then return end
+        nearLast[st] = GetTime()
+    end
     if not near then
+        -- 처치 알림과 같은 모양으로 조금 작게
         near = CreateFrame("Frame", "LeelMap_DungeonNear", UIParent)
-        near:SetSize(200, 28); near:SetFrameStrata("HIGH")
-        near:SetPoint("TOP", UIParent, "TOP", 0, -250)
-        near.bg = near:CreateTexture(nil, "BACKGROUND"); near.bg:SetTexture(MEDIA .. "pill32"); near.bg:SetAllPoints()
-        near.bg:SetVertexColor(0.055, 0.045, 0.07, 0.85)
-        near.rim = near:CreateTexture(nil, "BORDER"); near.rim:SetTexture(MEDIA .. "pill22rim"); near.rim:SetAllPoints()
-        near.rim:SetVertexColor(YEL[1], YEL[2], YEL[3], 0.45)
-        near.fs = MakeFS(near, 14); near.fs:SetPoint("CENTER", 0, 0)
+        near:SetSize(200, 40); near:SetFrameStrata("HIGH")
+        near:SetPoint("TOP", UIParent, "TOP", 0, -240)
+        near.sh = Shade(near, 360, 100, 0.5)
+        near.mid = CreateFrame("Frame", nil, near); near.mid:SetSize(2, 2); near.mid:SetPoint("BOTTOM", 0, 4)
+        LineBuild(near, 130, 1)
+        near.fs = MakeFS(near, 21, YEL); near.lb = MakeFS(near, 12, { 0.87, 0.82, 0.78 })
+        near.lb:SetPoint("RIGHT", near.fs, "LEFT", -7, -1)
         near:SetScript("OnUpdate", function(self, el)
-            self.left = (self.left or 0) - el
-            if self.left <= 0 then self:Hide(); return end
-            self:SetAlpha(math.min(1, self.left / 0.6, (4 - self.left) / 0.2))
+            self.age = (self.age or 0) + el
+            local left = 4 - self.age
+            if left <= 0 then self:Hide(); return end
+            self:SetAlpha(math.min(1, left / 0.6))
+            local e = Ease(self.age / 0.35)
+            LineWide(self, math.min(e, Ease(left / 0.6))); self.sh:SetAlpha(e); self.fs:SetAlpha(e); self.lb:SetAlpha(e)
+            self.fs:ClearAllPoints(); self.fs:SetPoint("BOTTOM", self.mid, "CENTER", self.off or 0, 7 - (1 - e) * 8)
         end)
     end
-    near.fs:SetText("|cffffd96b" .. T("근처") .. "|r  ·  " .. Pick(st[5], st[6]))
-    near:SetWidth(near.fs:GetStringWidth() + 40)
-    near.left = 4; near:SetAlpha(0); near:Show()
+    near.lb:SetText(T("근처")); near.fs:SetText(Pick(st[5], st[6]))
+    near.off = ((near.lb:GetStringWidth() or 0) + 7) / 2
+    near.sh:SetWidth(math.max(300, (near.fs:GetStringWidth() or 150) * 1.9))
+    near.age = 0; near:SetAlpha(0); near:Show()
 end
 
 SLASH_LEELDPOS1 = "/르엘던전위치"
@@ -1642,6 +2088,11 @@ SlashCmdList.LEELDPOS = function(msg)
         if DB().dcard == false then DB().dcard = nil else DB().dcard = false end
         print("|cfff2b3c2[르엘 지도]|r " .. (DB().dcard == false and T("던전 진행 카드: 꺼짐") or T("던전 진행 카드: 켜짐")))
         if ns.DungeonCardPaint then ns.DungeonCardPaint() end
+    elseif msg == "따로" or msg == "free" then
+        DB().dcardFree = not DB().dcardFree or nil
+        print("|cfff2b3c2[르엘 지도]|r " .. (DB().dcardFree and T("진행 카드: 지도와 따로") or T("진행 카드: 지도 밑에 붙임")))
+        if ns.DungeonCardPaint then ns.DungeonCardPaint() end
+        if ns.DungeonOverRefresh then ns.DungeonOverRefresh() end
     elseif msg == "새판" or msg == "new" then
         DB().drun = nil
         local key = CurrentKey()
@@ -1654,9 +2105,11 @@ SlashCmdList.LEELDPOS = function(msg)
         print("|cfff2b3c2[르엘 지도]|r " .. (DB().dtoast == false and T("처치 알림: 꺼짐") or T("처치 알림: 켜짐")))
     elseif msg == "알림시험" or msg == "toasttest" then
         local key = CurrentKey() or "zulfarrak"
-        local route = Data() and D.routes[key]
+        local route = Data() and ns.RouteOf(key)
         local b = route and Bosses(route)
         if b and b[1] and b[1][9] then ns.DungeonKillToast(key, b[1][9][1], true) end
+        -- 이어서 「근처」 알림도 보여 줘요
+        if b and b[2] then C_Timer.After(TOAST_SEC + 0.3, function() ns.DungeonNearToast(key, b[2], true) end) end
     elseif msg == "막대" or msg == "bar" then
         DB().dhud = not (DB().dhud == true)
         print("|cfff2b3c2[르엘 지도]|r " .. (DB().dhud ~= true and T("던전 위 작은 칸: 꺼짐") or T("던전 위 작은 칸: 켜짐")))
@@ -1785,7 +2238,7 @@ watch:SetScript("OnUpdate", function(_, el)
     if not key then key = CardKey() end
     if key ~= seenKey then
         seenKey = key
-        if key and D.routes[key] then
+        if key and ns.RouteOf(key) then
             hiddenByUser = false
             if not V then Build() end
             cur.key, cur.floor = key, floor or Dungeon(key).floors[1]
@@ -1904,5 +2357,7 @@ function ns.DungeonPreview(key, star)
     V:Show(); Fit(); Paint()
 end
 _G.LeelMap_DungeonPreview = ns.DungeonPreview
+-- 던전 전체 지도 오버레이 (DungeonOver.lua) 가 같이 쓰는 것들
+ns.DX = { CurrentKey = CurrentKey, RoomHere = RoomHere, Run = Run, Bosses = Bosses, NextBoss = NextBoss, StopDone = StopDone, Legs = Legs, Skipped = Skipped, PickN = function() return pickN end }
 -- 지금 있는 던전 열쇠 (르엘 UI 선입 보드가 불러요)
 _G.LeelMap_CurrentDungeonKey = function() local ok, k = pcall(CurrentKeyRaw); return ok and k or nil end

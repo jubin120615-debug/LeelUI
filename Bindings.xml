@@ -8,4 +8,13 @@
 	<Binding name="LEELUI_GATHERTRACK" category="ADDONS">
 		if LeelUI_GatherTrack then LeelUI_GatherTrack() end
 	</Binding>
+	<Binding name="LEELUI_DMAPBIG" category="ADDONS">
+		if LeelMap_OverBig then LeelMap_OverBig() end
+	</Binding>
+	<Binding name="LEELUI_DMAPNEXT" category="ADDONS">
+		if LeelMap_OverFloor then LeelMap_OverFloor(1) end
+	</Binding>
+	<Binding name="LEELUI_DMAPPREV" category="ADDONS">
+		if LeelMap_OverFloor then LeelMap_OverFloor(-1) end
+	</Binding>
 </Bindings>

@@ -268,18 +268,69 @@ ns.SunipAnnounce = Announce
 ----------------------------------------------------------------------
 -- 주사위에 선입 템이 뜨면
 ----------------------------------------------------------------------
-local saidRoll = {}
-local function OnRoll(rollID)
-    if not DB().on then return end
-    local ok, link = pcall(GetLootRollItemLink, rollID)
-    if not ok then return end
-    local id = ItemIDOf(link)
+-- 말하는 순서: 파티장 → 르엘 쓰는 사람 이름 순. 앞사람이 말하면 (채팅에 그 줄이 보이면) 나는 안 해요
+--   앞사람이 꺼 뒀거나 못 말하면 다음 사람이 1.5초 뒤에 대신 말해요
+local saidRoll, saidItem = {}, {}
+local function Note(what)      -- 왜 말했나 · 안 했나 (최근 12개 · 문제 찾기용)
+    local d = DB(); d.slog = d.slog or {}
+    table.insert(d.slog, 1, date("%m/%d %H:%M:%S") .. " " .. what)
+    while #d.slog > 12 do table.remove(d.slog) end
+end
+local function TurnNo()
+    local me, first = Me(), Announcer()
+    if first == me then return 0 end
+    local l = {}
+    for k in pairs(users) do if k ~= first then l[#l + 1] = k end end
+    table.sort(l)
+    for i, k in ipairs(l) do if k == me then return i end end
+    return #l + 1
+end
+local function SayDrop(id, link, extra)
     local owner = OwnerOf(id)
-    if not owner or saidRoll[rollID] then return end
-    saidRoll[rollID] = true
-    if DB().chat and Announcer() == Me() then
-        Say("[" .. L("르엘 선입") .. "] " .. link .. " " .. L("드랍") .. " → " .. owner .. " " .. L("선입! 다른 분은 포기해 주세요"))
+    if not owner then return false end
+    local d = DB()
+    if not d.chat then Note("꺼짐 " .. id) return true end
+    if saidItem[id] and GetTime() - saidItem[id] < 90 then return true end
+    local turn = TurnNo()
+    local asked = GetTime()
+    C_Timer.After((extra or 0) + turn * 1.5, function()
+        if saidItem[id] and saidItem[id] >= asked - 5 then Note("이미 말함 " .. id) return end
+        if not OwnerOf(id) then return end
+        saidItem[id] = GetTime()
+        Note("말함 " .. id .. " 순서 " .. turn .. (Locked() and " · 게임이 채팅 잠금 → 풀리면" or ""))
+        Say("[" .. L("르엘 선입") .. "] " .. link .. " " .. L("드랍") .. " → " .. OwnerOf(id) .. " " .. L("선입! 다른 분은 포기해 주세요"))
+    end)
+    return true
+end
+local function OnRoll(rollID, try)
+    if not DB().on or saidRoll[rollID] then return end
+    local ok, link = pcall(GetLootRollItemLink, rollID)
+    local id = ok and ItemIDOf(link)
+    if not id then      -- 막 떴을 땐 템 정보가 아직 비어 있을 때가 있어요 → 조금 뒤 다시
+        try = (try or 0) + 1
+        if try <= 8 then C_Timer.After(0.4, function() OnRoll(rollID, try) end) else Note("템을 못 읽음 " .. tostring(rollID)) end
+        return
     end
+    saidRoll[rollID] = true
+    if not SayDrop(id, link) and next(Claims()) then Note("선입 아님 " .. id) end
+end
+-- 주사위 없이 줍는 파티 (자유 획득 · 담당자 획득): 내가 연 전리품 창에 선입 템이 있으면
+local function OnLootOpen()
+    if not DB().on or not RealGroup() or not next(Claims()) then return end
+    local okN, n = pcall(GetNumLootItems)
+    if not okN or type(n) ~= "number" or Secret(n) then return end
+    for i = 1, n do
+        local ok, link = pcall(GetLootSlotLink, i)
+        local id = ok and ItemIDOf(link)
+        if id and OwnerOf(id) then SayDrop(id, link, 1) end
+    end
+end
+-- 누가 이미 말했는지 파티 채팅으로 확인
+local function OnSaid(msg)
+    if type(msg) ~= "string" or Secret(msg) or not msg:find("|Hitem:", 1, true) then return end
+    if not (msg:find("르엘 선입", 1, true) or msg:find(L("르엘 선입"), 1, true)) or not msg:find("→", 1, true) then return end
+    local id = tonumber(msg:match("|Hitem:(%d+)"))
+    if id then saidItem[id] = GetTime() end
 end
 -- 시험: 선입한 템 하나가 떨어진 것처럼 (채팅 줄 + 르엘 주사위 카드)
 local dropN = 0
@@ -1155,6 +1206,7 @@ ev:RegisterEvent("GROUP_ROSTER_UPDATE")
 ev:RegisterEvent("GROUP_LEFT")
 ev:RegisterEvent("CHAT_MSG_ADDON")
 ev:RegisterEvent("START_LOOT_ROLL")
+for _, e in ipairs({ "LOOT_OPENED", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER" }) do pcall(ev.RegisterEvent, ev, e) end
 ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 local infoT = 0
@@ -1182,6 +1234,10 @@ ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
         if a1 == PREFIX then OnAddon(a2, a4) end
     elseif e == "START_LOOT_ROLL" then
         OnRoll(a1)
+    elseif e == "LOOT_OPENED" then
+        OnLootOpen()
+    elseif e == "CHAT_MSG_PARTY" or e == "CHAT_MSG_PARTY_LEADER" or e == "CHAT_MSG_INSTANCE_CHAT" or e == "CHAT_MSG_INSTANCE_CHAT_LEADER" then
+        OnSaid(a1)
     elseif e == "GET_ITEM_INFO_RECEIVED" then
         if F and F:IsShown() and GetTime() - infoT > 0.3 then infoT = GetTime(); C_Timer.After(0.3, Refresh) end
     elseif e == "PLAYER_ENTERING_WORLD" then
@@ -1223,7 +1279,7 @@ end
 local function ParseList(msg)
     -- 템 링크는 바로 템으로 · 나머지는 「/」 로 나눈 줄임말
     local out = {}
-    local plain = msg:gsub("|c%x+|H(item:[^|]+)|h%[([^%]]+)%]|h|r", function(h, nm)
+    local plain = msg:gsub("|c[^|]*|H(item:[^|]+)|h%[([^%]]+)%]|h|r", function(h, nm)
         local id = tonumber(h:match("item:(%d+)")); out[#out + 1] = { abbr = nm, id = id }; return "/"
     end)
     for tok in plain:gmatch("[^/,]+") do
@@ -1487,7 +1543,7 @@ end
 local SKIP = { "랜드직", "직행", "가실분", "모십니다", "모셔요", "구해요", "구함", "입니다", "갑니다", "주세요" }
 function PL.Parse(msg)
     local out = {}
-    local plain = msg:gsub("|c%x+|H(item:[^|]+)|h%[([^%]]+)%]|h|r", function(h, nm)
+    local plain = msg:gsub("|c[^|]*|H(item:[^|]+)|h%[([^%]]+)%]|h|r", function(h, nm)
         local id = tonumber(h:match("item:(%d+)")); out[#out + 1] = { abbr = nm, id = id }; return ","
     end)
     -- 쉼표 · 「/」 로 나눈 목록인지, 띄어쓰기로 나눈 목록인지 (링크 자리는 빼고 봐요)
@@ -1557,6 +1613,7 @@ end
 function PL.OnChat(msg, sender)
     if not (IsInGroup() and not IsInRaid()) or type(msg) ~= "string" or Secret(msg) or type(sender) ~= "string" or Secret(sender) then return end
     if not msg:find("선입") then return end
+    if msg:find("르엘 선입", 1, true) then return end      -- 르엘이 쓴 줄은 보드로 이미 받아요
     local d = RDB()
     local list = PL.Parse(msg)
     if #list < 2 then

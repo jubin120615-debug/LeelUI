@@ -483,6 +483,7 @@ fr:SetScript("OnUpdate", function()
     end
 end)
 
+L.Note, L.Restore = noteTracking, restoreTracking   -- 위치 시험 (DungeonOver.lua) 이 길 안내를 되돌릴 때 써요
 function L.Held() return holding and fix ~= nil and (inCombat() or now() <= holdUntil) end
 -- 찾은 자리 (세계 x, y) · 그 던전 키 · 전투 중 흐리게?
 function L.Get(key)
