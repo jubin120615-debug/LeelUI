@@ -76,6 +76,18 @@ local function CVars()
     elseif sv then
         for _, k in ipairs(CV) do if sv[k] ~= nil then pcall(SetCVar, k, sv[k]) end end
         db.petFindSaved, db.petFindSavedV = nil, nil
+    elseif ns.NPFriendNamesOn and ns.NPFriendNamesOn() then
+        -- 아군 이름을 르엘이 그리는 중: 필드에선 토템 · 소환수 바를 르엘이 숨기지만, 던전 안은 게임이 잠가서 못 숨겨요
+        --   → 게임 설정에서 꺼요 (던전에서 주술사 토템마다 큰 바가 뜨던 일 · 2026-12-30) · 원래 값은 적어 뒀다가 모드를 바꾸면 돌려놔요
+        local on = false
+        for _, k in ipairs(CV) do if CVar(k) == "1" then on = true end end
+        if on then
+            if not db.petFriendWas then db.petFriendWas = {}; for _, k in ipairs(CV) do db.petFriendWas[k] = CVar(k) end end
+            for _, k in ipairs(CV) do if CVar(k) ~= nil then pcall(SetCVar, k, "0") end end
+        end
+    elseif db.petFriendWas then
+        for _, k in ipairs(CV) do if db.petFriendWas[k] ~= nil then pcall(SetCVar, k, db.petFriendWas[k]) end end
+        db.petFriendWas = nil
     else
         -- 이 PC 에선 켠 적이 없는데 켜져 있음 = 다른 PC 의 르엘이 켠 값이 서버로 넘어온 것 (소환수 없는 캐릭터에서 남의 소환수가 다 떴어요) → 끄기
         for i, k in ipairs(CV) do if CVar(k) ~= USE[i] then return end end

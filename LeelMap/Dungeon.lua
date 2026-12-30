@@ -479,11 +479,11 @@ ns.TRIB = {
         pts = { 0.7187, 0.9054, 0.7165, 0.8927, 0.7084, 0.8819, 0.6968, 0.8752, 0.6771, 0.8672, 0.6144, 0.8631, 0.5956, 0.8578, 0.5763, 0.8537, 0.5651, 0.847, 0.5571, 0.8336, 0.5508, 0.8101, 0.5428, 0.7899, 0.5316, 0.7819, 0.5069, 0.7792, 0.4863, 0.779, 0.3993, 0.7801, 0.3804, 0.7825, 0.3594, 0.7802, 0.3318, 0.7801, 0.3093, 0.7767, 0.298, 0.7726, 0.2901, 0.7672, 0.2818, 0.7577, 0.277, 0.7476, 0.2752, 0.7406, 0.2742, 0.7247, 0.2712, 0.7044, 0.269, 0.6433, 0.2669, 0.6146, 0.2669, 0.5981, 0.2637, 0.5718, 0.262, 0.5653, 0.2601, 0.5624, 0.2579, 0.5631, 0.2459, 0.5831, 0.2426, 0.5932, 0.2414, 0.6148, 0.2418, 0.6571, 0.241, 0.6678, 0.2391, 0.6732, 0.236, 0.6731, 0.2346, 0.6708, 0.233, 0.6616, 0.2324, 0.6259, 0.2332, 0.6061, 0.2346, 0.5944, 0.238, 0.5827, 0.2527, 0.5514, 0.2576, 0.547, 0.2704, 0.5489, 0.2741, 0.5546, 0.2752, 0.5593, 0.2771, 0.6003, 0.2834, 0.6372, 0.2836, 0.6499, 0.2847, 0.6552, 0.2927, 0.657, 0.3101, 0.655, 0.3145, 0.6527, 0.3169, 0.6481, 0.3184, 0.636, 0.3208, 0.5649, 0.3178, 0.5028, 0.3178, 0.4723, 0.3124, 0.3595, 0.3133, 0.318, 0.3169, 0.2851, 0.3164, 0.2648 },
         -- 할 일: { 자리 u, v, 한글, 영어, 설명, 영어 설명 } · 마지막 번호 = 왕
         steps = {
-            { 0.6413, 0.8645, "남쪽 통로로", "South walkway", "몰다르와 크리그를 피해 남쪽 통로로 지나가요", "Pass Mol'dar and Kreeg along the south side" },
-            { 0.495, 0.7781, "펜구스 상자 열쇠", "Fengus's chest key", "펜구스가 비켰을 때 가운데 상자에서 안마당 열쇠를 챙겨요", "Loot the courtyard key from the chest while Fengus is away" },
-            { 0.2539, 0.5683, "함정으로 슬립킥 얼리기", "Freeze Slip'kik", "슬립킥이 비켰을 때 부서진 함정을 고치고 기다려요", "Fix the broken trap while Slip'kik is away, then wait" },
-            { 0.2857, 0.5582, "노트에게 오우거 옷", "Ogre suit from Knot", "옷부터 받고 나서 풀어 주세요 (풀어 주면 떠나요)", "Get the suit before freeing him: he leaves once freed" },
-            { 0.3174, 0.4998, "크롬크러쉬에게 말 걸기", "Talk to Kromcrush", "안 보이는 데서 오우거 옷을 입고, 비킬 때까지 말을 걸어요", "Put the suit on out of his sight, then talk until he leaves" },
+            { 0.6413, 0.8645, "남쪽 통로로", "South walkway", "몰다르와 크리그를 피해 지나가기", "Slip past Mol'dar and Kreeg" },
+            { 0.495, 0.7781, "펜구스 상자 열쇠", "Fengus's chest key", "펜구스가 비켰을 때 가운데 상자 열기", "Open the chest while Fengus is away" },
+            { 0.2539, 0.5683, "함정으로 슬립킥 얼리기", "Freeze Slip'kik", "비켰을 때 함정을 고치고 기다리기", "Fix the trap while he is away, then wait" },
+            { 0.2857, 0.5582, "노트에게 오우거 옷", "Ogre suit from Knot", "옷부터 받고 풀어 주기 (풀면 떠나요)", "Get the suit first, then free him" },
+            { 0.3174, 0.4998, "크롬크러쉬에게 말 걸기", "Talk to Kromcrush", "안 보이는 데서 옷 입기 · 비킬 때까지 말 걸기", "Suit up out of sight · talk until he leaves" },
         },
         pin = { ["Guard Mol'dar"] = true, ["Stomper Kreeg"] = true, ["Cho'Rush the Observer"] = true },      -- 지도에 「살리기」 표시를 할 우두머리 (나머지는 할 일 번호와 겹쳐요)
         need = { { 15994, 1 }, { 3829, 1 }, { 8170, 8 }, { 14048, 4 }, { 14341, 2 }, { 18240, 1 } },          -- 함정: 앞 둘 · 오우거 옷: 뒤 넷
@@ -1767,6 +1767,245 @@ function ns.WayNo(key, bosses, i)
     for j = 1, i do if not Skipped(key, bosses[j]) then n = n + 1 end end
     return tostring(n)
 end
+-- 메달 줄 (3번 시안 · 2026-12-30): 지도 번호와 같은 메달을 잡은 순서대로 한 줄로 · 다음 우두머리만 크게
+--   마우스를 대면 목록(고르기)으로 펼쳐져요 · /르엘던전위치 줄 · 목록 · 메달 = 모양 바꾸기
+--   모양 셋: 줄 (처음) · 목록 (쐐기판) · 메달
+function ns.DungeonCardStyle() local v = DB().dcardStyle; return (v == "medal" or v == "list") and v or "line" end
+function ns.DungeonMedalHide() local m = card and card.md; if m then m:Hide() end end
+-- 낱말 단위 줄바꿈: fs 의 글씨 크기로 재서 W 안에 들어가게 \n 을 넣어요
+function ns.WrapWords(fs, text, W)
+    local g = fs.GetUnboundedStringWidth and "GetUnboundedStringWidth" or "GetStringWidth"
+    local function Len(t) fs:SetText(t); return fs[g](fs) or 0 end
+    local all = Len(text)
+    if all <= W - 2 then return text end
+    local function Try(max)
+        local out, cur = {}, nil
+        for w in text:gmatch("%S+") do
+            local t = cur and (cur .. " " .. w) or w
+            if cur and Len(t) > max then out[#out + 1] = cur; cur = w else cur = t end
+        end
+        out[#out + 1] = cur
+        return out
+    end
+    local best = Try(W - 4)
+    local n = #best
+    for k = 1, 6 do      -- 줄 수가 그대로면 폭을 조금씩 줄여 고르게
+        local l = Try((W - 4) * (1 - k * 0.07))
+        if #l > n then break end
+        best = l
+    end
+    return table.concat(best, "\n")
+end
+-- 내 최고 기록과 견주기 (「시간 다듬기」 3번 · 2026-12-30): 마지막으로 잡은 우두머리(공물은 지난 할 일)까지 걸린 시간 차이 (초) · 기록이 없으면 nil
+--   다음 우두머리를 지난번에 잡은 때가 이미 지났으면, 그때부터는 늦어지는 만큼 계속 늘어나요
+function ns.DungeonPace(key, run, bosses, rest, nextIdx, best, all, fin)
+    if not best then return end
+    if fin then return all - best.all end
+    local old, at = best.kt or {}, nil
+    local df
+    for _, i in ipairs(rest) do
+        local ka, o = StopDone(run, bosses[i]) and KillAt(run, bosses[i]), old[bosses[i][6]]
+        if ka and o and (not at or ka > at) then at, df = ka, ka - run.t0 - o end
+    end
+    local due = nextIdx and old[bosses[nextIdx][6]]
+    local tb = ns.TribOn(key)
+    if tb and run.st and best.st then
+        local n = 0
+        for i = 1, #tb.steps do if run.st[i] then n = i end end
+        if n > 0 and best.st[n] then df = run.st[n] - best.st[n] end
+        due = best.st[n + 1] or due
+    end
+    if due and all > due and all - due > (df or 0) then df = all - due end
+    return df
+end
+-- 공물 런: 할 일을 지난 때 (내 자리 어림이라 몇 초는 다를 수 있어요)
+function ns.DungeonStepTimes(key, run, all)
+    local tb = ns.TribOn(key)
+    local now = tb and ns.DungeonTribAt and ns.DungeonTribAt(key)
+    if not now then return end
+    run.st = run.st or {}
+    for i = 1, #tb.steps do if i >= now then run.st[i] = nil elseif not run.st[i] then run.st[i] = all end end
+end
+-- 한 줄 (「길만 남기기」 2번 · 2026-12-30): 왼쪽 시간 · 오른쪽 다음 갈 곳과 거리 · 할 일이 있으면 밑에 설명 한 줄
+function ns.DungeonLineRow(key, run, bosses, nextIdx, near, left, W, jump, df)
+    local m = card.lr
+    if not m then
+        m = CreateFrame("Frame", nil, card); m:SetAllPoints(); m:EnableMouse(false); card.lr = m
+        m.nm, m.di, m.tx = OutFS(m, 17, YEL), OutFS(m, 13, { 0.47, 1, 0.78 }), OutFS(m, 12.5, { 0.88, 0.84, 0.83 })
+        m.nm:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, -3); m.tx:SetJustifyH("RIGHT"); m.tx:SetWordWrap(true)
+        m.dl = OutFS(m, 15, { 0.47, 1, 0.78 }); m.dl:SetFont(NUM, 15, "OUTLINE")
+    end
+    m:Show()
+    -- 시간 옆 작은 숫자: 초록 - = 내 기록보다 빠름 · 빨강 + = 느림
+    if df then
+        df = math.floor(df)
+        m.dl:SetText((df == 0 and "" or df < 0 and "-" or "+") .. Clock(math.abs(df)))
+        if df <= 0 then m.dl:SetTextColor(0.47, 1, 0.66) else m.dl:SetTextColor(1, 0.51, 0.51) end
+    else m.dl:SetText("") end
+    local cw = (card.clock:GetStringWidth() or 0)
+    local dw = df and (m.dl:GetStringWidth() or 0) + 7 or 0
+    local nb, tb = nextIdx and bosses[nextIdx], ns.TribOn(key)
+    local nm, di, tx = "", "", ""
+    if not nb then nm = T("다 잡았어요"); m.nm:SetTextColor(0.62, 0.89, 0.75)
+    else
+        m.nm:SetTextColor(YEL[1], YEL[2], YEL[3])
+        nm = Pick(nb[5], nb[6])
+        local far = left
+        if tb then m.tat = ns.DungeonTribAt and ns.DungeonTribAt(key) or m.tat or 1 end
+        local st = tb and tb.steps[m.tat]
+        if st then nm, tx = Pick(st[3], st[4]), Pick(st[5], st[6]) or ""; far = ns.DungeonStepLeft and ns.DungeonStepLeft(key, st) or nil; near = nil
+        elseif jump then tx = T("안마당으로 뛰어내려서 왼쪽 문으로")
+        elseif near == nb or (left and left <= 150) then
+            local sh = LeelMapDungeonData and LeelMapDungeonData.short and LeelMapDungeonData.short[nb[6]]      -- 한 줄짜리가 있으면 그걸로 (긴 설명은 던전 창에)
+            tx = (sh and (tb and sh[3] and Pick(sh[3], sh[4]) or Pick(sh[1], sh[2])) or Pick(nb[7], nb[8])) or ""
+        end      -- 우두머리 설명은 가까이 갔을 때만
+        di = near == nb and T("근처") or far and (T("약 %dm")):format(far) or ""
+    end
+    m.nm:SetText(nm); m.di:SetText(di)
+    -- 한 줄에 다 안 들어가면 (긴 이름 · 영어) 거리는 아랫줄로
+    local nw = m.nm:GetStringWidth() or 0
+    local low = nw + (m.di:GetStringWidth() or 0) + cw + dw + 21 > W
+    -- 이름이 아주 길면 견준 숫자도 시계 밑으로
+    local under = df and nw + cw + dw + 12 > W
+    m.dl:ClearAllPoints()
+    if under then m.dl:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -25) else m.dl:SetPoint("BOTTOMLEFT", card.clock, "BOTTOMRIGHT", 7, 2) end
+    m.di:ClearAllPoints()
+    if low then m.di:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, -25) else m.di:SetPoint("RIGHT", m.nm, "LEFT", -9, 0) end
+    local y = (under or low and di ~= "") and -42 or -26
+    m.tx:SetText(tx); m.tx:SetShown(tx ~= "")
+    if tx ~= "" then
+        -- 한 줄로 (조금 길면 왼쪽으로 더 나가요) · 아주 길 때만 띄어쓰기에서 줄을 바꿔요 (게임은 한글을 글자 중간에서 끊어서)
+        m.tx:ClearAllPoints(); m.tx:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, y)
+        if m.txFor ~= tx or m.txW ~= W then
+            m.txFor, m.txW = tx, W; m.tx:SetWidth(0)
+            m.txS = ns.WrapWords(m.tx, tx, W + 60)
+        end
+        m.tx:SetWidth(W + 60); m.tx:SetText(m.txS)
+        y = y - math.max(14, m.tx:GetStringHeight() or 14) - 4
+    end
+    return y
+end
+function ns.DungeonMedals(key, run, bosses, rest, nextIdx, near, left, best, W)
+    local m = card.md
+    if not m then m = CreateFrame("Frame", nil, card); m:SetAllPoints(); m:EnableMouse(false); m.p, m.ln = {}, {}; card.md = m
+        m.nm, m.di = OutFS(m, 17, YEL), OutFS(m, 13, { 0.47, 1, 0.78 }); m.l, m.r = OutFS(m, 12, { 0.8, 0.74, 0.74 }), OutFS(m, 12, { 0.8, 0.74, 0.74 })
+        m.l:SetFont(NUM, 13, "OUTLINE"); m.r:SetFont(NUM, 13, "OUTLINE")
+        m.tx = OutFS(m, 12, { 0.86, 0.82, 0.81 }); m.tx:SetJustifyH("RIGHT"); m.tx:SetWordWrap(true)
+    end
+    m:Show()
+    -- 순서: 잡은 것(잡은 때 순) → 다음 → 남은 것
+    local killed, later = {}, {}
+    for _, i in ipairs(rest) do
+        if StopDone(run, bosses[i]) then killed[#killed + 1] = i elseif i ~= nextIdx then later[#later + 1] = i end
+    end
+    table.sort(killed, function(a, b)
+        local x, y = KillAt(run, bosses[a]) or 0, KillAt(run, bosses[b]) or 0
+        if x ~= y then return x < y end
+        return a < b
+    end)
+    local l, at = {}, nil
+    for _, i in ipairs(killed) do l[#l + 1] = i end
+    if nextIdx then l[#l + 1] = nextIdx; at = #l end
+    for _, i in ipairs(later) do l[#l + 1] = i end
+    -- 공물 런: 할 일 1 ~ 5 와 왕(마지막 번호)이 메달 · 지도에 있는 번호와 같아요
+    local tb, step = ns.TribOn(key), nil
+    if tb then
+        l, at = {}, nil
+        local kd = not nextIdx
+        local now = ns.DungeonTribAt and ns.DungeonTribAt(key) or m.tat or 1          -- 자리를 놓쳤으면 마지막으로 안 할 일 그대로
+        m.tat = now
+        for i, st in ipairs(tb.steps) do
+            l[i] = { no = i, done = kd or i < now, cur = not kd and i == now }
+            if l[i].cur then at, step = i, st end
+        end
+        l[#l + 1] = { no = #tb.steps + 1, done = kd, cur = not kd and now > #tb.steps }
+        if l[#l].cur then at = #l end
+    else m.tat = nil end
+    -- 일곱보다 많으면: 다음 우두머리 앞뒤로 일곱만 · 못 보인 수는 양 끝에 +N
+    local MAX, from = 7, 1
+    if #l > MAX then from = math.max(1, math.min(#l - MAX + 1, (at or #l) - 3)) end
+    local to = math.min(#l, from + MAX - 1)
+    local n, SM, BG, CY = to - from + 1, 28, 44, -50
+    local lo, hi = from - 1, #l - to
+    local x0, x1 = (at == from and BG or SM) / 2 + 2 + (lo > 0 and 20 or 0), W - (at == to and BG or SM) / 2 - 2 - (hi > 0 and 20 or 0)
+    local gap = n > 1 and math.min(74, (x1 - x0) / (n - 1)) or 0
+    x0 = x1 - gap * (n - 1)          -- 오른쪽에 붙여요 (지도와 같은 쪽)
+    m.l:SetText(lo > 0 and "+" .. lo or ""); m.l:ClearAllPoints(); m.l:SetPoint("LEFT", card, "TOPLEFT", 0, CY)
+    m.r:SetText(hi > 0 and "+" .. hi or ""); m.r:ClearAllPoints(); m.r:SetPoint("RIGHT", card, "TOPRIGHT", 0, CY)
+    for k = 1, math.max(n, #m.p) do
+        local d = m.p[k]
+        if k > n then d:Hide(); if d.a then d.a:Hide(); d.b:Hide() end
+        else
+            if not d then
+                d = CreateFrame("Frame", nil, m); m.p[k] = d; d:EnableMouse(false)
+                local function C(sub) local t = d:CreateTexture(nil, "ARTWORK", nil, sub); t:SetTexture(MEDIA .. "circle", nil, nil, "TRILINEAR"); t:SetPoint("CENTER"); return t end
+                d.o, d.rim, d.bg = C(0), C(1), C(2); d.o:SetVertexColor(0, 0, 0, 0.75)
+                d.no = d:CreateFontString(nil, "OVERLAY"); d.no:SetPoint("CENTER", 0, 0)
+                d.ck = d:CreateTexture(nil, "OVERLAY", nil, 2); d.ck:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready"); d.ck:SetSize(15, 15); d.ck:SetPoint("BOTTOMRIGHT", 5, -4)
+                d.t = OutFS(d, 12, { 0.85, 0.71, 0.75 }); d.t:SetFont(NUM, 13, "OUTLINE"); d.t:SetPoint("TOP", d, "BOTTOM", 0, -2)
+                d.a = m:CreateTexture(nil, "BACKGROUND", nil, 1); d.a:SetHeight(5); d.a:SetColorTexture(0, 0, 0, 0.75)
+                d.b = m:CreateTexture(nil, "BACKGROUND", nil, 2); d.b:SetHeight(2.5)
+            end
+            local i = l[from + k - 1]
+            local it = tb and i or nil
+            local bs = not it and bosses[i] or nil
+            local done, cur
+            if it then done, cur = it.done, it.cur else done, cur = StopDone(run, bs), i == nextIdx end
+            local z, x = cur and BG or SM, x0 + gap * (k - 1)
+            d:SetSize(z, z); d:ClearAllPoints(); d:SetPoint("CENTER", card, "TOPLEFT", x, CY)
+            d.o:SetSize(z + 3, z + 3); d.rim:SetSize(z, z); d.bg:SetSize(z - (cur and 6 or 5), z - (cur and 6 or 5))
+            local rc = cur and YEL or done and { 0.55, 0.51, 0.52 } or ACC
+            local bc = cur and { 0.42, 0.32, 0.06 } or done and { 0.28, 0.25, 0.26 } or { 0.35, 0.1, 0.19 }
+            d.rim:SetVertexColor(rc[1], rc[2], rc[3], 1); d.bg:SetVertexColor(bc[1], bc[2], bc[3], 1)
+            d.no:SetFont(NUM, cur and 25 or 16, "OUTLINE"); d.no:SetText(it and it.no or ns.WayNo(key, bosses, i))
+            if done then d.no:SetTextColor(0.72, 0.68, 0.68) else d.no:SetTextColor(1, 1, 1) end
+            d.ck:SetShown(done and true or false)
+            -- 잡은 시간: 내 기록보다 빠르면 초록 · 느리면 빨강
+            local ka = done and bs and KillAt(run, bs)
+            local old = ka and best and best.kt and best.kt[bs[6]]
+            d.t:SetText(ka and Clock(ka - run.t0) or "")
+            if old and ka - run.t0 <= old then d.t:SetTextColor(0.47, 1, 0.66) elseif old then d.t:SetTextColor(1, 0.55, 0.5) else d.t:SetTextColor(0.85, 0.71, 0.75) end
+            d:Show()
+            -- 앞 메달과 잇는 줄: 지나온 곳 = 분홍 · 남은 곳 = 회색
+            d.a:SetShown(k > 1); d.b:SetShown(k > 1)
+            if k > 1 then
+                for _, t in ipairs({ d.a, d.b }) do t:ClearAllPoints(); t:SetPoint("LEFT", card, "TOPLEFT", x - gap, CY); t:SetWidth(math.max(1, gap)) end
+                if done or cur then d.b:SetColorTexture(ACC[1], ACC[2], ACC[3], 1) else d.b:SetColorTexture(0.45, 0.38, 0.4, 1) end
+            end
+            if cur then m.cx = x end
+        end
+    end
+    -- 큰 메달 밑: 이름 · 남은 거리 (화면 끝에 걸리면 안쪽으로 밀어요)
+    local nb = nextIdx and bosses[nextIdx]
+    if nb then
+        m.nm:SetText(step and Pick(step[3], step[4]) or Pick(nb[5], nb[6])); m.nm:SetTextColor(YEL[1], YEL[2], YEL[3])
+        m.di:SetText(near == nb and T("근처") or left and (T("약 %dm")):format(left) or T("다음"))
+    else m.nm:SetText(T("다 잡았어요")); m.nm:SetTextColor(0.62, 0.89, 0.75); m.di:SetText(""); m.cx = W end
+    m.di:SetTextColor(0.47, 1, 0.78)
+    local tx = ""
+    if tb and nb then
+        -- 할 일일 땐 살린 수 · 한 줄 설명
+        local n, live = 0, 0
+        for _, b in ipairs(bosses) do if b[6] ~= tb.last then n = n + 1; if not StopDone(run, b) then live = live + 1 end end end
+        if step then
+            m.di:SetText(T("살린 우두머리") .. "  " .. live .. " / " .. n)
+            if live < n then m.di:SetTextColor(1, 0.6, 0.55) end
+            tx = Pick(step[5], step[6]) or ""
+        end
+    end
+    m.tx:SetText(tx); m.tx:SetShown(tx ~= "")
+    local half = math.max(m.nm:GetStringWidth() or 0, m.di:GetStringWidth() or 0) / 2
+    local cx = math.max(half, math.min(W - half, m.cx or W))
+    m.nm:ClearAllPoints(); m.nm:SetPoint("TOP", card, "TOPLEFT", cx, -84)
+    m.di:ClearAllPoints(); m.di:SetPoint("TOP", card, "TOPLEFT", cx, -104)
+    if tx ~= "" then
+        -- 설명은 이름 쪽에 붙여요: 큰 메달이 왼쪽이면 왼쪽 · 가운데면 가운데 · 오른쪽이면 오른쪽
+        local side = cx < W * 0.36 and "LEFT" or cx > W * 0.64 and "RIGHT" or "CENTER"
+        m.tx:SetWidth(W); m.tx:SetJustifyH(side); m.tx:ClearAllPoints(); m.tx:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, -124)
+        return -128 - math.max(14, m.tx:GetStringHeight() or 14)
+    end
+    return -120
+end
 function ns.DungeonCardPaint()
     -- 지도 밑에 붙인 뒤 처음 한 번: 접어 둔 목록을 펴요 (다음 우두머리만 보이게 돼 있던 것)
     if DB().dcardV ~= 2 then DB().dcardV = 2; DB().dcardMin = nil end
@@ -1804,9 +2043,10 @@ function ns.DungeonCardPaint()
         for _, i in ipairs(rest) do local at = KillAt(run, bosses[i]); if at then kt[bosses[i][6]] = at - run.t0 else ok = false end end
         run.saved = bk
         run.old = best       -- 이번 판은 지난 기록과 견줘요
-        if ok and all > 0 and (not best or all < best.all) then DB().best[bk] = { all = all, kt = kt } end
+        if ok and all > 0 and (not best or all < best.all) then DB().best[bk] = { all = all, kt = kt, st = run.st } end
     end
     if run.saved == bk then best = run.old end
+    if not fin and not pv then ns.DungeonStepTimes(key, run, all) end
     local open = card.open and not InCombatLockdown()
     local dock = not card.moving and ns.CardDock(card) or nil
     local no = dock and #dg.floors > 1 and ns.DungeonFloorNow and ns.DungeonFloorNow(key)
@@ -1819,6 +2059,18 @@ function ns.DungeonCardPaint()
     local W = dock and math.max(200, math.min(290, dock:GetWidth() - 14)) or 180
     card.bar0:SetWidth(W); card.bar:SetWidth(math.max(1, W * doneN / math.max(1, #rest)))
     if open then W = math.max(W, CARD_W) end
+    -- 메달 줄이면: 이름은 왼쪽, 시계는 조금 작게 · 막대와 n / n 은 숨겨요 (펼치면 원래대로)
+    local style = not open and ns.DungeonCardStyle() or "list"
+    local medal, line = style == "medal", style == "line"
+    if style ~= "list" then W = dock and W or 290 end
+    if card.style ~= style then
+        card.style = style
+        card.name:ClearAllPoints(); card.name:SetPoint(medal and "TOPLEFT" or "TOPRIGHT", 0, medal and -4 or 0)
+        card.clock:ClearAllPoints(); card.clock:SetPoint(line and "TOPLEFT" or "TOPRIGHT", 0, style == "list" and -17 or 0); card.clock:SetFont(line and NUM or FontOf(), line and 24 or style == "list" and 26 or 20, "OUTLINE")
+        card.name:SetShown(not line)
+    end
+    local lst = style == "list"
+    card.count:SetShown(lst); card.bar0:SetShown(lst); card.bar:SetShown(lst)
     local by = DB().pickBy and DB().pickBy[key] or (SkipSet(key) and "own" or "all")
     local tb = ns.TribOn(key)
     local defs, cx = PresetOf(key), 0
@@ -1852,6 +2104,8 @@ function ns.DungeonCardPaint()
     end
     local left = ns.DungeonLeft and ns.DungeonLeft(key)
     local y = open and -90 or -62
+    if medal then show, hidden = {}, 0; y = ns.DungeonMedals(key, run, bosses, rest, nextIdx, near, left, best, W) else ns.DungeonMedalHide() end
+    if line then show, hidden = {}, 0; y = ns.DungeonLineRow(key, run, bosses, nextIdx, near, left, W, jump, ns.DungeonPace(key, run, bosses, rest, nextIdx, best, all, fin)) elseif card.lr then card.lr:Hide() end
     for k = 1, math.max(#show, #card.rows) do
         local r = show[k] and CardRow(k) or card.rows[k]
         if not show[k] then r:Hide(); r.bs = nil
@@ -1895,7 +2149,7 @@ function ns.DungeonCardPaint()
     -- 공물 런: 살린 우두머리 수 · 할 일 (지금 할 일 = 노랑 · 지난 일 = 회색)
     card.trib = card.trib or {}
     local tl = {}
-    if tb and not (DB().dcardMin and not open) then
+    if tb and lst and not (DB().dcardMin and not open) then
         local n, live = 0, 0
         for _, b in ipairs(bosses) do if b[6] ~= tb.last then n = n + 1; if not StopDone(run, b) then live = live + 1 end end end
         tl[1] = { T("살린 우두머리") .. "  " .. live .. " / " .. n, live == n and { 0.43, 0.88, 0.75 } or { 1, 0.6, 0.55 }, 14 }
@@ -2110,6 +2364,11 @@ SlashCmdList.LEELDPOS = function(msg)
         if b and b[1] and b[1][9] then ns.DungeonKillToast(key, b[1][9][1], true) end
         -- 이어서 「근처」 알림도 보여 줘요
         if b and b[2] then C_Timer.After(TOAST_SEC + 0.3, function() ns.DungeonNearToast(key, b[2], true) end) end
+    elseif msg == "메달" or msg == "medal" or msg == "목록" or msg == "list" or msg == "줄" or msg == "line" then
+        DB().dcardStyle = (msg == "메달" or msg == "medal") and "medal" or (msg == "목록" or msg == "list") and "list" or nil
+        local v = ns.DungeonCardStyle()
+        print("|cfff2b3c2[르엘 지도]|r " .. (v == "medal" and T("진행 카드: 메달 줄") or v == "list" and T("진행 카드: 목록 (쐐기판)") or T("진행 카드: 한 줄")))
+        ns.DungeonCardPaint()
     elseif msg == "막대" or msg == "bar" then
         DB().dhud = not (DB().dhud == true)
         print("|cfff2b3c2[르엘 지도]|r " .. (DB().dhud ~= true and T("던전 위 작은 칸: 꺼짐") or T("던전 위 작은 칸: 켜짐")))

@@ -1551,7 +1551,7 @@ do
     local NHEAL = 6
     local ActKeys, HelpSlot
     local wrapped = {}
-    local pending = false
+    local pending, runId = false, 0
 
     local function Spec()
         if GetSpecialization then local ok, s = pcall(GetSpecialization); if ok and type(s) == "number" then return s end end
@@ -1657,17 +1657,22 @@ do
     -- 키 · 주문을 칸에 걸어요 (전투 밖에서만)
     function ns.PartyApplyBinds()
         if not ns.partyMembers or not ns.db then return end
-        -- 파티 칸 + 레이드 칸 둘 다
-        local members = {}
-        for _, f in ipairs(ns.partyMembers) do members[#members + 1] = f end
-        for _, f in ipairs(ns.raidMembers or {}) do members[#members + 1] = f end
-        local helpSet   -- 단축바 도움 주문 칸 (한 번만 계산)
         if InCombatLockdown() then pending = true return end
         pending = false
         if ns.PartyDspKeys then ns.PartyDspKeys() end
         local heals = Heals()
-        for _, f in ipairs(members) do
-            if not f.preview and f.SetAttribute then
+        -- 단축바 키 · 도움 주문 칸은 한 번만 계산해서 모든 칸이 같이 써요
+        local acts = (ns.db.partyMouseAct ~= false) and ActKeys() or {}
+        local helpSet, S = {}, {}
+        if #acts > 0 then for slot = 1, 180 do if HelpSlot(slot) then helpSet[slot] = true; S[#S + 1] = slot end end end
+        for _, a in ipairs(acts) do S[#S + 1] = a.key .. "=" .. (a.main and ("m" .. a.main) or tostring(a.slot)) end
+        for i = 1, 2 do S[#S + 1] = "d" .. tostring(mySlots[i] and mySlots[i].name) .. "=" .. tostring(ns.PartyDKey(i)) end
+        for k = 1, NHEAL do local h = heals[k]; S[#S + 1] = "h" .. tostring(h and h.spell) .. "=" .. tostring(h and h.key) end
+        local sig = table.concat(S, "|")
+        local function Bind(f)
+            -- 지난번과 똑같으면 건너뛰어요 (전투가 끝날 때마다 45칸을 다시 걸다가 "script ran too long" 이 났어요)
+            if not f.preview and f.SetAttribute and f.leelSig ~= sig then
+                f.leelSig = nil
                 -- 전에 건 클릭 주문 지우기
                 for _, a in ipairs(f.leelClick or {}) do f:SetAttribute(a, nil) end
                 f.leelClick = {}
@@ -1718,7 +1723,6 @@ do
                 local used = {}
                 for _, e in ipairs(list) do used[e[1]] = true end
                 for _, a in ipairs(f.leelClick) do used[a] = true end
-                local acts = (ns.db.partyMouseAct ~= false) and ActKeys() or {}
                 f.abtn = f.abtn or {}
                 local an = 0
                 for _, a in ipairs(acts) do
@@ -1744,11 +1748,28 @@ do
                 f:SetAttribute("leel-an", an)
                 f:SetAttribute("leel-page", PAGE)
                 if an > 0 then
-                    if not helpSet then helpSet = {}; for slot = 1, 180 do if HelpSlot(slot) then helpSet[slot] = true end end end
                     for slot in pairs(helpSet) do f:SetAttribute("leel-h" .. slot, true); f.leelHelp[slot] = true end
                 end
+                f.leelSig = sig
             end
         end
+        for _, f in ipairs(ns.partyMembers) do Bind(f) end
+        -- 레이드 40칸은 화면 한 장에 두 칸씩 나눠서
+        runId = runId + 1
+        local my, raid, i = runId, ns.raidMembers or {}, 0
+        local function Step()
+            if my ~= runId then return end
+            if InCombatLockdown() then pending = true return end
+            local did = 0
+            while did < 2 do
+                i = i + 1
+                local f = raid[i]
+                if not f then return end
+                if f.leelSig ~= sig then Bind(f); did = did + 1 end
+            end
+            C_Timer.After(0, Step)
+        end
+        if #raid > 0 then C_Timer.After(0, Step) end
     end
     ns.PartyArmSlots = function() ns.PartyApplyBinds() end
     do

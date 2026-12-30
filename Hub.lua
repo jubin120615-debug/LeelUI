@@ -1210,9 +1210,12 @@ local MODULES = {
               options = function() return { { key = "north", label = "북쪽이 위 (미니맵과 같게)" }, { key = "in", label = "입구가 아래" }, { key = "face", label = "보는 쪽이 위" } } end,
               get = function() return MapDB().doverDir or "north" end,
               set = function(v) if LeelMapDB then LeelMapDB.doverDir = v; if _G.LeelMap_DungeonOverRefresh then _G.LeelMap_DungeonOverRefresh() end end end },
-            { sec = 2, child = true, t = "slider", label = "전체 지도 크기", min = 60, max = 200, step = 5, noPeek = true,
+            { sec = 2, child = true, t = "slider", label = "작은 지도 크기", min = 60, max = 200, step = 5, noPeek = true,
               get = function() return tonumber(MapDB().doverScale) or 100 end,
-              set = function(v) if LeelMapDB then LeelMapDB.doverScale = v; if _G.LeelMap_DungeonOverRefresh then _G.LeelMap_DungeonOverRefresh() end end end },
+              set = function(v) if _G.LeelMap_OverSize then _G.LeelMap_OverSize(false, v) end end },
+            { sec = 2, child = true, t = "slider", label = "큰 지도 크기", min = 50, max = 150, step = 5, noPeek = true,
+              get = function() return tonumber(MapDB().doverBigScale) or 100 end,
+              set = function(v) if _G.LeelMap_OverSize then _G.LeelMap_OverSize(true, v) end end },
             { sec = 2, child = true, t = "slider", label = "전체 지도 진하기", min = 20, max = 100, step = 5, noPeek = true,
               get = function() return tonumber(MapDB().doverAlpha) or 85 end,
               set = function(v) if LeelMapDB then LeelMapDB.doverAlpha = v; if _G.LeelMap_DungeonOverRefresh then _G.LeelMap_DungeonOverRefresh() end end end },
@@ -2212,6 +2215,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.119", "던전 지도 다듬기", "빛나는 길 선 · Ctrl + 휠로 크기 · 계단 짝 글자와 이름 · 우두머리 한 줄 메모 · 내 기록과 견주기" },
     { "1.3.118", "던전 전체 지도", "길 · 우두머리 번호 · 내 자리 · 계단 누르기 · 밑에 진행 카드 · 파티 해제 키 표시" },
     { "1.3.117", "선입 템 · 도면 검색", "이름 · 초성으로 찾기 · 도면 전부 선입 · 던전 대화 목록 · 남의 소환수 이름표 고침" },
     { "1.3.116", "남의 소환수 이름표 숨김", "소환수 머리 위 얼굴을 켜면 다른 사람 소환수 이름표까지 뜨던 문제를 고쳤어요" },

@@ -705,11 +705,20 @@ local function TrackFloor(key, plan, el)
         if rn then
             S.manual = nil
             local at = Nearest(S.track, rm.floor, rm.u * MAP_W, rm.v * MAP_H, 60)
+            -- 지금 갈 구간에 없는 방이면 (순서와 다르게 도는 파티): 길 전체에서 찾아요 (나락에서 열쇠 문으로 심판장에 갔는데 표시가 감옥에 남던 일)
+            if not at and plan.tgt and S.door ~= "all" then
+                local tr, tot = Track(plan, "all")
+                at = Nearest(tr, rm.floor, rm.u * MAP_W, rm.v * MAP_H, 60)
+                if at then S.track, S.total, S.door, run.door, S.wx = tr, tot, "all", "all", nil; S.at = -1e4 else Track(plan, S.door) end
+            end
             if at then
                 -- 방은 넓어요: 짐작한 자리가 이미 그 방 둘레면 그대로 둬요
-                if math.abs(at - S.at) > 45 then S.at = at end
+                --   문으로 막 들어왔거나 다시 불러온 직후면 자리를 이미 알아요: 입구 이름이 곧 넓은 방 이름이라 방 가운데로 튀던 일 (나락)
+                local known = (S.doorIn == "door" and S.at < 90 or S.doorIn == "keep" and S.at > 0) and SpotAt(S.track, S.at) == rm.floor
+                if math.abs(at - S.at) > 45 and not known then S.at = at end
                 S.over = 0
             end
+            S.doorIn = nil
         end
     end
     -- 다음 차례가 아닌 우두머리를 먼저 잡았으면: 표시를 그 자리로
@@ -765,7 +774,7 @@ local function NewView(name, w, h, clip)
     local function Layer(n) local f = CreateFrame("Frame", nil, box); f:SetAllPoints(); f:SetFrameLevel(v:GetFrameLevel() + n); f:EnableMouse(false); return f end
     v.grey, v.art, v.lines, v.pins = Layer(1), Layer(2), Layer(4), Layer(6)
     v.cap = v:CreateFontString(nil, "OVERLAY"); v.sub = v:CreateFontString(nil, "OVERLAY")
-    v.pool = { grey = {}, art = {}, line = {}, pin = {}, stair = {} }
+    v.pool = { grey = {}, art = {}, line = {}, pin = {}, stair = {}, joint = {}, glow = {} }
     v.used = {}
     v:Hide()
     return v
@@ -830,9 +839,21 @@ end
 local function Seg(v, x1, y1, x2, y2, w, c, a, sub)
     local l = Take(v, "line", function() return v.lines:CreateLine(nil, "ARTWORK") end)
     l:SetDrawLayer("ARTWORK", sub)
-    l:SetColorTexture(c[1], c[2], c[3], a); l:SetThickness(w)
+    -- 단색으로 그으면 가장자리가 톱니처럼 깨져서, 양옆이 부드러운 그림으로 그어요 (그림의 12/16 이 진짜 굵기)
+    l:SetTexture(MEDIA .. "line_soft"); l:SetVertexColor(c[1], c[2], c[3], a); l:SetThickness(w * 16 / 12)
     l:SetStartPoint("CENTER", v.lines, x1, y1); l:SetEndPoint("CENTER", v.lines, x2, y2)
 end
+local function Dot(v, kind, x, y, z, c, a, sub)          -- 선이 꺾이는 자리를 둥글게 메우기 (joint) · 빛 (glow)
+    local t = Take(v, kind, function() local o = v.lines:CreateTexture(nil, "ARTWORK"); o:SetTexture(MEDIA .. (kind == "glow" and "glow_soft" or "dot_soft")); return o end)
+    t:SetDrawLayer("ARTWORK", sub); t:SetSize(z, z); t:SetVertexColor(c[1], c[2], c[3], a)
+    t:ClearAllPoints(); t:SetPoint("CENTER", v.lines, "CENTER", x, y)
+end
+local function SegR(v, x1, y1, x2, y2, w, c, a, sub)      -- 양 끝이 둥근 선
+    Seg(v, x1, y1, x2, y2, w, c, a, sub)
+    local z = w * 32 / 28
+    Dot(v, "joint", x1, y1, z, c, a, sub); Dot(v, "joint", x2, y2, z, c, a, sub)
+end
+local EDGE, GONE, LATER, CORE = { 0.03, 0.05, 0.05 }, { 0.92, 0.89, 0.87 }, { 0.33, 0.6, 0.5 }, { 0.93, 1, 0.97 }
 local function PinOf(v)
     return Take(v, "pin", function()
         local f = CreateFrame("Frame", nil, v.pins); f:EnableMouse(false)
@@ -845,7 +866,10 @@ local function PinOf(v)
 end
 -- 층이 바뀌지만 계단이 아니라 방 문인 자리 (직접 가 본 곳만) · [층] = { x, y, ... }
 ns.DungeonDoors = {
-    [236] = { 0.4199, 0.3587, 0.2939, 0.4290 }, [238] = { 0.7672, 0.3984 }, [237] = { 0.5933, 0.3094 },     -- 혈투의 전장 서쪽: 텐드리스 안마당 → 명가의 궁정
+    [236] = { 0.4199, 0.3587, 0.2939, 0.4290 }, [238] = { 0.7672, 0.3984 }, [237] = { 0.5933, 0.3094 },
+    [306] = { 0.6681, 0.3295 }, [307] = { 0.6205, 0.2909, 0.2862, 0.3334 }, [308] = { 0.2827, 0.2425 },     -- 스칼로맨스: 성골 보관실 → 소환의 방 → 잔다이스
+    [242] = { 0.41, 0.635 }, [243] = { 0.416, 0.905 },     -- 검은바위 나락: 동쪽 주둔지 문 (어둠괴철로 열쇠 · 2026-12-30 직접 확인)
+        -- 혈투의 전장 서쪽: 텐드리스 안마당 → 명가의 궁정
 }
 function ns.IsDungeonDoor(floor, x, y)
     local d = ns.DungeonDoors[floor]
@@ -861,8 +885,59 @@ local function StairOf(v)
         for i = 1, 3 do f.st[i] = f:CreateTexture(nil, "ARTWORK") end
         f.door = f:CreateTexture(nil, "ARTWORK"); f.door:SetTexture("Interface\\AddOns\\LeelMap\\media\\med_door"); f.door:SetPoint("TOPLEFT", 2, -2); f.door:SetPoint("BOTTOMRIGHT", -2, 2)
         f.fs = f:CreateFontString(nil, "OVERLAY")
+        f.no = f:CreateFontString(nil, "OVERLAY"); f.no:SetPoint("CENTER", 0, 0); f.no:SetTextColor(1, 1, 1)
         return f
     end)
+end
+-- 층을 넘는 곳들: 같은 계단을 여러 번 지나도 하나로 · { {층, u, v}, {층, u, v}, no = "A", now = 지금 탈 쪽 }
+function ns.DungeonGates(plan)
+    if plan.gates and plan.gatesAt == math.floor(S.at or 0) and plan.gatesDoor == S.door then return plan.gates end
+    local l = {}
+    local function Close(a, f, x, y) return a[1] == f and math.abs(a[2] - x) < 0.02 and math.abs(a[3] - y) < 0.03 end
+    for i = 1, #plan.legs - 1 do
+        local a, b = plan.legs[i], plan.legs[i + 1]
+        if a.floor ~= b.floor and #a.pts >= 2 and #b.pts >= 2 then
+            local x1, y1, x2, y2 = a.pts[#a.pts - 1], a.pts[#a.pts], b.pts[1], b.pts[2]
+            local g, side
+            for _, q in ipairs(l) do
+                if Close(q[1], a.floor, x1, y1) and Close(q[2], b.floor, x2, y2) then g, side = q, 1
+                elseif Close(q[2], a.floor, x1, y1) and Close(q[1], b.floor, x2, y2) then g, side = q, 2 end
+            end
+            if not g then g, side = { { a.floor, x1, y1 }, { b.floor, x2, y2 } }, 1; l[#l + 1] = g end
+            local now = b.st == "now"
+            if S.on and plan == S.plan and a.ends and plan.tgt then now = b.ends ~= nil and a.ends >= (S.at or 0) - 5 and a.ends <= (plan.goal or 1e9) end
+            if now and not g.now then g.now = side end
+        end
+    end
+    if #l > 1 then for i, g in ipairs(l) do g.no = string.char(64 + math.min(i, 26)) end end
+    plan.gates, plan.gatesAt, plan.gatesDoor = l, math.floor(S.at or 0), S.door
+    return l
+end
+-- 그 너머가 어디인지: "2층 · 동쪽 주둔지" (직접 적어 둔 이름 → 가까운 방 이름 → 층 이름)
+local GATENAME = {
+    [242] = { { 0.4096, 0.6354, "검은무쇠 대로", "Dark Iron Highway" }, { 0.4417, 0.629, "법의 심판장", "Ring of Law" }, { 0.545, 0.374, "불의군주 인센디우스", "Lord Incendius" } },
+    [243] = { { 0.4156, 0.9051, "동쪽 주둔지", "East Garrison" }, { 0.4341, 0.8995, "동쪽 주둔지", "East Garrison" }, { 0.5443, 0.6735, "검은 금고", "The Black Vault" } },
+    -- 스칼로맨스 (2026-12-30: 문 · 계단 자리를 미니맵 그림과 층끼리 실제 좌표로 맞춤)
+    [306] = { { 0.6681, 0.3295, "성골 보관실", "The Reliquary" } },
+    [307] = { { 0.6205, 0.2909, "소환의 방", "Chamber of Summoning" }, { 0.2862, 0.3334, "소환의 방", "Chamber of Summoning" }, { 0.2921, 0.8867, "소환의 방", "Chamber of Summoning" },
+        { 0.452, 0.8826, "스칼로맨스 강당", "The Viewing Room" }, { 0.6104, 0.6325, "스칼로맨스 강당", "The Viewing Room" } },
+    [308] = { { 0.2827, 0.2425, "잔다이스 바로브", "Jandice Barov" }, { 0.2832, 0.8419, "대형 납골당", "The Great Ossuary" }, { 0.6055, 0.569, "교장의 연구실", "Headmaster's Study" }, { 0.6977, 0.4661, "연구실 위층", "Upper Study" } },
+    [309] = { { 0.459, 0.5857, "연구소", "The Laboratory" }, { 0.6512, 0.3008, "간들링 · 납골당", "Gandling · vaults" } },
+}
+function ns.GateName(key, e, door)
+    local dg, nm = byKey[key], nil
+    local bd
+    for _, g in ipairs(GATENAME[e[1]] or {}) do local d = math.abs(g[1] - e[2]) + math.abs(g[2] - e[3]); if d < 0.03 and (not bd or d < bd) then nm, bd = Pick(g[3], g[4]), d end end
+    if not nm then
+        for _, r in ipairs(D.rooms[key] or {}) do
+            local d = r[3] == e[1] and math.sqrt((r[4] - e[2]) ^ 2 + (r[5] - e[3]) ^ 2)
+            if d and d < 0.1 and (not bd or d < bd) then nm, bd = Pick(r[1], r[2]), d end
+        end
+    end
+    local info = D.floors[e[1]]
+    nm = nm or info and Pick(info.ko, info.en) or ""
+    if dg and #dg.floors > 1 then nm = (T("%d층")):format(FloorNo(key, e[1])) .. " · " .. nm end
+    return door and nm .. " (" .. T("문") .. ")" or nm
 end
 -- "안마당" → "안마당으로" · "굴" → "굴로"
 local function Toward(ko, en, door)
@@ -926,8 +1001,8 @@ end
 -- 블렌더로 깎은 모형 그림 (미니맵 그림을 입혀 렌더링): top = 작은 지도 (살짝 기울임) · big = 큰 지도 · 그림 이름, 크기, 지도 픽셀 → 그림 픽셀 (6개)
 local shot = false          -- 모형을 만들 그림 찍기: 평평하게 · 길과 글자 없이 · 검은 바탕
 local MODEL = {
-    [235] = { top = { "dmb_2351_top", 1136, 975, 1.89669, 0.00000, -398.20385, 0.00000, 1.65017, -90.81697, 10.489 },          -- 끝 숫자 = 높이 1 만큼 올릴 그림 픽셀
-              big = { "dmb_2351_big", 1541, 992, 2.24821, 0.58649, -617.73415, -0.44711, 1.71391, 94.78912, 16.866 } },
+    [235] = { top = { "dmb_2352_top", 1136, 975, 1.89669, 0.00000, -398.20385, 0.00000, 1.65017, -90.81697, 10.489 },          -- 끝 숫자 = 높이 1 만큼 올릴 그림 픽셀
+              big = { "dmb_2353_big", 1541, 992, 2.24821, 0.58649, -617.73415, -0.44711, 1.71391, 94.78912, 16.866 } },
     [236] = { top = { "dmb_w1_top", 1133, 658, 1.36318, 0.00000, -172.10143, 0.00000, 1.18600, -95.81313, 9.701 },
               stack = { "dmb_w1_stack", 1162, 606, 1.17515, 0.44211, -198.71444, -0.26519, 0.70489, 180.58511, 14.501 } },
     [237] = { top = { "dmb_w2_top", 738, 1005, 2.02692, 0.00000, -534.40294, 0.00000, 1.76346, -83.44519, 11.594 },
@@ -1028,15 +1103,25 @@ local HILL = {
         { 391.9, 485.8, 66.7, 104.4, 1.6, 0, x = 1 },
         up = { { 482.4, 84.7, 441.8, 84.7 }, { 438.9, 84.7, 398.3, 84.7 } },
     },
-    [235] = {
-        { -999, 290.8, 350.4, 403.4, 2.2, 2.2 },
-        { -999, 247.7, 399.8, 462.6, 2.2, 2.2 },
-        { 258.5, 274.6, 367.9, 405.2, 2.2, 0 },
-        { 275.1, 290.8, 364.8, 402.5, 2.2, 4.8 },
-        { 276, 291.7, 402.5, 444.7, 4.8, 4.8 },
-        { 290.8, 329.4, 328, 444.7, 4.8, 4.8 },
+    [235] = {      -- 첫 계단 = 왼쪽 아래 방 (남 → 북) · 둘째 = 오른쪽 길 (북 → 남) · 2026-12-30 게임 화면으로 확인
+        { -999, 290.7, 350.4, 370.1, 2.2, 2.2 },
+        { -999, 255.8, 370.1, 373.7, 2.2, 2.2 },
+        { -999, 253.0, 373.7, 377.3, 2.2, 2.2 },
+        { -999, 250.2, 377.3, 380.9, 2.2, 2.2 },
+        { -999, 247.3, 380.9, 384.5, 2.2, 2.2 },
+        { -999, 244.5, 384.5, 388.1, 2.2, 2.2 },
+        { -999, 242.1, 388.1, 391.7, 2.2, 2.2 },
+        { -999, 240.1, 391.7, 398.5, 2.2, 2.2 },
+        { 226.7, 240.6, 398.5, 407.9, 2.2, 2.2 },
+        { 229.4, 238.8, 407.9, 443.4, 2.2, 0 },
+        { 257.6, 273.3, 354.9, 371.0, 2.2, 3.2, x = 1 },
+        { 273.3, 290.7, 353.1, 367.0, 3.2, 3.2 },
+        { 273.3, 290.7, 367.0, 399.8, 3.2, 4.8 },
+        { 273.3, 290.7, 399.8, 407.9, 4.8, 4.8 },
+        { 275.9, 291.6, 407.9, 444.7, 4.8, 4.8 },
+        { 290.7, 329.2, 327.9, 444.7, 4.8, 4.8 },
         { -999, 9999, -999, 328, 4.8, 4.8 },
-        up = { { 268.4, 409.7, 266.6, 396.2 }, { 265.2, 387.2, 263, 377.4 }, { 276, 375.6, 276.9, 387.2 }, { 277.8, 395.3, 279.6, 405.2 } },
+        up = { { 233.5, 441, 233.5, 425 }, { 233.6, 422, 233.9, 407 }, { 275.9, 372, 276.7, 384.5 }, { 276.8, 387, 277.7, 399.5 } },
     },
 }
 local function HillAt(floor, x, y)
@@ -1150,7 +1235,13 @@ function ns.DungeonTribAt(key)
     return #t.steps + 1
 end
 
-local WAY = { walked = 1, later = 2, now = 3 }
+-- 할 일 자리까지 남은 길
+function ns.DungeonStepLeft(key, st)
+    local t = ns.TribOn and ns.TribOn(key)
+    if not t or S.key ~= key or not S.on or not S.track or DB().doverMe == false then return end
+    local d = Nearest(S.track, t.floor, st[1] * MAP_W, st[2] * MAP_H, 60)
+    return d and math.max(10, math.floor(math.abs(d - (S.at or 0)) / 10 + 0.5) * 10) or nil
+end
 function ns.DungeonPreview() if fake and not shot then return fake.key, fake end end
 function ns.GuideOn() return (fake or IsInInstance and IsInInstance()) and not shot and DB().dcard ~= false and DB().dover ~= false or false end
 function ns.DungeonFloorNow(key) return S.key == key and S.floor and byKey[key] and FloorNo(key, S.floor) or nil end
@@ -1305,41 +1396,59 @@ local function Paint(v, key, plan, floor, big)
         v.grey:SetAlpha(alpha * 0.4)
     end
 
-    -- 길 (어두운 테두리 먼저)
+    -- 길: 지나온 길 = 가늘고 옅게 · 나중 길 = 어두운 민트 · 지금 갈 길 = 빛나는 선 (「길 선 다듬기」 2 + 4번 · 2026-12-30)
     local lw = big and 5.5 or 4
+    local function Gone(x1, y1, x2, y2) Seg(v, x1, y1, x2, y2, lw * 0.42, GONE, 0.4, 1) end      -- 반투명이라 꺾이는 자리를 겹치지 않아요
+    local left = 0        -- 빛 알갱이 간격을 선이 바뀌어도 이어 가요
+    local gz, gs = lw * 4.4, lw * 0.8
+    local function Now(x1, y1, x2, y2)
+        local d = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+        if d < 0.01 then return end
+        while left < d do
+            Dot(v, "glow", x1 + (x2 - x1) * left / d, y1 + (y2 - y1) * left / d, gz, { 0.24, 0.92, 0.7 }, 0.24, -3)
+            left = left + gs
+        end
+        left = left - d
+        SegR(v, x1, y1, x2, y2, lw * 0.95, MINT, 1, 3)
+        SegR(v, x1, y1, x2, y2, lw * 0.36, CORE, 1, 4)
+    end
     for pass = 1, 2 do
         for _, lg in ipairs(plan.legs) do
             local P = PF(lg.floor)
-            if P then
-                local w = lg.st == "now" and lw or lw * (stack and not big and 0.48 or 0.62)      -- 작은 모형: 나중 길은 가늘게 (바닥이 보이게)
-                local col, a = MINT, 1
-                if lg.st == "walked" then col = { 0.62, 0.58, 0.57 } elseif lg.st == "later" then col, a = { 0.33, 0.6, 0.5 }, 0.95 end
-                for j = 1, (lg.st == "now" and S.track) and 0 or #lg.pts - 3, 2 do
+            if P and not (lg.st == "now" and S.track) then
+                for j = 1, #lg.pts - 3, 2 do
                     local x1, y1 = P(lg.pts[j] * MAP_W, lg.pts[j + 1] * MAP_H)
                     local x2, y2 = P(lg.pts[j + 2] * MAP_W, lg.pts[j + 3] * MAP_H)
-                    if pass == 1 then Seg(v, x1, y1, x2, y2, w + (big and 4 or 3), { 0.03, 0.05, 0.05 }, 0.8, -4)
-                    else Seg(v, x1, y1, x2, y2, w, col, a, WAY[lg.st]) end
+                    if lg.st == "later" then
+                        if pass == 1 then SegR(v, x1, y1, x2, y2, lw * 0.5 + (big and 2 or 1.5), EDGE, 0.85, -4) else SegR(v, x1, y1, x2, y2, lw * 0.5, LATER, 1, 2) end
+                    elseif pass == 2 then
+                        if lg.st == "now" then Now(x1, y1, x2, y2) else Gone(x1, y1, x2, y2) end
+                    end
                 end
             end
         end
     end
 
-    -- 지금 갈 길: 걸어온 만큼은 회색
+    -- 지금 갈 길: 걸어온 만큼은 옅게 · 다 잡았으면 모두 옅게
     if S.track then
-        local at = DB().doverMe ~= false and S.on and S.at or 0
-        for pass = 1, 2 do
-            for i = 1, #S.track - 1 do
-                local a, b = S.track[i], S.track[i + 1]
-                local P = PF(a[1])
-                if P and a[1] == b[1] and b[4] > a[4] then
-                    local x1, y1 = P(a[2], a[3]); local x2, y2 = P(b[2], b[3])
-                    if pass == 1 then Seg(v, x1, y1, x2, y2, lw + (big and 4 or 3), { 0.03, 0.05, 0.05 }, 0.8, -4)
-                    else
-                        local f = math.max(0, math.min(1, (at - a[4]) / (b[4] - a[4])))
-                        local mx1, my1 = x1 + (x2 - x1) * f, y1 + (y2 - y1) * f
-                        if f > 0 then Seg(v, x1, y1, mx1, my1, lw * 0.62, { 0.62, 0.58, 0.57 }, 1, 2) end
-                        if f < 1 then Seg(v, mx1, my1, x2, y2, lw, MINT, 1, 3) end
-                    end
+        local at = not plan.tgt and math.huge or DB().doverMe ~= false and S.on and S.at or 0
+        -- 길 전체를 쓰는 판이면 다음 우두머리까지만 빛나요 (지나쳤으면 되돌아갈 만큼)
+        local goal = plan.tgt and S.door == "all" and plan.goal or math.huge
+        local lo, hi = math.min(at, goal), math.max(at, goal)
+        if at ~= math.huge and at - goal > 600 then lo, hi = goal, goal end      -- 한참 앞질러 갔으면 온 길을 다 밝히지 않아요
+        for i = 1, #S.track - 1 do
+            local a, b = S.track[i], S.track[i + 1]
+            local P = PF(a[1])
+            if P and a[1] == b[1] and b[4] > a[4] then
+                local x1, y1 = P(a[2], a[3]); local x2, y2 = P(b[2], b[3])
+                local function Cut(q) return math.max(0, math.min(1, (q - a[4]) / (b[4] - a[4]))) end
+                local f, g = Cut(lo), Cut(hi)
+                local mx, my, nx, ny = x1 + (x2 - x1) * f, y1 + (y2 - y1) * f, x1 + (x2 - x1) * g, y1 + (y2 - y1) * g
+                if f > 0 then Gone(x1, y1, mx, my) end
+                if g > f then Now(mx, my, nx, ny) end
+                if g < 1 then
+                    SegR(v, nx, ny, x2, y2, lw * 0.5 + (big and 2 or 1.5), EDGE, 0.85, -4)
+                    SegR(v, nx, ny, x2, y2, lw * 0.5, LATER, 1, 2)
                 end
             end
         end
@@ -1362,8 +1471,8 @@ local function Paint(v, key, plan, floor, big)
                 if stack.solo then for i, b in ipairs(plan.bosses) do if b[2] == sf and HillAt(sf, b[3] * MAP_W, b[4] * MAP_H) >= HillAt(sf, q[3], q[4]) + 0.5 and DX.StopDone(plan.run, b) then gone = true end end end
                 local at = S.track and S.on and Nearest(S.track, sf, (q[1] + q[3]) / 2, (q[2] + q[4]) / 2, 12)
                 if at and at < (S.at or 0) then gone = true end
-                local col = gone and { 0.62, 0.58, 0.57 } or YEL
-                for pass = 1, 2 do for e = -1, 1, 2 do
+                local col = YEL          -- 지나간 계단의 꺾쇠는 안 그려요 (누르는 자리는 그대로)
+                for pass = gone and 3 or 1, 2 do for e = -1, 1, 2 do
                     local bx, by = cx - ux * z * 0.6 - uy * z * e, cy - uy * z * 0.6 + ux * z * e
                     Seg(v, bx, by, cx + ux * z * 0.6, cy + uy * z * 0.6, (big and (stack.solo and 3.5 or 2.6) or 2) + (pass == 1 and (big and 3 or 2) or 0), pass == 1 and { 0.1, 0.06, 0.02 } or col, 1, pass == 1 and 5 or 6)
                 end end
@@ -1405,38 +1514,76 @@ local function Paint(v, key, plan, floor, big)
             end
         end
     end
-    for i = 1, stack and not stack.solo and 0 or #plan.legs - 1 do
-        local a, b = plan.legs[i], plan.legs[i + 1]
-        if a.floor == floor and b.floor ~= floor and #a.pts >= 2 then
-            local f = StairOf(v)
-            local now = b.st == "now"
-            if S.on and plan == S.plan and a.ends then now = b.ends ~= nil and a.ends >= (S.at or 0) - 5 end
-            local z = big and 22 or 16
-            local x, y = P(a.pts[#a.pts - 1] * MAP_W, a.pts[#a.pts] * MAP_H)
-            local col = now and MINT or { 0.6, 0.56, 0.55 }
-            f:SetSize(z, z); f:ClearAllPoints(); f:SetPoint("CENTER", v.pins, "CENTER", x, y)
-            f.rim:SetColorTexture(col[1], col[2], col[3], 1)
-            local q = (z - 7) / 3
-            for g = 1, 3 do
-                f.st[g]:SetColorTexture(col[1], col[2], col[3], 1); f.st[g]:SetSize(q, q * g)
-                f.st[g]:ClearAllPoints(); f.st[g]:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 3.5 + (g - 1) * q, 3.5)
-            end
-            local door = ns.IsDungeonDoor(floor, a.pts[#a.pts - 1], a.pts[#a.pts])
-            f.door:SetVertexColor(col[1], col[2], col[3], 1); f.door:SetShown(door)
-            for g = 1, 3 do f.st[g]:SetShown(not door) end
-            f.fs:SetFont(font, fs, "OUTLINE"); f.fs:SetText(""); f.fs:Show()
-            if now and not named then
-                named = true
-                local info = D.floors[b.floor]
-                f.fs:SetText(Toward(info.ko, info.en, door)); f.fs:SetTextColor(MINT[1], MINT[2], MINT[3])
-                f.fs:ClearAllPoints()
-                if y > H / 2 - 40 then f.fs:SetPoint("TOP", f, "BOTTOM", 0, -3) else f.fs:SetPoint("BOTTOM", f, "TOP", 0, 3) end
-                v.stairLb = { f.fs, x, y, y > H / 2 - 40 }
+    -- 계단 · 문: 이어진 두 끝에 같은 글자 (A · B …) · 큰 지도엔 몇 층 어디로 가는지도 (「계단 구분하기」 4번 · 2026-12-30)
+    local gates = not (stack and not stack.solo) and ns.DungeonGates(plan) or {}
+    local ends = {}
+    for _, g in ipairs(gates) do
+        for side = 1, 2 do
+            local e, o = g[side], g[3 - side]
+            if e[1] == floor and P then
+                local x, y = P(e[2] * MAP_W, e[3] * MAP_H)
+                ends[#ends + 1] = { x = x, y = y, r = big and 11 or 8, e = e, o = o, g = g, side = side }
             end
         end
     end
+    ns.SpreadPins(ends)
+    local taken = {}
+    for _, q in ipairs(ends) do taken[#taken + 1] = { q.x - 12, q.y - 12, q.x + 12, q.y + 12 } end
+    if big then for _, b in ipairs(plan.bosses) do if b[2] == floor and P then local x, y = P(b[3] * MAP_W, b[4] * MAP_H); taken[#taken + 1] = { x - 16, y - 16, x + 16, y + 16 } end end end
+    for _, q in ipairs(ends) do
+        local f = StairOf(v)
+        local e, o, g = q.e, q.o, q.g
+        local now = g.now == q.side
+        local z, x, y = big and 22 or 16, q.x, q.y
+        local col = now and YEL or { 0.47, 0.78, 1 }
+        f:SetSize(z, z); f:ClearAllPoints(); f:SetPoint("CENTER", v.pins, "CENTER", x, y)
+        f.rim:SetColorTexture(col[1], col[2], col[3], 1)
+        local k = (z - 7) / 3
+        local door = ns.IsDungeonDoor(floor, e[2], e[3])
+        for n = 1, 3 do
+            f.st[n]:SetColorTexture(col[1], col[2], col[3], 1); f.st[n]:SetSize(k, k * n)
+            f.st[n]:ClearAllPoints(); f.st[n]:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 3.5 + (n - 1) * k, 3.5)
+            f.st[n]:SetShown(not door and not g.no)
+        end
+        f.door:SetVertexColor(col[1], col[2], col[3], 1); f.door:SetShown(door and not g.no)
+        f.no:SetFont(NUM, big and 16 or 12, ""); f.no:SetText(g.no or ""); f.no:SetShown(g.no ~= nil)
+        f.fs:SetFont(font, big and 13 or fs, "OUTLINE"); f.fs:SetText(""); f.fs:Show(); f.fs:ClearAllPoints()
+        if big then
+            f.fs:SetText(ns.GateName(plan.key, o, door)); f.fs:SetTextColor(col[1], col[2], col[3])
+            -- 오른쪽 · 왼쪽 · 위 · 아래 중에서 번호와 안 겹치는 자리
+            local w, best, bn = (f.fs:GetStringWidth() or 80) + 4, nil, nil
+            for i, c in ipairs({ { x + 14, y - 8, x + 14 + w, y + 8, "LEFT", "RIGHT", 4, 0 }, { x - 14 - w, y - 8, x - 14, y + 8, "RIGHT", "LEFT", -4, 0 },
+                { x - w / 2, y + 12, x + w / 2, y + 28, "BOTTOM", "TOP", 0, 3 }, { x - w / 2, y - 28, x + w / 2, y - 12, "TOP", "BOTTOM", 0, -3 } }) do
+                local n = i * 0.1
+                for _, t in ipairs(taken) do if c[1] < t[3] and c[3] > t[1] and c[2] < t[4] and c[4] > t[2] then n = n + 1 end end
+                if not bn or n < bn then best, bn = c, n end
+            end
+            f.fs:SetPoint(best[5], f, best[6], best[7], best[8]); taken[#taken + 1] = best
+        elseif now and not named then
+            named = true
+            local info = D.floors[o[1]]
+            f.fs:SetText(Toward(info.ko, info.en, door)); f.fs:SetTextColor(MINT[1], MINT[2], MINT[3])
+            if y > H / 2 - 40 then f.fs:SetPoint("TOP", f, "BOTTOM", 0, -3) else f.fs:SetPoint("BOTTOM", f, "TOP", 0, 3) end
+            v.stairLb = { f.fs, x, y, y > H / 2 - 40 }
+        end
+    end
 
-    -- 우두머리 번호
+    -- 우두머리 번호 · 같은 방 우두머리는 번호가 겹쳐서, 닿지 않을 만큼만 서로 밀어요 (북쪽 6 · 7)
+    local spots = {}
+    for i, b in ipairs(plan.bosses) do
+        local P = PF(b[2])
+        if P then
+            local done, nxt, trib = DX.StopDone(plan.run, b), i == plan.ni, ns.TribOn and ns.TribOn(plan.key)
+            local off = DX.Skipped(plan.key, b) and not done
+            local z = (big and stack and (b[2] == floor and 27 or 21) or big and 30 or 21) * (nxt and 1.15 or done and 0.85 or off and 0.62 or 1)
+            local x, y = P(b[3] * MAP_W, b[4] * MAP_H)
+            if trib and off and big then z = 21 end
+            if not (trib and off) or trib.pin[b[6]] then spots[#spots + 1] = { i = i, x = x, y = y, r = z / 2, z = z } end
+        end
+    end
+    ns.SpreadPins(spots)
+    local spot = {}
+    for _, q in ipairs(spots) do spot[q.i] = q end
     for i, b in ipairs(plan.bosses) do
         local P = PF(b[2])
         if P then
@@ -1448,6 +1595,7 @@ local function Paint(v, key, plan, floor, big)
             local live = trib and off          -- 공물 런: 살려 둘 우두머리
             local z = (big and stack and (here and 27 or 21) or big and 30 or 21) * (nxt and 1.15 or done and 0.85 or off and 0.62 or 1)
             local x, y = P(b[3] * MAP_W, b[4] * MAP_H)
+            if spot[i] then x, y = spot[i].x, spot[i].y end
             f:SetSize(z, z); f:ClearAllPoints(); f:SetPoint("CENTER", v.pins, "CENTER", x, y)
             f:SetFrameLevel(v.pins:GetFrameLevel() + (nxt and 4 or done and 1 or 2))
             local col = (done or off) and { 0.5, 0.46, 0.45 } or nxt and YEL or ACC
@@ -1603,11 +1751,15 @@ local dragging, PlaceSmall
 local function MoveMouse()
     local on = moving or dragging or (IsShiftKeyDown and IsShiftKeyDown()) or false
     for _, v in ipairs({ small, large }) do v:EnableMouse((on or v.pick) and true or false); v.mv:SetShown(moving or dragging == v or (on and v:IsShown() and (v:IsMouseOver() or v == small and ns.DungeonCardOver and ns.DungeonCardOver())) or false) end
+    -- Ctrl 을 누르고 있을 때만 휠을 받아요 (그냥 휠 = 화면 확대 그대로)
+    local ctrl = IsControlKeyDown and IsControlKeyDown() and not shot and true or false
+    for _, v in ipairs({ small, large }) do v:EnableMouseWheel(ctrl) end
 end
 function ns.DungeonMoveMouse() if small then MoveMouse() end end
 function ns.DungeonMoving() return moving or dragging == small and small ~= nil or false end
 local function PlaceBig()
     local p = DB().doverBigPos
+    large:SetScale((tonumber(DB().doverBigScale) or 100) / 100)
     large:ClearAllPoints()
     if p then large:SetPoint("CENTER", UIParent, "CENTER", p[1], p[2]) else large:SetPoint("CENTER", UIParent, "CENTER", 0, 30) end
 end
@@ -1630,7 +1782,7 @@ function ns.DungeonGateAt(v, cx, cy)      -- 누른 자리에 있는 문 · 계�
             local d = math.sqrt((cx - x) ^ 2 + (cy - y) ^ 2) + 8
             if d <= 25 and (not bd or d < bd) then
                 -- 아직 거기까지 안 온 걸로 돼 있으면: 방금 그 계단으로 나온 것 · 이미 지났으면: 건너편으로 되돌아가기
-                best, bd, door = (S.at or 0) < b[4] - 2 and b or { a[1], a[2], a[3], a[4] - 4 }, d, ns.IsDungeonDoor(b[1], b[2] / MAP_W, b[3] / MAP_H) end
+                best, bd, door = (S.at or 0) < b[4] - 2 and S.manual ~= b[1] and b or { a[1], a[2], a[3], a[4] - 4 }, d, ns.IsDungeonDoor(b[1], b[2] / MAP_W, b[3] / MAP_H) end
         end
     end
     -- 노란 화살표(계단 그림)를 눌러도: 그 계단에서 제일 가까운 층 넘는 자리로 (화살표는 계단 가운데라 길 끝과 떨어져 있어요)
@@ -1647,13 +1799,39 @@ function ns.DungeonGateAt(v, cx, cy)      -- 누른 자리에 있는 문 · 계�
                     end
                     if b[1] == u[3] then
                         local d = math.sqrt((b[2] - u[4]) ^ 2 + (b[3] - u[5]) ^ 2) + 8
-                        if d <= 110 and (not bd or d < bd) then best, bd, door = (S.at or 0) < b[4] - 2 and b or { a[1], a[2], a[3], a[4] - 4 }, d, false end
+                        if d <= 110 and (not bd or d < bd) then best, bd, door = (S.at or 0) < b[4] - 2 and S.manual ~= b[1] and b or { a[1], a[2], a[3], a[4] - 4 }, d, false end
                     end
                 end
             end
         end
     end
     return best, door
+end
+-- 겹친 번호를 조금씩 떼어 놓기 (세 번호가 붙어 있어도 되게 여러 번 · 제자리에서 최대 16)
+function ns.SpreadPins(l)
+    for _, q in ipairs(l) do q.x0, q.y0 = q.x, q.y end
+    for _ = 1, 12 do
+        local moved
+        for a = 1, #l - 1 do
+            for b = a + 1, #l do
+                local p, q = l[a], l[b]
+                local dx, dy = q.x - p.x, q.y - p.y
+                local d, need = math.sqrt(dx * dx + dy * dy), p.r + q.r + 1
+                if d < need - 0.1 then
+                    if d < 0.5 then dx, dy, d = 1, 0, 1 end
+                    local k = (need - (d == 1 and dx == 1 and 0 or d)) / 2 / d
+                    p.x, p.y, q.x, q.y = p.x - dx * k, p.y - dy * k, q.x + dx * k, q.y + dy * k
+                    moved = true
+                end
+            end
+        end
+        if not moved then break end
+    end
+    for _, q in ipairs(l) do
+        local dx, dy = q.x - q.x0, q.y - q.y0
+        local d = math.sqrt(dx * dx + dy * dy)
+        if d > 16 then q.x, q.y = q.x0 + dx * 16 / d, q.y0 + dy * 16 / d end
+    end
 end
 local function PickTry(v, cx, cy)          -- 지금 길에서 누른 자리에 가장 가까운 곳: 거리, 층, 떨어진 만큼
     local best, bs, bf, bd
@@ -1681,8 +1859,18 @@ function ns.DungeonPickAt(v, cx, cy)      -- 그림판 가운데에서 잰 자�
         return at
     end
     -- 문 · 계단 그림을 누르면 거기를 지난 걸로 (다음 층 시작 자리로)
+    --   방 이름으로 내 층을 아는데 다른 층 계단을 눌렀으면 = 그 층 구경: 내 자리는 그대로 두고 지도만 넘겨요 (나락에서 눌러도 바로 되돌아오던 일)
+    local rm = not fake and DX.RoomHere(S.key) or nil
+    local function Gate(g)
+        local mine = rm and rm.floor or S.manual and SpotAt(S.track, S.at) or nil
+        if mine and mine ~= g[1] then S.floor, S.manual, S.manualT = g[1], g[1], GetTime()
+        elseif mine and S.manual and S.manual ~= g[1] then S.manual, S.floor = nil, g[1]
+        else return Go(g[4] + 2, g[1], "gate", g[1]) end
+        if ns.DungeonNote then ns.DungeonNote("peek", g[1]) end
+        return S.at
+    end
     local gate = ns.DungeonGateAt(v, cx, cy)
-    if gate then return Go(gate[4] + 2, gate[1], "gate", gate[1]) end
+    if gate then return Gate(gate) end
     local at, fl, d = PickTry(v, cx, cy)
     -- 지금 갈 구간 밖을 눌렀어요 (이미 지난 길 · 나중 길 · 그쪽 문과 계단): 길 전체에서 다시 찾아요
     if S.plan and S.plan.key == S.key and S.door ~= "all" and S.tgt then
@@ -1694,7 +1882,7 @@ function ns.DungeonPickAt(v, cx, cy)      -- 그림판 가운데에서 잰 자�
         local a2, f2, d2 = PickTry(v, cx, cy)
         if gate or a2 and (not at or d > 14 and d2 < d - 6) then
             S.door = "all"; S.plan.run.door = "all"
-            if gate then return Go(gate[4] + 2, gate[1], "gate", gate[1]) end
+            if gate then return Gate(gate) end
             return Go(a2, f2, "click", math.floor(a2))
         end
         S.track, S.total, S.at = t0, tot0, at0
@@ -1724,6 +1912,7 @@ local function PickInit(v)
             if info then GameTooltip:AddLine(Pick(info.ko, info.en), 1, 1, 1) end
         else
             GameTooltip:SetText(T("내가 있는 곳을 누르세요")); GameTooltip:AddLine(T("위치가 어긋났을 때 · 누른 자리로 바로 맞춰요"), 0.8, 0.75, 0.73, true)
+            GameTooltip:AddLine(T("Ctrl + 휠 = 크기 · Shift + 끌기 = 옮기기"), 0.62, 0.57, 0.56, true)
         end
         GameTooltip:Show()
     end
@@ -1747,6 +1936,34 @@ local function PickInit(v)
         local x, y = Here()
         if x and ns.DungeonPickAt(self, x, y) then ns.DungeonOverRefresh(); GameTooltip:Hide() end
     end)
+end
+-- 지도 크기 (작은 지도 · 큰 지도 따로) · 커져도 제자리: 작은 지도 = 오른쪽 위 모서리 · 큰 지도 = 가운데
+local function MapSize(big, v)
+    local key, pos = big and "doverBigScale" or "doverScale", big and "doverBigPos" or "doverPos"
+    local old = tonumber(DB()[key]) or 100
+    v = math.max(big and 50 or 60, math.min(big and 150 or 200, math.floor(v / 5 + 0.5) * 5))
+    local p = DB()[pos]
+    if p and v ~= old then local n = #p; p[n - 1], p[n] = p[n - 1] * old / v, p[n] * old / v end      -- 자리는 그 창의 자로 적혀 있어서 같이 바꿔요
+    DB()[key] = v ~= 100 and v or nil
+    if not small then return v end
+    if big then if not shot and dragging ~= large then PlaceBig() end else PlaceSmall(); if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end end
+    return v
+end
+function _G.LeelMap_OverSize(big, v) return MapSize(big, tonumber(v) or 100) end
+local function SizeInit(v)
+    local f = CreateFrame("Frame", nil, v); f:EnableMouse(false); f:SetAllPoints(); f:SetFrameLevel(v:GetFrameLevel() + 60); f:Hide()
+    f.fs = f:CreateFontString(nil, "OVERLAY"); f.fs:SetFont(NUM, 26, "OUTLINE"); f.fs:SetTextColor(YEL[1], YEL[2], YEL[3])
+    if v == small then f.fs:SetPoint("BOTTOMLEFT", 6, 6) else f.fs:SetPoint("BOTTOMRIGHT", -10, 10) end
+    local t = 0
+    f:SetScript("OnUpdate", function(self, el) t = t - el; self:SetAlpha(math.max(0, math.min(1, t / 0.4))); if t <= 0 then self:Hide() end end)
+    v:SetScript("OnMouseWheel", function(self, d)
+        if not (IsControlKeyDown and IsControlKeyDown()) or shot or dragging then return end
+        local big = self == large
+        local n = MapSize(big, (tonumber(DB()[big and "doverBigScale" or "doverScale"]) or 100) + (d > 0 and 5 or -5))
+        f.fs:SetText(n .. "%"); t = 1.6; f:SetAlpha(1); f:Show()
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    v:EnableMouseWheel(false)
 end
 local function MoveInit(v)
     v.mv = v.mv or v:CreateTexture(nil, "BACKGROUND"); v.mv:SetAllPoints(); v.mv:SetColorTexture(1, 0.69, 0.77, 0.22); v.mv:Hide()
@@ -1805,7 +2022,7 @@ local function BuildViews()
     -- Esc 로도 닫아요
     if type(UISpecialFrames) == "table" then UISpecialFrames[#UISpecialFrames + 1] = "LeelMap_DungeonOverBig" end
     large:SetScript("OnHide", function(self) if not self:IsShown() then bigOn = false end end)
-    MoveInit(small); MoveInit(large); PickInit(small); PickInit(large)
+    MoveInit(small); MoveInit(large); PickInit(small); PickInit(large); SizeInit(small); SizeInit(large)
     local mk = CreateFrame("Frame"); pcall(mk.RegisterEvent, mk, "MODIFIER_STATE_CHANGED"); mk:SetScript("OnEvent", MoveMouse)
     PlaceSmall()
 end
@@ -1844,7 +2061,7 @@ function ns.DungeonMapDrag(on)
     if not small then return end
     if on then dragging = small; small:StartMoving(); MoveMouse() else local f = small:GetScript("OnDragStop"); if f then f(small) end end
 end
-ns.DungeonOverRefresh = function() sig = nil; if small then PlaceSmall() end; Refresh(0) end
+ns.DungeonOverRefresh = function() sig = nil; if small then PlaceSmall(); if not shot and not dragging then PlaceBig() end end; Refresh(0) end
 _G.LeelMap_DungeonOverRefresh = ns.DungeonOverRefresh
 -- 모형을 만들 그림 찍기 (던전 밖에서도 돼요)
 local function ShotMode(on)
@@ -1862,7 +2079,7 @@ local function ShotMode(on)
     large:SetFrameStrata(shot and "TOOLTIP" or "HIGH")
     for _, d in ipairs(large.shotDots) do d:SetShown(shot) end
     large.lines:SetAlpha(shot and 0 or 1); large.pins:SetAlpha(shot and 0 or 1)
-    large:SetScale(shot and math.max(1, ((UIParent:GetHeight() or 768) - 60) / 640) or 1)
+    large:SetScale(shot and math.max(1, ((UIParent:GetHeight() or 768) - 60) / 640) or (tonumber(DB().doverBigScale) or 100) / 100)
     large:ClearAllPoints()
     if shot then large:SetPoint("CENTER", UIParent, "CENTER", 0, 10) else PlaceBig() end
 end
@@ -1989,6 +2206,7 @@ fr:SetScript("OnEvent", function(_, e, login, reload)
             -- 우두머리를 잡은 판에 문으로 들어왔으면 = 죽고 돌아온 것 → 입구부터 다시 가는 길
             DB().drun.door = (not login and not reload and IsInInstance and IsInInstance()) and true or nil
         end
+        S.doorIn = (not login and not reload) and "door" or "keep"
         S.key = nil; bigOn = false; if IsInInstance and IsInInstance() then previewKey, fake = nil, nil end end
     sig = nil
 end)
@@ -2039,7 +2257,7 @@ function _G.LeelMap_OverMove(on)
     sig = nil; MoveMouse()
     Say(moving and T("분홍 칸을 끌어서 옮기세요 · 끝나면 /르엘던전지도 옮기기 · 평소엔 Shift 를 누른 채 끌어도 돼요") or T("던전 전체 지도 자리를 저장했어요"))
 end
-function _G.LeelMap_OverReset() DB().doverPos = nil; DB().doverBigPos = nil; DB().doverScale = nil; if large then PlaceBig() end; ns.DungeonOverRefresh() end
+function _G.LeelMap_OverReset() DB().doverPos = nil; DB().doverBigPos = nil; DB().doverScale = nil; DB().doverBigScale = nil; if large then PlaceBig() end; ns.DungeonOverRefresh() end
 -- 던전 밖에서 미리 보기 (다시 부르면 닫아요)
 function _G.LeelMap_OverPreview(key)
     if previewKey and (not key or key == previewKey) then previewKey, fake, bigOn = nil, nil, false; S.key = nil; Hide(); if ns.DungeonCardPaint then ns.DungeonCardPaint() end return end

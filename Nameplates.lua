@@ -1442,6 +1442,7 @@ function ns.SetNPFriendMode(v)
 end
 function ns.NPFriendNamesApply()
     FNCVars(FNOn())
+    if ns.PetFindApply then ns.PetFindApply() end          -- 토템 · 소환수 이름표 설정도 같이
     for unit, plate in pairs(fnPlates) do FNHide(plate) end
     wipe(fnPlates)
     for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
