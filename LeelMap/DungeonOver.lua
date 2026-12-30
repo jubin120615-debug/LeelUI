@@ -485,7 +485,7 @@ local function Side()
     return atan2(l, f)
 end
 local function Walked(el)
-    if fake then return 9 * el end                                  -- 미리 보기: 저절로 걸어요
+    if fake then return (S.hold and GetTime() < S.hold) and 0 or 9 * el end                                  -- 미리 보기: 저절로 걸어요
     -- 싸우는 중: 보는 쪽을 알 때만 세요 (모르면 제자리에서 몹을 피한 것까지 앞으로 간 걸로 치니까)
     if InCombatLockdown() and not Face() then return 0 end
     if IsPlayerMoving then
@@ -947,8 +947,14 @@ local function PinOf(v)
 end
 -- 넓은 방으로 넘어가는 자리 · [던전] = { [방] = { 앞 방, x, y } } (2026-12-30 게임 기록: 장로의 광장 → 이름 없는 골목 → 투쟁의 거리)
 ns.DungeonRoomIn = { stratholme_ud = { ["투쟁의 거리"] = { "장로의 광장", 0.6470, 0.5503 } } }
+-- 길에는 없지만 알아 두면 좋은 자리 (다른 입구 · 잠긴 문 · 나가는 곳) · { 층, x, y, 이름, 영어 }
+ns.DungeonSpots = {
+    diremaul_east = { { 239, 0.2859, 0.849, "남쪽 입구", "South entrance" }, { 239, 0.9214, 0.4545, "동쪽 입구", "East entrance" },
+        { 240, 0.4022, 0.4907, "늙은 무쇠껍질이 여는 문", "Door Ironbark opens", door = true }, { 240, 0.2699, 0.5694, "나가는 곳", "Way out" } },
+}
 -- 층이 바뀌지만 계단이 아니라 방 문인 자리 (직접 가 본 곳만) · [층] = { x, y, ... }
 ns.DungeonDoors = {
+    [239] = { 0.4713, 0.6323 }, [240] = { 0.6054, 0.8224 },     -- 혈투의 전장 동쪽: 레스텐드리스 방 동쪽 문
     [236] = { 0.4199, 0.3587, 0.2939, 0.4290 }, [238] = { 0.7672, 0.3984 }, [237] = { 0.5933, 0.3094 },
     [306] = { 0.6681, 0.3295 }, [307] = { 0.6205, 0.2909, 0.2862, 0.3334 }, [308] = { 0.2827, 0.2425 },     -- 스칼로맨스: 성골 보관실 → 소환의 방 → 잔다이스
     [242] = { 0.41, 0.635 }, [243] = { 0.416, 0.905 },     -- 검은바위 나락: 동쪽 주둔지 문 (어둠괴철로 열쇠 · 2026-12-30 직접 확인)
@@ -1001,6 +1007,7 @@ local GATENAME = {
     [242] = { { 0.4096, 0.6354, "검은무쇠 대로", "Dark Iron Highway" }, { 0.4417, 0.629, "법의 심판장", "Ring of Law" }, { 0.545, 0.374, "불의군주 인센디우스", "Lord Incendius" } },
     [243] = { { 0.4156, 0.9051, "동쪽 주둔지", "East Garrison" }, { 0.4341, 0.8995, "동쪽 주둔지", "East Garrison" }, { 0.5443, 0.6735, "검은 금고", "The Black Vault" } },
     -- 스칼로맨스 (2026-12-30: 문 · 계단 자리를 미니맵 그림과 층끼리 실제 좌표로 맞춤)
+    [239] = { { 0.4713, 0.6323, "레스텐드리스", "Lethtendris" } }, [240] = { { 0.6054, 0.8224, "히드로스폰", "Hydrospawn" } },
     [306] = { { 0.6681, 0.3295, "성골 보관실", "The Reliquary" } },
     [307] = { { 0.6205, 0.2909, "소환의 방", "Chamber of Summoning" }, { 0.2862, 0.3334, "소환의 방", "Chamber of Summoning" }, { 0.2921, 0.8867, "소환의 방", "Chamber of Summoning" },
         { 0.452, 0.8826, "스칼로맨스 강당", "The Viewing Room" }, { 0.6104, 0.6325, "스칼로맨스 강당", "The Viewing Room" } },
@@ -1072,6 +1079,7 @@ end
 -- 모형 지도: 미니맵 그림을 비스듬히 눕히고 아래로 어두운 그림을 겹쳐 두께를 줘요 · 여러 층은 위아래로 쌓아요
 --   층의 진짜 높이는 자료에 없어서 층 순서와 보기 좋은 간격으로만 놓아요
 local ONEFLOOR = { blackrockdepths = true, lowerblackrock = true }
+local STACKGAP = { diremaul_east = 0.93 }          -- 위아래 층이 바로 겹치는 던전은 더 벌려요 (동쪽: 정원이 둘레 복도 바로 밑)
 local UPWARD = { shadowfang = true, blackwinglair = true, lowerblackrock = true, upperblackrock = true }          -- 위로 올라가는 던전: 첫 층이 맨 아래
 local function Tier(v, i)
     if v["s" .. i] then return end
@@ -1092,6 +1100,10 @@ local MODEL = {
               stack = { "dmb_w2_stack", 854, 768, 1.74733, 0.65737, -505.47845, -0.39431, 1.04811, 206.52824, 17.330 } },
     [238] = { top = { "dmb_238_top", 1124, 745, 1.51359, 0.00000, -196.56835, 0.00000, 1.31686, -68.45091 },
               stack = { "dmb_238_stack", 874, 629, 1.30481, 0.49089, -339.63396, -0.29445, 0.78267, 218.67932 } },
+    [239] = { top = { "dmb_e1_top", 1138, 542, 1.23172, 0.00000, -62.06195, 0.00000, 1.07162, -108.93219, 9.511 },
+              stack = { "dmb_e1_stack", 1312, 578, 1.36667, 0.51416, -194.17091, -0.30841, 0.81977, 109.00533, 18.299 } },
+    [240] = { top = { "dmb_e2_top", 992, 1012, 1.97718, 0.00000, -495.17050, 0.00000, 1.72019, -84.31600, 11.709 },
+              stack = { "dmb_e2_stack", 1104, 967, 2.19379, 0.82534, -816.22915, -0.49506, 1.31591, 265.59103, 22.528 } },
     [242] = { top = { "dmb_242_top", 1035, 1002, 2.00941, 0.00000, -358.49589, 0.00000, 1.74823, -181.95286 },
               stack = { "dmb_242_stack", 944, 833, 1.99207, 0.74945, -604.90599, -0.44954, 1.19491, 179.11683 } },
     [243] = { top = { "dmb_243_top", 1047, 1009, 1.69513, 0.00000, -555.82463, 0.00000, 1.47480, 6.77045 },
@@ -1132,6 +1144,40 @@ local MODEL = {
 -- 높낮이 (지도 픽셀 네모 · 위쪽 끝 높이 · 아래쪽 끝 높이): 모형에서 올린 만큼 길 · 번호 · 내 자리도 같이 올려요 · 뒤에 적은 네모가 이겨요
 --   높이는 자료에 없어서 지도 그림의 계단 자리를 보고 어림했어요 · up = 올라가는 화살표 (자리 두 점)
 local HILL = {
+    -- 혈투의 전장 동쪽 (2026-12-30): 레스텐드리스 · 제브림의 단 · 내려가는 고리 · 알진 원형 비탈 (높이는 어림)
+    [239] = {
+        { 412.0, 470.7, 293.2, 382.5, 1.5, 1.5 },
+        { 434.7, 448.8, 381.7, 445.9, 1.5, 0 },
+        { 708.0, 777.7, 278.3, 319.0, 1.1, 1.1 },
+        { 717.4, 744.0, 304.9, 319.0, 1.1, 0, x = 1 },
+        up = { { 441.7, 442.0, 441.7, 415.4 }, { 441.7, 412.2, 441.7, 387.2 }, { 744.0, 312.0, 718.9, 312.0 } },
+    },
+    [240] = {
+        { 603.6, 649.3, 538.6, 581.8, 2.4, 1.6 },
+        { 603.6, 649.3, 581.8, 626.9, 1.6, 0.8 },
+        { 564.0, 603.6, 583.0, 626.9, 0, 0.8, x = 1 },
+        { 547.2, 603.0, 437.7, 518.2, 1.5, 1.5 },
+        { 603.0, 630.1, 453.3, 468.9, 1.5, 1.5 },
+        { 610.9, 630.1, 356.6, 453.3, 0.3, 1.5 },
+        { 574.8, 610.9, 340.4, 356.6, 0.3, 0.3 },
+        { 574.8, 585.0, 356.6, 372.8, 0.3, 0 },
+        { 395.8, 449.9, 182.4, 209.4, 2, 2, x = 1 },
+        { 395.8, 410.9, 209.4, 327.2, 2, 0.6 },
+        { 380.8, 425.9, 327.2, 371.6, 0.6, 0 },
+        { 449.9, 503.9, 68.3, 299.5, 2, 1.66, x = 1 },
+        { 503.9, 678.1, 68.3, 327.8, 1.66, 0.1, x = 1 },
+        { 559.7, 628.4, 141.0, 154.2, 0, 0 },
+        { 538.7, 649.4, 154.2, 167.4, 0, 0 },
+        { 528.3, 659.7, 167.4, 180.6, 0, 0 },
+        { 523.7, 664.4, 180.6, 193.8, 0, 0 },
+        { 523.7, 664.4, 193.8, 207.0, 0, 0 },
+        { 528.3, 659.7, 207.0, 220.3, 0, 0 },
+        { 538.7, 649.4, 220.3, 233.5, 0, 0 },
+        { 559.7, 628.4, 233.5, 246.7, 0, 0 },
+        { 636.1, 678.1, 179.4, 207.0, 0, 0, x = 1 },
+        { 678.1, 747.2, 68.3, 327.8, 0.1, 0, x = 1 },
+        up = { { 620.5, 395.6, 620.5, 418.5 }, { 620.5, 420.9, 620.5, 443.7 } },
+    },
     [251] = {
         { 572.8, 589.5, 383.4, 394.0, 0, -0.8, x = 1 },
         { 589.5, 603.5, 377.8, 397.4, -0.8, -0.8, x = 1 },
@@ -1276,7 +1322,7 @@ local function StackOf(v, key, plan, floor)
         own = math.max(own, hiy[i] - loy[i])
     end
     local up = UPWARD[key]
-    local gap = n > 1 and math.max(own * (pics and 0.5 or 0.62), 45) or 0
+    local gap = n > 1 and math.max(own * (pics and (STACKGAP[key] or 0.5) or 0.62), 45) or 0
     local z, bot, top = {}, 1e9, -1e9
     for i = 1, n do
         z[i] = (up and i or -i) * gap
@@ -1598,12 +1644,15 @@ local function Paint(v, key, plan, floor, big)
         end
     end
     -- 계단 · 문: 이어진 두 끝에 같은 글자 (A · B …) · 큰 지도엔 몇 층 어디로 가는지도 (「계단 구분하기」 4번 · 2026-12-30)
-    local gates = not (stack and not stack.solo) and ns.DungeonGates(plan) or {}
+    --   여러 층을 쌓은 큰 지도: 점선 양쪽 끝에 같은 그림 (2026-12-31)
+    local multi = stack and not stack.solo
+    local gates = ns.DungeonGates(plan)
     local ends = {}
     for _, g in ipairs(gates) do
         for side = 1, 2 do
             local e, o = g[side], g[3 - side]
-            if e[1] == floor and P then
+            local P = multi and PF(e[1]) or e[1] == floor and P
+            if P then
                 local x, y = P(e[2] * MAP_W, e[3] * MAP_H)
                 ends[#ends + 1] = { x = x, y = y, r = big and 11 or 8, e = e, o = o, g = g, side = side }
             end
@@ -1612,17 +1661,17 @@ local function Paint(v, key, plan, floor, big)
     ns.SpreadPins(ends)
     local taken = {}
     for _, q in ipairs(ends) do taken[#taken + 1] = { q.x - 12, q.y - 12, q.x + 12, q.y + 12 } end
-    if big then for _, b in ipairs(plan.bosses) do if b[2] == floor and P then local x, y = P(b[3] * MAP_W, b[4] * MAP_H); taken[#taken + 1] = { x - 16, y - 16, x + 16, y + 16 } end end end
+    if big then for _, b in ipairs(plan.bosses) do local P = PF(b[2]); if P and (multi or b[2] == floor) then local x, y = P(b[3] * MAP_W, b[4] * MAP_H); taken[#taken + 1] = { x - 16, y - 16, x + 16, y + 16 } end end end
     for _, q in ipairs(ends) do
         local f = StairOf(v)
         local e, o, g = q.e, q.o, q.g
         local now = g.now == q.side
-        local z, x, y = big and 22 or 16, q.x, q.y
+        local z, x, y = big and (multi and 19 or 22) or 16, q.x, q.y
         local col = now and YEL or { 0.47, 0.78, 1 }
         f:SetSize(z, z); f:ClearAllPoints(); f:SetPoint("CENTER", v.pins, "CENTER", x, y)
         f.rim:SetColorTexture(col[1], col[2], col[3], 1)
         local k = (z - 7) / 3
-        local door = ns.IsDungeonDoor(floor, e[2], e[3])
+        local door = ns.IsDungeonDoor(e[1], e[2], e[3])
         for n = 1, 3 do
             f.st[n]:SetColorTexture(col[1], col[2], col[3], 1); f.st[n]:SetSize(k, k * n)
             f.st[n]:ClearAllPoints(); f.st[n]:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 3.5 + (n - 1) * k, 3.5)
@@ -1632,7 +1681,7 @@ local function Paint(v, key, plan, floor, big)
         f.no:SetFont(NUM, big and 16 or 12, ""); f.no:SetText(g.no or ""); f.no:SetShown(g.no ~= nil)
         f.fs:SetFont(font, big and 13 or fs, "OUTLINE"); f.fs:SetText(""); f.fs:Show(); f.fs:ClearAllPoints()
         if big then
-            f.fs:SetText(ns.GateName(plan.key, o, door)); f.fs:SetTextColor(col[1], col[2], col[3])
+            f.fs:SetText(multi and "" or ns.GateName(plan.key, o, door)); f.fs:SetTextColor(col[1], col[2], col[3])
             -- 오른쪽 · 왼쪽 · 위 · 아래 중에서 번호와 안 겹치는 자리
             local w, best, bn = (f.fs:GetStringWidth() or 80) + 4, nil, nil
             for i, c in ipairs({ { x + 14, y - 8, x + 14 + w, y + 8, "LEFT", "RIGHT", 4, 0 }, { x - 14 - w, y - 8, x - 14, y + 8, "RIGHT", "LEFT", -4, 0 },
@@ -1648,6 +1697,21 @@ local function Paint(v, key, plan, floor, big)
             f.fs:SetText(Toward(info.ko, info.en, door)); f.fs:SetTextColor(MINT[1], MINT[2], MINT[3])
             if y > H / 2 - 40 then f.fs:SetPoint("TOP", f, "BOTTOM", 0, -3) else f.fs:SetPoint("BOTTOM", f, "TOP", 0, 3) end
             v.stairLb = { f.fs, x, y, y > H / 2 - 40 }
+        end
+    end
+
+    for _, s in ipairs(not shot and ns.DungeonSpots[plan.key] or {}) do
+        local P = (big or s[1] == floor) and PF(s[1])
+        if P then
+            local f = PinOf(v)
+            local x, y = P(s[2] * MAP_W, s[3] * MAP_H)
+            local c = s.door and { 0.47, 0.78, 1 } or { 0.86, 0.84, 0.82 }
+            local z = big and 9 or 7
+            f:SetSize(z, z); f:ClearAllPoints(); f:SetPoint("CENTER", v.pins, "CENTER", x, y)
+            f.rim:SetVertexColor(0.1, 0.08, 0.08, 1); f.bg:SetVertexColor(c[1], c[2], c[3], 1)
+            f.fs:SetFont(font, 10, ""); f.fs:SetText("")
+            f.name:SetFont(font, fs, "OUTLINE"); f.name:SetText(big and Pick(s[4], s[5]) or ""); f.name:SetTextColor(c[1], c[2], c[3])
+            f.name:ClearAllPoints(); f.name:SetPoint("LEFT", f, "RIGHT", 4, 0)
         end
     end
 
@@ -1936,6 +2000,7 @@ local function PickTry(v, cx, cy)          -- 지금 길에서 누른 자리에 
 end
 function ns.DungeonPickAt(v, cx, cy)      -- 그림판 가운데에서 잰 자리
     if not (S.track and v.PF) then return end
+    if fake then S.hold = GetTime() + 10 end          -- 미리 보기: 누른 층을 볼 동안 저절로 걷는 걸 멈춰요
     local function Go(at, fl, why, x)
         S.at, S.floor, S.manual, S.over, S.wx = at, fl, nil, 0, nil
         if ns.DungeonNote then ns.DungeonNote(why, x) end
@@ -1991,10 +2056,11 @@ local function PickInit(v)
         GameTooltip:SetOwner(v, "ANCHOR_CURSOR")
         if g then
             local info = D.floors[g[1]]
-            GameTooltip:SetText(door and T("누르면: 문 지났어요") or T("누르면: 계단 지났어요"), MINT[1], MINT[2], MINT[3])
+            GameTooltip:SetText(fake and T("누르면: 다음 층 보기") or door and T("누르면: 문 지났어요") or T("누르면: 계단 지났어요"), MINT[1], MINT[2], MINT[3])
             if info then GameTooltip:AddLine(Pick(info.ko, info.en), 1, 1, 1) end
         else
-            GameTooltip:SetText(T("내가 있는 곳을 누르세요")); GameTooltip:AddLine(T("위치가 어긋났을 때 · 누른 자리로 바로 맞춰요"), 0.8, 0.75, 0.73, true)
+            if fake then GameTooltip:SetText(T("미리 보기 · 계단을 누르면 다음 층"))
+            else GameTooltip:SetText(T("내가 있는 곳을 누르세요")); GameTooltip:AddLine(T("위치가 어긋났을 때 · 누른 자리로 바로 맞춰요"), 0.8, 0.75, 0.73, true) end
             GameTooltip:AddLine(T("Ctrl + 휠 = 크기 · Shift + 끌기 = 옮기기"), 0.62, 0.57, 0.56, true)
         end
         GameTooltip:Show()
@@ -2004,7 +2070,7 @@ local function PickInit(v)
         t = t + el
         if t < 0.1 then return end
         local d = t; t = 0
-        local can = not fake and not shot and not InCombatLockdown() and not (IsMouselooking and IsMouselooking()) and IsInInstance and IsInInstance() and self:IsMouseOver() and true or false
+        local can = not shot and not InCombatLockdown() and not (IsMouselooking and IsMouselooking()) and (fake or IsInInstance and IsInInstance()) and self:IsMouseOver() and true or false
         if can == (self.pick or false) then hold = 0; if can then Tip() end return end
         hold = hold + d
         if can and hold < 0.3 then return end
