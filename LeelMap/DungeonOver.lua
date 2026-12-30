@@ -702,7 +702,17 @@ local function TrackFloor(key, plan, el)
     local rn = rm and rm.name or nil
     if rn ~= S.room then
         S.room = rn
-        if rn then
+        local from = S.lastRoom
+        if rn then S.lastRoom = rn end
+        -- 층 이름과 같은 방은 층 전체를 덮어요: 가운데로 옮기지 않아요 (스트라솔름 후문: 문을 따고 나오면 2번 북쪽으로 튀던 일)
+        --   어느 방에서 넘어왔는지 알면 두 방이 만나는 곳으로 맞춰요
+        local wide = rn and D.floors[rm.floor] and D.floors[rm.floor].ko == rn and SpotAt(S.track, S.at) == rm.floor
+        if wide then
+            local e = ns.DungeonRoomIn[key] and ns.DungeonRoomIn[key][rn]
+            local at = e and e[1] == from and Nearest(S.track, rm.floor, e[2] * MAP_W, e[3] * MAP_H, 30)
+            if at then S.at, S.wx = at, nil end
+            S.manual, S.over, S.doorIn = nil, 0, nil
+        elseif rn then
             S.manual = nil
             local at = Nearest(S.track, rm.floor, rm.u * MAP_W, rm.v * MAP_H, 60)
             -- 지금 갈 구간에 없는 방이면 (순서와 다르게 도는 파티): 길 전체에서 찾아요 (나락에서 열쇠 문으로 심판장에 갔는데 표시가 감옥에 남던 일)
@@ -864,6 +874,8 @@ local function PinOf(v)
         return f
     end)
 end
+-- 넓은 방으로 넘어가는 자리 · [던전] = { [방] = { 앞 방, x, y } } (2026-12-30 게임 기록: 장로의 광장 → 이름 없는 골목 → 투쟁의 거리)
+ns.DungeonRoomIn = { stratholme_ud = { ["투쟁의 거리"] = { "장로의 광장", 0.6470, 0.5503 } } }
 -- 층이 바뀌지만 계단이 아니라 방 문인 자리 (직접 가 본 곳만) · [층] = { x, y, ... }
 ns.DungeonDoors = {
     [236] = { 0.4199, 0.3587, 0.2939, 0.4290 }, [238] = { 0.7672, 0.3984 }, [237] = { 0.5933, 0.3094 },
@@ -2207,6 +2219,7 @@ fr:SetScript("OnEvent", function(_, e, login, reload)
             DB().drun.door = (not login and not reload and IsInInstance and IsInInstance()) and true or nil
         end
         S.doorIn = (not login and not reload) and "door" or "keep"
+        S.lastRoom = nil
         S.key = nil; bigOn = false; if IsInInstance and IsInInstance() then previewKey, fake = nil, nil end end
     sig = nil
 end)
