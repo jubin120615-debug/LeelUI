@@ -254,6 +254,11 @@ end
 --   직팟: 건너뛰기로 한 우두머리는 없는 셈 쳐요
 local function Skipped(key, bs) local a = DB().skip; a = a and key and a[key]; return (a and a[bs[6]]) and true or false end
 local function NextBoss(run, bosses)
+    -- 순서와 다르게 먼저 싸우고 있으면 (스트라솔름 후문 2번부터 …) 그 우두머리가 지금 차례예요 · 전멸해도 2분은 그대로
+    local ft = ns.DungeonFight or ns.DungeonFought
+    if ft and ft.key == run.key and (ft == ns.DungeonFight or GetTime() - (ft.t or 0) < 120) then
+        for i, bs in ipairs(bosses) do if bs == ft.s and not StopDone(run, bs) then return i end end
+    end
     local first
     for i, bs in ipairs(bosses) do if not StopDone(run, bs) and not Skipped(run.key, bs) then first = i; break end end
     if not first then return end
@@ -332,15 +337,35 @@ do
         if e == "NAME_PLATE_UNIT_ADDED" then SawUnit(a1)
         elseif e == "PLAYER_TARGET_CHANGED" then SawUnit("target")
         elseif e == "UPDATE_MOUSEOVER_UNIT" then SawUnit("mouseover")
-        elseif e == "ENCOUNTER_END" or e == "PLAYER_ENTERING_WORLD" then ns.DungeonFight = nil
+        elseif e == "ENCOUNTER_END" or e == "PLAYER_ENTERING_WORLD" then
+            local f = ns.DungeonFight
+            if f then f.t = GetTime() end
+            ns.DungeonFought = e == "ENCOUNTER_END" and f or nil
+            ns.DungeonFight = nil
         elseif e == "ENCOUNTER_START" then
             if not a1 or (issecretvalue and issecretvalue(a1)) then return end
             local key = CurrentKey()
-            local route = key and Data() and ns.RouteOf(key)
-            if not route then return end
-            for _, st in ipairs(route.stops) do
-                if st[9] then for _, id in ipairs(st[9]) do if id == a1 then ns.DungeonFight = { key = key, s = st }; Saw(st); return end end end
+            if not (key and Data()) then return end
+            local function Find(k)
+                local route = ns.RouteOf(k)
+                for _, st in ipairs(route and route.stops or {}) do
+                    if st[9] then for _, id in ipairs(st[9]) do if id == a1 then return st end end end
+                end
             end
+            local st = Find(key)
+            if not st then       -- 같은 던전 다른 쪽(정문 · 후문)의 우두머리면 그쪽 지도로
+                local inst
+                for _, d in ipairs(D.dungeons) do if d.key == key then inst = d.inst end end
+                for _, d in ipairs(D.dungeons) do
+                    if not st and inst and d.inst == inst and d.key ~= key then
+                        st = Find(d.key)
+                        if st then key = d.key; DB().wingPick = { key = key, inst = inst }; ckT = 0 end
+                    end
+                end
+            end
+            if not st then return end
+            ns.DungeonFight = { key = key, s = st }; Saw(st)
+            if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end
         end
     end)
 end
@@ -1845,6 +1870,10 @@ function ns.DungeonLineRow(key, run, bosses, nextIdx, near, left, W, jump, df)
     local cw = (card.clock:GetStringWidth() or 0)
     local dw = df and (m.dl:GetStringWidth() or 0) + 7 or 0
     local nb, tb = nextIdx and bosses[nextIdx], ns.TribOn(key)
+    -- 순서와 달라도 눈앞에 있는 우두머리를 보여 줘요 (공물 런 할 일은 그대로)
+    if near and nb and near ~= nb and not tb and not ns.DungeonFight and not StopDone(run, near) and not Skipped(key, near) then
+        for _, b in ipairs(bosses) do if b == near then nb = b end end
+    end
     local nm, di, tx = "", "", ""
     if not nb then nm = T("다 잡았어요"); m.nm:SetTextColor(0.62, 0.89, 0.75)
     else
