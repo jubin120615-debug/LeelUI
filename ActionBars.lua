@@ -3099,7 +3099,7 @@ ev:SetScript("OnEvent", function(_, event)
         return
     end
     if event == "PLAYER_REGEN_ENABLED" then
-        if pending then pending = false; Layout() end
+        if pending then pending = false; C_Timer.After(0.15, function() ns.Timed("단축바 자리", Layout) end) end
         if wing and wing.keysPending then wing.keysPending = false; WKeys() end
         if launchHolder and math.abs(launchHolder:GetScale() - (DB().mscale or 100) / 100) > 0.001 then
             launchHolder:SetScale((DB().mscale or 100) / 100); FanPlace()

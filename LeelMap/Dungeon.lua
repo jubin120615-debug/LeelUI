@@ -259,6 +259,10 @@ local function NextBoss(run, bosses)
     if ft and ft.key == run.key and (ft == ns.DungeonFight or GetTime() - (ft.t or 0) < 120) then
         for i, bs in ipairs(bosses) do if bs == ft.s and not StopDone(run, bs) then return i end end
     end
+    -- 안 잡은 앞 우두머리로 되돌아가는 중이면 그 우두머리가 다음 (지도가 뒤로 걷는 걸 알아채면 적어 둬요)
+    if run.turn and run.backEnc == run.lastEnc then
+        for i, bs in ipairs(bosses) do if bs[6] == run.turn and not StopDone(run, bs) and not Skipped(run.key, bs) then return i end end
+    end
     local first
     for i, bs in ipairs(bosses) do if not StopDone(run, bs) and not Skipped(run.key, bs) then first = i; break end end
     if not first then return end

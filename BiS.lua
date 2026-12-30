@@ -3574,11 +3574,13 @@ local function CheckOwned()
     if set then for _, id in pairs(set[6]) do want[id] = true end end
     for _, id in pairs(db.pins or {}) do want[id] = true end
     local now = {}
-    for id in pairs(want) do
-        local have = InBags(id)
-        if not have then for inv = 1, 18 do if EqID(inv) == id then have = true break end end end
-        if have then now[id] = true end
+    -- 가방은 한 번만 훑어요 (전에는 찾는 템마다 가방 전체를 처음부터 다시 봤어요)
+    local get = C_Container and C_Container.GetContainerItemID or GetContainerItemID
+    local num = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
+    if get and num then
+        for bag = 0, 4 do for s = 1, num(bag) or 0 do local id = get(bag, s); if id and want[id] then now[id] = true end end end
     end
+    for inv = 1, 18 do local id = EqID(inv); if id and want[id] then now[id] = true end end
     if owned then
         for id in pairs(now) do
             if not owned[id] then Toast(id) end
@@ -3619,7 +3621,7 @@ ev:SetScript("OnEvent", function(_, e, a)
     C_Timer.After(0.5, function()
         ev.later = nil
         if InCombatLockdown() then ev:RegisterEvent("PLAYER_REGEN_ENABLED"); return end
-        CheckOwned()
+        ns.Timed("내 BiS 확인", CheckOwned)
         if F and F:IsShown() then Refresh() end
     end)
 end)
@@ -3638,7 +3640,7 @@ local function ScanStep()
     local get = C_Container and C_Container.GetContainerItemLink or GetContainerItemLink
     local num = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
     if not (get and num) then return end
-    local seen, work = {}, 0
+    local seen = {}
     for bag = 0, 4 do
         for sl = 1, num(bag) or 0 do
             local link = get(bag, sl)
@@ -3651,8 +3653,7 @@ local function ScanStep()
                         local ok, r = pcall(ns.GearJudge, link)
                         res = ok and r or false
                         judged[link] = res
-                        work = work + 1
-                        if work >= 3 then work = 0; coroutine.yield() end
+                        coroutine.yield()      -- 한 프레임에 하나씩
                     end
                     if res and (res.kind == "up" or res.kind == "empty") then
                         local pct = (res.kind == "up" and res.cur and res.cur > 0) and (res.diff / res.cur * 100) or nil
@@ -3669,7 +3670,7 @@ local function ScanBags(done)
     if not scanF then scanF = CreateFrame("Frame") end
     scanF:SetScript("OnUpdate", function(self)
         if InCombatLockdown() then return end
-        local ok = coroutine.resume(scanCo)
+        local ok = ns.Timed("가방 템 비교", coroutine.resume, scanCo)
         if not ok or coroutine.status(scanCo) == "dead" then
             self:SetScript("OnUpdate", nil)
             if done then done() end

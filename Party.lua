@@ -271,7 +271,34 @@ do
         if ns.db then ns.db.dspKey = (ok and "테 됨" or "테 " .. tostring(err):sub(1, 200)) .. " / " .. (okK and "키 됨" or "키 " .. tostring(errK):sub(1, 200)) end
     end
     -- 해제 키나 해제 주문이 바뀌면 다시 (전투 밖에서만)
-    function ns.PartyDspKeys() if InCombatLockdown() then return end for _, b in ipairs(btns) do Reg(b) end end
+    --   아이콘이 수백 개라 다시 등록하면 0.1초 넘게 멈춰요 → 진짜 바뀌었을 때만 · 한 프레임에 6개씩 (새 아이콘은 만들 때 따로 등록해요)
+    local dspSig, dspRun
+    function ns.PartyDspKeys()
+        if InCombatLockdown() then return end
+        local S = {}
+        for n, d in ipairs(ns.PartyDispelSlots and ns.PartyDispelSlots() or {}) do
+            local ts = {}
+            for t, on in pairs(d.types or {}) do if on then ts[#ts + 1] = tostring(t) end end
+            table.sort(ts)
+            S[#S + 1] = tostring(ns.PartyDKey and ns.PartyDKey(n)) .. ":" .. table.concat(ts, ",")
+        end
+        local sig = table.concat(S, "|")
+        if sig == dspSig then return end
+        dspSig = sig
+        local my, i = {}, 0
+        dspRun = my
+        local function Step()
+            if dspRun ~= my then return end
+            if InCombatLockdown() then dspSig = nil return end      -- 전투가 시작되면 끝나고 처음부터
+            for _ = 1, 6 do
+                i = i + 1
+                if not btns[i] then return end
+                Reg(btns[i])
+            end
+            C_Timer.After(0, Step)
+        end
+        Step()
+    end
     function ns.PartyInitDsp(size, shape)
         local base = InitAura(size, shape)
         return function(btn)
@@ -1659,9 +1686,10 @@ do
         if not ns.partyMembers or not ns.db then return end
         if InCombatLockdown() then pending = true return end
         pending = false
-        if ns.PartyDspKeys then ns.PartyDspKeys() end
+        if ns.PartyDspKeys then ns.Timed("해제 그림 등록", ns.PartyDspKeys) end
         local heals = Heals()
         -- 단축바 키 · 도움 주문 칸은 한 번만 계산해서 모든 칸이 같이 써요
+        local t00 = debugprofilestop and debugprofilestop() or 0
         local acts = (ns.db.partyMouseAct ~= false) and ActKeys() or {}
         local helpSet, S = {}, {}
         if #acts > 0 then for slot = 1, 180 do if HelpSlot(slot) then helpSet[slot] = true; S[#S + 1] = slot end end end
@@ -1669,14 +1697,15 @@ do
         for i = 1, 2 do S[#S + 1] = "d" .. tostring(mySlots[i] and mySlots[i].name) .. "=" .. tostring(ns.PartyDKey(i)) end
         for k = 1, NHEAL do local h = heals[k]; S[#S + 1] = "h" .. tostring(h and h.spell) .. "=" .. tostring(h and h.key) end
         local sig = table.concat(S, "|")
+        if debugprofilestop and debugprofilestop() - t00 >= 6 then ns.timed[#ns.timed + 1] = { GetTime(), "키 목록 읽기", debugprofilestop() - t00 } end
         local function Bind(f)
             -- 지난번과 똑같으면 건너뛰어요 (전투가 끝날 때마다 45칸을 다시 걸다가 "script ran too long" 이 났어요)
             if not f.preview and f.SetAttribute and f.leelSig ~= sig then
                 f.leelSig = nil
-                -- 전에 건 클릭 주문 지우기
-                for _, a in ipairs(f.leelClick or {}) do f:SetAttribute(a, nil) end
+                -- 걸고 싶은 값을 먼저 다 모으고, 지난번과 달라진 것만 바꿔요 (전부 지우고 다시 걸면 0.14초씩 멈췄어요)
+                local W, was = {}, f.leelAttr or {}
                 f.leelClick = {}
-                local function SetA(a, v) f:SetAttribute(a, v); f.leelClick[#f.leelClick + 1] = a end
+                local function SetA(a, v) W[a] = v; f.leelClick[#f.leelClick + 1] = a end
                 local list = {}
                 local function Add(key, spell, btn, macro)
                     if not (key and (spell or macro)) then return end
@@ -1687,8 +1716,12 @@ do
                         if pre == "" and n == "1" then SetA("ctrl-type1", "target") end   -- 왼쪽 클릭을 힐로 → 대상 잡기는 Ctrl+왼쪽
                         if pre == "" and n == "2" then SetA("ctrl-type2", "togglemenu") end
                     elseif btn then
-                        if macro then btn:SetAttribute("type", "macro"); btn:SetAttribute("macrotext", macro); btn:SetAttribute("spell", nil)
-                        else btn:SetAttribute("type", "spell"); btn:SetAttribute("spell", spell); btn:SetAttribute("macrotext", nil) end
+                        local bs = (macro and "m" or "s") .. (macro or spell)
+                        if btn.leelBs ~= bs then
+                            btn.leelBs = bs
+                            if macro then btn:SetAttribute("type", "macro"); btn:SetAttribute("macrotext", macro); btn:SetAttribute("spell", nil)
+                            else btn:SetAttribute("type", "spell"); btn:SetAttribute("spell", spell); btn:SetAttribute("macrotext", nil) end
+                        end
                         list[#list + 1] = { key, btn:GetName() }
                     end
                 end
@@ -1715,11 +1748,9 @@ do
                         Add(h.key, h.spell, b)
                     end
                 end
-                f:SetAttribute("leel-nk", #list)
-                for i, e in ipairs(list) do f:SetAttribute("leel-k" .. i, e[1]); f:SetAttribute("leel-b" .. i, e[2]) end
+                W["leel-nk"] = #list
+                for i, e in ipairs(list) do W["leel-k" .. i] = e[1]; W["leel-b" .. i] = e[2] end
                 -- 단축바 키 → 이 파티원에게 (도움 주문만)
-                for slot in pairs(f.leelHelp or {}) do f:SetAttribute("leel-h" .. slot, nil) end
-                f.leelHelp = {}
                 local used = {}
                 for _, e in ipairs(list) do used[e[1]] = true end
                 for _, a in ipairs(f.leelClick) do used[a] = true end
@@ -1737,31 +1768,50 @@ do
                             b:RegisterForClicks((GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")) and "AnyDown" or "AnyUp")
                             f.abtn[an] = b
                         end
-                        b:SetAttribute("unit", f.unit); b:SetAttribute("checkselfcast", nil); b:SetAttribute("checkfocuscast", nil)
-                        -- 칸 자체엔 SetFrameRef 가 없어서 같은 일을 직접 (frameref- 속성 = 버튼 손잡이)
-                        if f.SetFrameRef then f:SetFrameRef("leel-af" .. an, b)
-                        elseif GetFrameHandle then f:SetAttribute("frameref-leel-af" .. an, GetFrameHandle(b)) end
-                        f:SetAttribute("leel-ak" .. an, a.key); f:SetAttribute("leel-ab" .. an, b:GetName())
-                        f:SetAttribute("leel-am" .. an, a.main or 0); f:SetAttribute("leel-as" .. an, a.slot)
+                        if b.leelU ~= f.unit then
+                            b.leelU = f.unit
+                            b:SetAttribute("unit", f.unit); b:SetAttribute("checkselfcast", nil); b:SetAttribute("checkfocuscast", nil)
+                        end
+                        -- 칸 자체엔 SetFrameRef 가 없어서 같은 일을 직접 (frameref- 속성 = 버튼 손잡이) · 단추마다 한 번만
+                        if not b.leelRef then
+                            b.leelRef = true
+                            if f.SetFrameRef then f:SetFrameRef("leel-af" .. an, b)
+                            elseif GetFrameHandle then f:SetAttribute("frameref-leel-af" .. an, GetFrameHandle(b)) end
+                        end
+                        W["leel-ak" .. an] = a.key; W["leel-ab" .. an] = b:GetName()
+                        W["leel-am" .. an] = a.main or 0; W["leel-as" .. an] = a.slot
                     end
                 end
-                f:SetAttribute("leel-an", an)
-                f:SetAttribute("leel-page", PAGE)
-                if an > 0 then
-                    for slot in pairs(helpSet) do f:SetAttribute("leel-h" .. slot, true); f.leelHelp[slot] = true end
-                end
+                W["leel-an"] = an
+                W["leel-page"] = PAGE
+                if an > 0 then for slot in pairs(helpSet) do W["leel-h" .. slot] = true end end
+                for a in pairs(was) do if W[a] == nil then f:SetAttribute(a, nil) end end
+                for a, v in pairs(W) do if was[a] ~= v then f:SetAttribute(a, v) end end
+                f.leelAttr = W
                 f.leelSig = sig
             end
         end
-        for _, f in ipairs(ns.partyMembers) do Bind(f) end
-        -- 레이드 40칸은 화면 한 장에 두 칸씩 나눠서
+        -- 무엇이 달라져서 다시 거는지 남겨요 (최근 8번 · 멈춤 기록과 같이 봐요)
+        if ns.leelBindS and ns.leelBindS.sig ~= sig then
+            local d, o, n = {}, {}, {}
+            for _, x in ipairs(ns.leelBindS) do o[x] = true end
+            for _, x in ipairs(S) do n[x] = true; if not o[x] and #d < 6 then d[#d + 1] = "+" .. x end end
+            for x in pairs(o) do if not n[x] and #d < 12 then d[#d + 1] = "-" .. x end end
+            local l = ns.db.bindWhy or {}; ns.db.bindWhy = l
+            l[#l + 1] = date("%H:%M:%S") .. " " .. table.concat(d, " ")
+            while #l > 8 do table.remove(l, 1) end
+        end
+        S.sig = sig; ns.leelBindS = S
+        -- 파티 5칸 · 레이드 40칸 모두 화면 한 장에 조금씩 나눠서 (바뀐 칸만)
         runId = runId + 1
-        local my, raid, i = runId, ns.raidMembers or {}, 0
+        local my, raid, i = runId, {}, 0
+        for _, f in ipairs(ns.partyMembers) do if not f.preview and f.SetAttribute then raid[#raid + 1] = f end end
+        for _, f in ipairs(ns.raidMembers or {}) do raid[#raid + 1] = f end
         local function Step()
             if my ~= runId then return end
             if InCombatLockdown() then pending = true return end
             local did = 0
-            while did < 2 do
+            while did < 1 do
                 i = i + 1
                 local f = raid[i]
                 if not f then return end
@@ -1769,13 +1819,22 @@ do
             end
             C_Timer.After(0, Step)
         end
-        if #raid > 0 then C_Timer.After(0, Step) end
+        Step()
     end
+    do local raw = ns.PartyApplyBinds; ns.PartyApplyBinds = function() return ns.Timed("파티 단축키", raw) end end
     ns.PartyArmSlots = function() ns.PartyApplyBinds() end
     do
         local ev = CreateFrame("Frame")
         ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-        ev:SetScript("OnEvent", function() if pending then ns.PartyApplyBinds() end end)
+        -- 전투가 끝나는 그 순간엔 게임도 할 일이 많아요 → 0.4초 뒤에 한 번만 (전에는 같은 순간에 두 번 계산했어요)
+        ev:SetScript("OnEvent", function()
+            local need = pending
+            if not need then for _, f in ipairs(ns.partyMembers or {}) do if not f.preview and not f.leelSig then need = true break end end end
+            if need and not ev.wait then
+                ev.wait = true
+                C_Timer.After(0.4, function() ev.wait = nil; ns.PartyApplyBinds() end)
+            end
+        end)
     end
 
     ------------------------------------------------------------------
@@ -2852,7 +2911,7 @@ function ns:CreateParty()
             return
         end
         if event ~= "PLAYER_REGEN_ENABLED" then ReadSlots() end
-        ns.PartyApplyBinds()
+        if event ~= "PLAYER_REGEN_ENABLED" then ns.PartyApplyBinds() end      -- 전투 끝은 위에서 따로 (한 번만)
         if not box.preview then for _, f in ipairs(members) do if UnitExists(f.unit) then UpdateDispel(f) end end end
     end)
     ReadSlots()

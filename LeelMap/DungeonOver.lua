@@ -629,6 +629,73 @@ local function BossAt(plan, bs)
     S.track, S.total, S.door, plan.run.door, S.wx = full, tot, "all", "all", nil
     return at
 end
+-- 되돌아가기: 우두머리를 잡고 안 잡은 앞 우두머리로 뒤돌아 걸으면 (스트라솔름 후문: 4번까지 잡고 1번으로)
+--   지도는 "거기서 다음 우두머리까지"의 길만 들고 있어서 표시가 멈춰 있었어요 → 걸은 방향을 따로 더해 보고, 뒤쪽 길에 더 가까우면 길 전체로 넓혀요
+local BK = {}
+local function SegDist(track, x, y, a, b)
+    local bd, best
+    for i = 1, #track - 1 do
+        local p, q = track[i], track[i + 1]
+        if p[1] == q[1] and q[4] > p[4] and q[4] >= a and p[4] <= b then
+            local ax, ay = ToWorld(p[1], p[2] / MAP_W, p[3] / MAP_H)
+            local cx, cy = ToWorld(q[1], q[2] / MAP_W, q[3] / MAP_H)
+            if ax and cx then
+                local ux, uy = cx - ax, cy - ay
+                local f = math.max(0, math.min(1, ((x - ax) * ux + (y - ay) * uy) / math.max(1e-6, ux * ux + uy * uy)))
+                local d = math.sqrt((x - ax - ux * f) ^ 2 + (y - ay - uy * f) ^ 2)
+                if not bd or d < bd then bd, best = d, p[4] + (q[4] - p[4]) * f end
+            end
+        end
+    end
+    return bd or 1e9, best
+end
+local function GoingBack(plan, yd, dir)
+    local run = plan.run
+    if S.door == "all" then
+        -- 길 전체로 넓힌 뒤: 뒤에 안 잡은 우두머리가 있으면 그쪽이 다음 차례 · 다시 앞으로 지나오면 원래대로
+        if not run.backAt then return end
+        if run.backEnc ~= run.lastEnc then run.backAt, run.turn = nil, nil return end
+        local want
+        if S.at < run.backAt - 25 then
+            local top
+            for _, bs in ipairs(plan.bosses) do
+                if not DX.StopDone(run, bs) and not DX.Skipped(plan.key, bs) then
+                    local at = Nearest(S.track, bs[2], bs[3] * MAP_W, bs[4] * MAP_H, 80)
+                    if at and at < run.backAt - 25 and (not top or at > top) then top, want = at, bs[6] end
+                end
+            end
+        elseif S.at < run.backAt + 15 then want = run.turn end
+        if want ~= run.turn then
+            run.turn = want
+            -- 목표가 바뀌어도 자리와 길은 그대로 이어 가요
+            local nt = want
+            if not nt then local i = DX.NextBoss(run, plan.bosses); nt = i and plan.bosses[i][6] end
+            for _, bs in ipairs(plan.bosses) do if bs[6] == nt then run.atFor, run.at, S.keep = bs[5], S.at, true end end
+        end
+        return
+    end
+    if not (plan.tgt and dir and yd > 0) or S.at > 45 then if S.at > 45 then BK.t = nil end return end
+    if BK.t ~= S.track then
+        local fl, x, y = SpotAt(S.track, S.at)
+        if fl then x, y = ToWorld(fl, x / MAP_W, y / MAP_H) end
+        if not (fl and x) then return end
+        BK.t, BK.x, BK.y, BK.fl, BK.n = S.track, x, y, fl, 0
+    end
+    BK.x, BK.y, BK.n = BK.x + yd * math.cos(dir), BK.y + yd * math.sin(dir), BK.n + yd
+    if BK.n < 35 then return end
+    local here = SegDist(S.track, BK.x, BK.y, 0, 90)
+    if here < 24 then return end
+    local s0 = S.track[1]
+    local full, tot = Track(plan, "all")
+    local at0 = Nearest(full, s0[1], s0[2], s0[3], 60)
+    local d, at
+    if at0 then d, at = SegDist(full, BK.x, BK.y, at0 - 110, at0 - 12) end
+    if not at or d > 30 or d > here - 8 then Track(plan, S.door) return end
+    S.track, S.total, S.door, run.door, S.wx = full, tot, "all", "all", nil
+    S.at, S.over, S.manual = at, 0, nil
+    run.backAt, run.backEnc, run.turn = at0, run.lastEnc, nil
+    if ns.DungeonNote then ns.DungeonNote("back", math.floor(at)) end
+end
 local function TrackFloor(key, plan, el)
     if S.key ~= key then
         S.key, S.floor, S.manual, S.room, S.tgt, S.track, S.seen, S.at = key, nil, nil, nil, nil, nil, nil, 0
@@ -638,7 +705,8 @@ local function TrackFloor(key, plan, el)
     if S.tgt ~= (plan.tgt or false) or not S.track or S.pick ~= plan.pick then
         -- 직팟을 바꿨으면: 지금 서 있는 자리를 새 길 위에서 다시 찾아요
         local ox, oy, of
-        if S.track and S.pick ~= plan.pick and S.at > 0 then of, ox, oy = SpotAt(S.track, S.at) end
+        if S.track and (S.pick ~= plan.pick or S.keep) and S.at > 0 then of, ox, oy = SpotAt(S.track, S.at) end
+        local keep = S.keep; S.keep = nil
         S.pick = plan.pick
         S.tgt = plan.tgt or false
         -- 우두머리를 잡으면 거기서부터 새 길 (다시 들어온 길은 끝)
@@ -666,7 +734,9 @@ local function TrackFloor(key, plan, el)
             end
         end
         run.atFor = id
-        if of then
+        if of and keep and S.door == "all" then      -- 되돌아가는 길: 같은 길 전체 위라 자리 그대로
+            S.at, S.wx = math.min(tonumber(run.at) or S.at, S.total), nil
+        elseif of then
             -- 고른 우두머리가 바뀌면 입구부터 이은 길에서 찾아야 지금 자리가 나와요
             local at = Nearest(S.track, of, ox, oy, 40)
             if not at then
@@ -697,6 +767,7 @@ local function TrackFloor(key, plan, el)
         if want > S.at + 0.01 then S.over = (S.over or 0) + want - S.at elseif S.at < was then S.over = 0 end
     end
     if lo > 0 and S.at < lo + 1 then S.at = lo + 1; SW.at = S.at; S.wx = nil end      -- 점들은 그대로 둬요 (붙들어 두면 표시가 안 움직여요)
+    if not fake then GoingBack(plan, yd, face and face + turn) end
     -- 방 이름이 바뀌면 그 방 자리로
     local rm = not fake and DX.RoomHere(key) or nil
     local rn = rm and rm.name or nil

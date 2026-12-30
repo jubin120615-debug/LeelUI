@@ -773,7 +773,7 @@ ev:SetScript("OnEvent", function(_, e)
         bagPend = true
         C_Timer.After(0.5, function()
             bagPend = false
-            RecordBags(); PaintPill()
+            ns.Timed("부캐 가방 기록", RecordBags); PaintPill()
             if sendP and sendP:IsShown() and not filling then sendP.Paint() end
             if not run and not filling and MailOpen() then ns.StashMailPaint() end
             if bankP and bankP:IsShown() and not moving then bankP.Paint() end

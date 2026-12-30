@@ -514,9 +514,17 @@ ev:SetScript("OnEvent", function(self, e, a1)
         Replace(n)
         return
     end
+    if e == "PLAYER_REGEN_ENABLED" then return end       -- 전투가 끝난 것만으로는 바뀐 게 없어요 (주문책 · 360칸을 매번 다시 훑던 일)
+    -- 태세 · 쪽만 바뀐 건 표시만 다시 (칸은 360칸을 이미 다 봤어요)
+    if e == "UPDATE_SHAPESHIFT_FORM" or e == "ACTIONBAR_PAGE_CHANGED" or e == "UPDATE_BONUS_ACTIONBAR" then
+        if self.soon or self.paint then return end
+        self.paint = true
+        C_Timer.After(0.1, function() self.paint = false; PaintMarks() end)
+        return
+    end
     if self.soon then return end
     self.soon = true
-    C_Timer.After(0.3, function() self.soon = false; Refresh() end)
+    C_Timer.After(0.6, function() self.soon = false; ns.Timed("스킬 레벨", Refresh) end)
 end)
 
 -- 점검: /lrank  (주문책에서 읽은 주문 수 · 낮은 레벨 칸)

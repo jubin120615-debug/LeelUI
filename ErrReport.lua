@@ -431,6 +431,55 @@ SlashCmdList.LEELERR = function(a)
 end
 
 ----------------------------------------------------------------------
+-- 전투 끝 멈춤 기록: 전투가 끝나고 8초 동안만 프레임 시간을 봐요 → 0.05초 넘게 멈춘 순간과 그때 일한 것을 저장 (최근 60줄)
+--   ns.db.hitch = { "12-30 23:30:01|+0.42|78ms|LeelUI 41 · Questie 12|파티 단축키 38" }   (채팅엔 안 떠요 · 저장 파일로만 봐요)
+----------------------------------------------------------------------
+do
+    local AC = C_AddOns or {}
+    local GetNum, Info, Loaded = AC.GetNumAddOns or GetNumAddOns, AC.GetAddOnInfo or GetAddOnInfo, AC.IsAddOnLoaded or IsAddOnLoaded
+    local AP, LAST = C_AddOnProfiler, Enum and Enum.AddOnProfilerMetric and Enum.AddOnProfilerMetric.LastTime
+    local names, t0, skip
+    local w = CreateFrame("Frame"); w:Hide()
+    local function Who()
+        if not (AP and AP.GetAddOnMetric and LAST) then return "" end
+        local t = {}
+        for _, n in ipairs(names) do
+            local ok, ms = pcall(AP.GetAddOnMetric, n, LAST)
+            if ok and type(ms) == "number" and ms >= 3 then t[#t + 1] = { n, ms } end
+        end
+        table.sort(t, function(a, b) return a[2] > b[2] end)
+        local s = {}
+        for i = 1, math.min(4, #t) do s[i] = ("%s %d"):format(t[i][1], t[i][2] + 0.5) end
+        return table.concat(s, " · ")
+    end
+    w:SetScript("OnUpdate", function(self, el)
+        local now = GetTime()
+        if now - t0 > 8 or not ns.db then self:Hide() return end
+        -- el 은 바로 앞 프레임의 길이예요 → 앞 프레임에서 한 일만 골라 적고, 이번 프레임 것은 다음에
+        local s, keep = {}, {}
+        for _, x in ipairs(ns.timed) do
+            if x[1] >= now then keep[#keep + 1] = x elseif x[1] >= t0 then s[#s + 1] = ("%s %d"):format(x[2], x[3] + 0.5) end
+        end
+        wipe(ns.timed); for i, x in ipairs(keep) do ns.timed[i] = x end
+        if skip then skip = nil return end
+        if el >= 0.05 then
+            local l = ns.db.hitch or {}; ns.db.hitch = l
+            l[#l + 1] = ("%s|+%.2f|%dms|%s|%s"):format(date("%m-%d %H:%M:%S"), now - t0, el * 1000, Who(), table.concat(s, " · "))
+            while #l > 60 do table.remove(l, 1) end
+        end
+    end)
+    w:RegisterEvent("PLAYER_REGEN_ENABLED")
+    w:SetScript("OnEvent", function(self)
+        if not names then
+            names = {}
+            for i = 1, GetNum() do local n = Info(i); if n and Loaded(i) then names[#names + 1] = n end end
+        end
+        t0, skip = GetTime(), true
+        self:Show()
+    end)
+end
+
+----------------------------------------------------------------------
 -- 멈춤 찾기: /르엘측정 → 어느 애드온 때문에 화면이 멈추는지 (지도 M 등)
 -- 게임 "스크립트 측정"을 잠깐 켜고 · 0.12초 넘게 멈춘 순간마다 그 사이 가장 많이 일한 애드온을 적어요
 ----------------------------------------------------------------------

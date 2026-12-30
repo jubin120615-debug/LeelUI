@@ -1078,7 +1078,7 @@ local pending
 local function Soon()
     if pending then return end
     pending = true
-    C_Timer.After(0.05, function() pending = false; Update() end)
+    C_Timer.After(0.05, function() pending = false; ns.Timed("가방", Update) end)
 end
 
 local ev = CreateFrame("Frame")

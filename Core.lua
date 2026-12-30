@@ -3,6 +3,19 @@
 
 local ADDON, ns = ...
 _G.LeelUI = ns
+-- 시간 재며 부르기: 6ms 넘게 걸린 일만 이름을 남겨요 (전투 끝 멈춤 기록 · ErrReport.lua) · 값은 그대로 돌려줘요
+ns.timed = {}
+function ns.Timed(name, fn, ...)
+    if not debugprofilestop then return fn(...) end
+    local t0 = debugprofilestop()
+    local function Done(...)
+        local ms = debugprofilestop() - t0
+        if #ns.timed > 40 then wipe(ns.timed) end
+        if ms >= 6 then ns.timed[#ns.timed + 1] = { GetTime(), name, ms } end
+        return ...
+    end
+    return Done(fn(...))
+end
 
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\media\\"
 ns.FONT  = STANDARD_TEXT_FONT or "Fonts\\2002.TTF"
