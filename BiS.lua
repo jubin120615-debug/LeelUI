@@ -2469,6 +2469,7 @@ function ns.BiSSunipDungeons()
     end)
     return out
 end
+ns.BISMOUNT = { stratholme_ud = { [8] = 13335 } }          -- [던전] = { [우두머리 번호] = 탈것 템 }
 function ns.BiSSunipBosses(key)
     B = B or ns.BiSData
     local list = B and key and DropIndex()[key]
@@ -2482,9 +2483,16 @@ function ns.BiSSunipBosses(key)
             table.insert(by[st], e.id)
         end
     end
+    -- 장비가 아니라서 드랍 자료에 없는 탈것 (남작 · 만도키르 · 데칼): 그 우두머리 맨 앞에
+    local first = {}
+    for st, id in pairs(ns.BISMOUNT[key] or {}) do
+        local t = by[st] or {}; by[st] = t; first[id] = true
+        if not seen[id .. ":" .. st] then t[#t + 1] = id end
+    end
     local out = {}
     for st, ids in pairs(by) do
         table.sort(ids, function(a, b)
+            if (first[a] or false) ~= (first[b] or false) then return first[a] or false end
             local ta, tb = It(a), It(b)
             local qa, qb = ta and ta[8] or 1, tb and tb[8] or 1
             if qa ~= qb then return qa > qb end

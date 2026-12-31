@@ -226,7 +226,7 @@ end
 local function LegsOf(key, route)
     if ns.TribOn and ns.TribOn(key) then return DX.Legs(key, route) end          -- 공물 런 = 정해 둔 길
     local stops, any = {}, OffMain(key, route)
-    for i, st in ipairs(route.stops) do if st[1] == "boss" then if DX.Skipped and DX.Skipped(key, st) then any = true else stops[#stops + 1] = i end end end
+    for i, st in ipairs(route.stops) do if st[1] == "boss" then if DX.Skipped and DX.Skipped(key, st, true) then any = true else stops[#stops + 1] = i end end end
     if not any then return DX.Legs(key, route) end
     local ck = key .. ":" .. table.concat(stops, ",")
     if shortLegs[ck] then return shortLegs[ck] end
@@ -777,7 +777,7 @@ local function TrackFloor(key, plan, el)
         if rn then S.lastRoom = rn end
         -- 층 이름과 같은 방은 층 전체를 덮어요: 가운데로 옮기지 않아요 (스트라솔름 후문: 문을 따고 나오면 2번 북쪽으로 튀던 일)
         --   어느 방에서 넘어왔는지 알면 두 방이 만나는 곳으로 맞춰요
-        local wide = rn and D.floors[rm.floor] and D.floors[rm.floor].ko == rn and SpotAt(S.track, S.at) == rm.floor
+        local wide = rn and D.floors[rm.floor] and (D.floors[rm.floor].ko == rn or ns.DungeonWide[rn]) and SpotAt(S.track, S.at) == rm.floor
         if wide then
             local e = ns.DungeonRoomIn[key] and ns.DungeonRoomIn[key][rn]
             local at = e and e[1] == from and Nearest(S.track, rm.floor, e[2] * MAP_W, e[3] * MAP_H, 30)
@@ -875,6 +875,7 @@ end
 
 -- 조각 하나 (네 귀퉁이를 돌린 자리로 옮겨 그려요) · P = 지도 픽셀 → 그림판 (가운데 0,0 · 위가 +)
 local function Piece(v, kind, p, P, sub)
+    if ns.shotLayer and (p[14] or 0) ~= ns.shotLayer then return end          -- 층별 그림 찍기: 겹치는 순서가 이것인 조각만
     local x1, y1 = P(p[2], p[3])                      -- 왼쪽 위
     local x2, y2 = P(p[2], p[3] + p[5])               -- 왼쪽 아래
     local x3, y3 = P(p[2] + p[4], p[3])               -- 오른쪽 위
@@ -886,8 +887,7 @@ local function Piece(v, kind, p, P, sub)
     local parent = v[kind]
     local t = Take(v, kind, function() return parent:CreateTexture(nil, "BACKGROUND") end)
     t:SetDrawLayer("BACKGROUND", math.max(-7, math.min(7, sub or 0)))
-    t:SetTexture(p[1])
-    t:SetTexCoord(p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13])
+    ns.TileArt(t, p)
     local cx, cy = (x1 + x4) / 2, (y1 + y4) / 2
     local w, h = 8, 8
     t:SetSize(w, h); t:ClearAllPoints(); t:SetPoint("CENTER", parent, "CENTER", cx, cy)
@@ -949,11 +949,16 @@ end
 ns.DungeonRoomIn = { stratholme_ud = { ["투쟁의 거리"] = { "장로의 광장", 0.6470, 0.5503 } } }
 -- 길에는 없지만 알아 두면 좋은 자리 (다른 입구 · 잠긴 문 · 나가는 곳) · { 층, x, y, 이름, 영어 }
 ns.DungeonSpots = {
+    sunkentemple = { { 220001, 0.5562, 0.0835, "용이 있는 층으로 가는 계단", "Stairs to the dragon level" }, { 220001, 0.4103, 0.0931, "구덩이로 가는 계단", "Stairs to the pit" }, { 220003, 0.5007, 0.5921, "석상 1", "Statue 1" }, { 220003, 0.5029, 0.3330, "석상 2", "Statue 2" }, { 220003, 0.4304, 0.5185, "석상 3", "Statue 3", below = true }, { 220003, 0.5732, 0.5185, "석상 4", "Statue 4" }, { 220003, 0.4304, 0.4002, "석상 5", "Statue 5" }, { 220003, 0.5732, 0.3970, "석상 6", "Statue 6" } },
     diremaul_east = { { 239, 0.2859, 0.849, "남쪽 입구", "South entrance" }, { 239, 0.9214, 0.4545, "동쪽 입구", "East entrance" },
         { 240, 0.4022, 0.4907, "늙은 무쇠껍질이 여는 문", "Door Ironbark opens", door = true }, { 240, 0.2699, 0.5694, "나가는 곳", "Way out" } },
+    shapersterrace = { { 1030011, 0.0558, 0.4480, "서쪽 문", "Western Gates", door = true } },
 }
+-- 길이 여러 번 지나가는 넓은 들판: 이름이 떠도 가운데로 옮기지 않아요 (구체자의 정원)
+ns.DungeonWide = { ["저주받은 자의 전당"] = true, ["뱀의 전당"] = true, ["희생의 구덩이"] = true, ["검은아귀 숲"] = true, ["해골주둥이의 숲"] = true, ["신록의 평원"] = true, ["교감의 길"] = true }
 -- 층이 바뀌지만 계단이 아니라 방 문인 자리 (직접 가 본 곳만) · [층] = { x, y, ... }
 ns.DungeonDoors = {
+    [1029741] = { 0.5331, 0.3738, 0.6834, 0.3301, 0.7510, 0.4973 }, [1029742] = { 0.5622, 0.7626, 0.8210, 0.6596 }, [1029743] = { 0.3163, 0.9387, 0.3086, 0.2886 }, [1029744] = { 0.7132, 0.3576 },     -- 검은아귀 요새
     [239] = { 0.4713, 0.6323 }, [240] = { 0.6054, 0.8224 },     -- 혈투의 전장 동쪽: 레스텐드리스 방 동쪽 문
     [236] = { 0.4199, 0.3587, 0.2939, 0.4290 }, [238] = { 0.7672, 0.3984 }, [237] = { 0.5933, 0.3094 },
     [306] = { 0.6681, 0.3295 }, [307] = { 0.6205, 0.2909, 0.2862, 0.3334 }, [308] = { 0.2827, 0.2425 },     -- 스칼로맨스: 성골 보관실 → 소환의 방 → 잔다이스
@@ -1004,6 +1009,15 @@ function ns.DungeonGates(plan)
 end
 -- 그 너머가 어디인지: "2층 · 동쪽 주둔지" (직접 적어 둔 이름 → 가까운 방 이름 → 층 이름)
 local GATENAME = {
+    -- 가라앉은 사원
+    [220001] = { { 0.3984, 0.2831, "석상 복도로 내려가는 계단", "Stairs down to the statue ring" }, { 0.4069, 0.0950, "구덩이로 가는 나선 계단", "Spiral stairs to the pit" }, { 0.4188, 0.4577, "용이 있는 곳으로 뛰어내리기", "Jump down to the dragons" } },
+    [220] = { { 0.4240, 0.4577, "발코니", "Balconies" } },
+    [220003] = { { 0.3984, 0.2831, "입구 · 트롤 복도", "Entrance · troll ring" }, { 0.4069, 0.0950, "입구로 올라가는 나선 계단", "Spiral stairs up to the entrance" } },
+    [1029741] = { { 0.5331, 0.3738, "썩어가는 소굴", "Festering Grotto" }, { 0.6834, 0.3301, "소굴 출구", "Grotto exit" }, { 0.7510, 0.4973, "요새 입구", "Hold entrance" } },
+    [1029742] = { { 0.5622, 0.7626, "소굴 입구", "Grotto entrance" }, { 0.8210, 0.6596, "해골주둥이의 숲", "Bonesnout's Thicket" } },
+    [1029743] = { { 0.3163, 0.9387, "숲으로 나가는 문", "Out to the grove" }, { 0.3086, 0.2886, "장로의 나락", "Depths of the Elders" }, { 0.2886, 0.7531, "뛰어내리는 구덩이", "Jump down here" } },
+    [1029744] = { { 0.7132, 0.3576, "몰락한 숲의 나락", "Depths of the Fallen Grove" }, { 0.5240, 0.8641, "굴의 나락", "Depths of the Burrow" } },
+    [1029745] = { { 0.6475, 0.3158, "뛰어내리는 구멍", "Hole to jump into" } },
     [242] = { { 0.4096, 0.6354, "검은무쇠 대로", "Dark Iron Highway" }, { 0.4417, 0.629, "법의 심판장", "Ring of Law" }, { 0.545, 0.374, "불의군주 인센디우스", "Lord Incendius" } },
     [243] = { { 0.4156, 0.9051, "동쪽 주둔지", "East Garrison" }, { 0.4341, 0.8995, "동쪽 주둔지", "East Garrison" }, { 0.5443, 0.6735, "검은 금고", "The Black Vault" } },
     -- 스칼로맨스 (2026-12-30: 문 · 계단 자리를 미니맵 그림과 층끼리 실제 좌표로 맞춤)
@@ -1079,6 +1093,8 @@ end
 -- 모형 지도: 미니맵 그림을 비스듬히 눕히고 아래로 어두운 그림을 겹쳐 두께를 줘요 · 여러 층은 위아래로 쌓아요
 --   층의 진짜 높이는 자료에 없어서 층 순서와 보기 좋은 간격으로만 놓아요
 local ONEFLOOR = { blackrockdepths = true, lowerblackrock = true }
+-- 층마다 다르게 벌리기 (가장 큰 층 높이의 몇 배 아래): 검은아귀 = 숲 아래 소굴 · 오른쪽에 요새 네 층
+local STACKZ = { sunkentemple = { 0.5, 1.17, 1.93 }, blackmawhold = { 0.5, 1.86, 1.42, 2.5, 2.95, 3.36 } }
 local STACKGAP = { diremaul_east = 0.93 }          -- 위아래 층이 바로 겹치는 던전은 더 벌려요 (동쪽: 정원이 둘레 복도 바로 밑)
 local UPWARD = { shadowfang = true, blackwinglair = true, lowerblackrock = true, upperblackrock = true }          -- 위로 올라가는 던전: 첫 층이 맨 아래
 local function Tier(v, i)
@@ -1120,6 +1136,27 @@ local MODEL = {
               stack = { "dmb_l254_stack", 1083, 497, 3.67315, 1.38189, -1812.27687, -0.82890, 2.20327, -505.15811, 21.923 } },
     [255] = { top = { "dmb_l255_top", 1101, 388, 4.91873, 0.00000, -1933.89013, 0.00000, 4.27941, -1545.56683, 16.930 },
               stack = { "dmb_l255_stack", 1016, 393, 4.24026, 1.59524, -2305.10148, -0.95688, 2.54345, -319.05190, 25.308 } },
+    [1030011] = { top = { "dmb_s1_top", 1120, 626, 1.13329, 0.03914, 2.57752, 0.04009, 1.00217, -39.88193, 9.648 },
+                  big = { "dmb_s1_big", 1589, 592, 1.44167, 0.42751, -59.39295, -0.23949, 1.09557, 37.18143, 16.475 } },
+    [1029741] = { top = { "dmb_b1_top", 1107, 891, 1.69041, -0.10247, -206.65781, 0.12965, 1.77361, -212.03756, 11.323 },
+                  stack = { "dmb_b1_stack", 996, 511, 1.38415, 0.52662, -351.40885, -0.23149, 0.98745, -10.91974, 15.561 } },
+    [1029742] = { top = { "dmb_b2_top", 1120, 635, 1.51820, -0.01768, -161.38496, 0.00498, 1.34782, -122.50991, 11.351 },
+                  stack = { "dmb_b2_stack", 949, 413, 1.20494, 0.44790, -274.64928, -0.26881, 0.73963, 149.83202, 15.599 } },
+    [1029743] = { top = { "dmb_b3_top", 1121, 964, -0.05950, -2.09643, 1359.78337, 1.78593, 0.02116, -111.99271, 11.215 },
+                  stack = { "dmb_b3_stack", 1005, 481, 0.56490, -1.65426, 941.75175, 0.98650, 0.38651, -202.72404, 15.412 } },
+    [1029744] = { top = { "dmb_b4_top", 1116, 981, 0.04701, -2.05644, 1219.72085, 1.91937, 0.06067, -624.88142, 12.702 },
+                  stack = { "dmb_b4_stack", 1007, 473, 0.69505, -1.60902, 648.11087, 1.04036, 0.40094, -464.67987, 17.455 } },
+    [1029745] = { top = { "dmb_b5_top", 1119, 662, 0.11385, -2.03632, 1320.00042, 1.81344, 0.16931, -656.28094, 11.305 },
+                  stack = { "dmb_b5_stack", 909, 495, 0.71172, -1.55585, 686.68368, 0.97053, 0.45670, -404.41885, 15.536 } },
+    [1029746] = { top = { "dmb_b6_top", 1122, 906, -2.62877, 0.59146, 1843.28381, -0.50177, -2.15093, 1497.03613, 10.520 },
+                  stack = { "dmb_b6_stack", 1082, 399, -2.25538, -0.26839, 1903.19382, 0.19598, -1.28108, 539.42931, 14.457 } },
+    -- 가라앉은 사원 모형
+    [220001] = { top = { "dmb_t1_top", 691, 1014, 2.10740, 0.00000, -714.05632, 0.00000, 1.83348, 21.01348, 11.100 },
+                 stack = { "dmb_t1_stack", 666, 618, 1.67020, 0.62835, -690.28375, -0.37691, 1.00184, 215.76046, 15.254 } },
+    [220] = { top = { "dmb_t2_top", 1131, 953, 1.65129, 0.00000, -264.39513, 0.00000, 1.43666, -15.39499, 10.607 },
+                 stack = { "dmb_t2_stack", 991, 566, 1.30872, 0.49236, -322.21321, -0.29533, 0.78501, 175.10855, 14.577 } },
+    [220003] = { top = { "dmb_t3_top", 760, 1003, 2.32749, 0.00000, -787.27515, 0.00000, 2.02497, -33.08267, 12.259 },
+                 stack = { "dmb_t3_stack", 717, 606, 1.84463, 0.69398, -765.05745, -0.41627, 1.10647, 201.90717, 16.848 } },
     [1002295] = { top = { "dmb_u1_top", 974, 1035, 7.28781, 0.00000, -2103.72351, 0.00000, 6.34056, -432.33239, 21.087 },
               stack = { "dmb_u1_stack", 1031, 711, 6.28256, 2.36358, -2058.56859, -1.41775, 3.76848, 300.32536, 31.521 } },
     [1002296] = { top = { "dmb_u2_top", 714, 1003, 5.43227, 0.00000, -1446.10249, 0.00000, 4.72619, -617.83507, 15.179 },
@@ -1144,6 +1181,87 @@ local MODEL = {
 -- 높낮이 (지도 픽셀 네모 · 위쪽 끝 높이 · 아래쪽 끝 높이): 모형에서 올린 만큼 길 · 번호 · 내 자리도 같이 올려요 · 뒤에 적은 네모가 이겨요
 --   높이는 자료에 없어서 지도 그림의 계단 자리를 보고 어림했어요 · up = 올라가는 화살표 (자리 두 점)
 local HILL = {
+    -- 가라앉은 사원 (2026-12-31 · 높이는 어림): 1 둘레 복도 · 발코니 · 입구 · 2 희생의 구덩이 · 3 석상 복도 · 앙금의 구덩이
+    [220001] = {
+        { 484.6, 506.9, -8.3, 8.8, -0.6, -0.6 },
+        { 484.6, 506.9, 8.8, 79.3, -1, -1.4 },
+        { 431.2, 579.5, 79.3, 148.9, -1.4, -1.4 },
+        { 441.9, 467.5, 148.9, 162.6, -1.4, -1.4 },
+        { 390.6, 431.2, 55.8, 119.9, -2, -1.4 },
+        { 579.5, 617.1, 40.8, 124.1, -2, -1.4 },
+        { 375.7, 414.6, 139.1, 190.4, -0.7, -1.4 },
+        { 390.6, 457.3, 94.2, 142.1, -0.7, -0.7 },
+        { 457.3, 485.5, 119.9, 150.6, -0.7, 0, x = 1 },
+        { 424.8, 467.5, 142.1, 179.7, -0.7, -0.7 },
+        { 593.6, 657.7, 109.2, 167.7, -0.7, -0.7 },
+        { 621.4, 644.9, 167.7, 205.3, -0.7, 0 },
+        { 595.8, 617.1, 167.7, 192.5, -0.7, -0.7 },
+        { 570.1, 595.8, 196.8, 224.6, -0.7, -0.7 },
+        { 521.0, 548.7, 455.3, 485.3, 0, -0.7 },
+        { 548.7, 617.1, 470.3, 519.4, -0.7, -0.7 },
+        { 548.7, 589.3, 445.5, 470.3, -0.7, -0.7 },
+        { 360.7, 392.8, 404.1, 440.4, 0, -0.7 },
+        { 345.8, 407.7, 440.4, 500.2, -0.7, -0.7 },
+        { 405.6, 424.8, 425.4, 461.8, -0.7, -0.7 },
+        { 383.4, 411.1, 231.0, 278.0, 0, -0.7 },
+        { 377.8, 399.2, 278.0, 297.2, -0.7, -0.7 },
+        { 594.9, 624.8, 333.5, 376.3, -0.7, 0 },
+        { 610.7, 624.8, 318.6, 333.5, -0.7, -0.7 },
+        { 430.4, 474.8, 196.4, 235.7, -0.7, -0.7 },
+        { 530.8, 575.2, 196.4, 235.7, -0.7, -0.7 },
+        { 367.5, 412.0, 286.1, 325.4, -0.7, -0.7 },
+        { 586.4, 630.8, 286.1, 325.4, -0.7, -0.7 },
+        { 430.4, 474.8, 373.7, 413.0, -0.7, -0.7 },
+        { 530.8, 575.2, 373.7, 413.0, -0.7, -0.7 },
+        slope = true, up = { { 403.4, 184.8, 411.1, 142.1 }, { 459.9, 129.3, 475.2, 146.4 }, { 635.1, 173.3, 629.9, 203.2 }, { 558.1, 488.2, 527.4, 458.3 }, { 373.5, 438.2, 378.7, 405.3 }, { 388.5, 277.1, 405.6, 237.4 }, { 617.1, 335.7, 598.3, 372.9 } },
+    },
+    [220] = {
+        { 484.6, 612.8, 30.1, 79.3, 0.8, 0.8 },
+        { 484.6, 521.0, 79.3, 179.7, 0.8, 0 },
+        slope = true, up = { { 501.7, 171.2, 501.7, 90.0 } },
+    },
+    [220003] = {
+        { 375.7, 420.5, 119.9, 205.3, 0.55, 0.55 },
+        { 420.5, 435.5, 118.6, 162.6, 0.4, 0 },
+        { 553.0, 600.0, 243.8, 286.5, -0.35, -0.35 },
+        { 441.9, 563.7, 243.8, 367.7, -1.5, -1.5 },
+        { 488.9, 518.0, 241.7, 278.8, -0.95, -1.5 },
+        { 482.5, 524.0, 147.6, 241.7, -1, -1 },
+        { 486.8, 516.7, 79.3, 147.6, -0.9, -1 },
+        { 424.8, 516.7, 32.3, 79.3, -0.9, -0.9 },
+        { 392.8, 424.8, 40.8, 124.1, -0.3, -0.3 },
+        { 424.8, 472.7, 79.3, 124.1, -0.6, -0.6 },
+        slope = true, up = { { 503.4, 277.1, 503.4, 243.8 } },
+    },
+    -- 검은아귀 요새 (2026-12-31 · 높이는 어림): 더럽혀진 봉우리 오르막 · 해골주둥이의 숲 · 거수의 홀
+    [1029741] = {
+        { 494.3, 567.0, 382.7, 504.6, 0, 0.35 },
+        { 336.8, 517.6, 514.2, 551.1, 0.65, 0.35, x = 1 },
+        { 309.6, 363.7, 424.4, 525.6, 0.95, 0.65 },
+        { 356.6, 505.5, 408.5, 495.2, 1.05, 1.05 },
+        { 576.5, 751.9, 229.7, 321.8, -0.55, -0.55 },
+        { 603.1, 764.8, 352.6, 536.1, -0.55, -0.55 },
+        { 550.0, 607.9, 368.0, 432.4, 0, -0.55 },
+        { 562.8, 614.8, 435.1, 545.2, -0.55, -0.55 },
+        slope = true, up = { { 526.9, 389.4, 522.8, 494.2 }, { 481.6, 531.5, 377.6, 540.4 }, { 334.8, 523.0, 330.3, 449.2 } },
+    },
+    [1029743] = {
+        { 333.1, 364.8, 271.0, 319.9, -0.8, 0 },
+        { 280.0, 368.5, 177.5, 273.3, -0.8, -0.8 },
+        slope = true, up = { { 350.9, 273.9, 344.4, 312.0 } },
+    },
+    [1029745] = {
+        { 329.2, 461.7, 487.8, 559.4, 0.95, 0.15, x = 1 },
+        slope = true, up = { { 410.2, 500.2, 357.9, 521.5 } },
+    },
+    -- 구체자의 정원 (2026-12-31 · 높이는 어림): 잉걸불 산길 · 섬 다리 · 입구 절벽
+    [1030011] = {
+        { 97.6, 131.4, 393.4, 453.2, 0, 1.1 },
+        { 95.5, 236.1, 454.6, 483.0, 1.1, 1.1 },
+        { 132.7, 237.3, 415.8, 449.0, 1.1, 1.1 },
+        { 730.2, 756.3, 315.8, 358.2, 0.35, 0.35 },
+        slope = true, up = { { 126.4, 399.7, 110.4, 422.1 }, { 108.8, 427.6, 111.5, 449.2 } },
+    },
     -- 혈투의 전장 동쪽 (2026-12-30): 레스텐드리스 · 제브림의 단 · 내려가는 고리 · 알진 원형 비탈 (높이는 어림)
     [239] = {
         { 412.0, 470.7, 293.2, 382.5, 1.5, 1.5 },
@@ -1325,7 +1443,7 @@ local function StackOf(v, key, plan, floor)
     local gap = n > 1 and math.max(own * (pics and (STACKGAP[key] or 0.5) or 0.62), 45) or 0
     local z, bot, top = {}, 1e9, -1e9
     for i = 1, n do
-        z[i] = (up and i or -i) * gap
+        z[i] = STACKZ[key] and pics and -STACKZ[key][i] * own or (up and i or -i) * gap
         bot, top = math.min(bot, loy[i] + z[i]), math.max(top, hiy[i] + z[i])
     end
     local W, H = v:GetSize()
@@ -1423,7 +1541,7 @@ local function Paint(v, key, plan, floor, big)
     local stack
     if big then stack = StackOf(v, key, plan, floor) elseif md then stack = ModelStack(v, floor, md.top, 4, 4) end
     local thick = DB().doverModel ~= false
-    local artSig = table.concat({ key, floor, math.floor(ang * 200), alpha, v:GetWidth(), tostring(stack ~= nil), tostring(thick), tostring(shot) }, ":")
+    local artSig = table.concat({ key, floor, math.floor(ang * 200), alpha, v:GetWidth(), tostring(stack ~= nil), tostring(thick), tostring(shot), tostring(ns.shotLayer) }, ":")
     local keep = v.artSig == artSig
     v.artSig = artSig
     Reset(v, keep)
@@ -1702,6 +1820,8 @@ local function Paint(v, key, plan, floor, big)
 
     for _, s in ipairs(not shot and ns.DungeonSpots[plan.key] or {}) do
         local P = (big or s[1] == floor) and PF(s[1])
+        -- 길에 이미 A · B 로 나온 계단이면 점은 빼요
+        for _, g in ipairs(P and plan.gates or {}) do for j = 1, 2 do local e = g[j]; if e and e[1] == s[1] and math.abs(e[2] - s[2]) + math.abs(e[3] - s[3]) < 0.03 then P = nil end end end
         if P then
             local f = PinOf(v)
             local x, y = P(s[2] * MAP_W, s[3] * MAP_H)
@@ -1711,7 +1831,7 @@ local function Paint(v, key, plan, floor, big)
             f.rim:SetVertexColor(0.1, 0.08, 0.08, 1); f.bg:SetVertexColor(c[1], c[2], c[3], 1)
             f.fs:SetFont(font, 10, ""); f.fs:SetText("")
             f.name:SetFont(font, fs, "OUTLINE"); f.name:SetText(big and Pick(s[4], s[5]) or ""); f.name:SetTextColor(c[1], c[2], c[3])
-            f.name:ClearAllPoints(); f.name:SetPoint("LEFT", f, "RIGHT", 4, 0)
+            f.name:ClearAllPoints(); if s.below then f.name:SetPoint("TOP", f, "BOTTOM", 0, -1) else f.name:SetPoint("LEFT", f, "RIGHT", 4, 0) end
         end
     end
 
@@ -1902,6 +2022,13 @@ local function MoveMouse()
     local ctrl = IsControlKeyDown and IsControlKeyDown() and not shot and true or false
     for _, v in ipairs({ small, large }) do v:EnableMouseWheel(ctrl) end
 end
+function ns.DungeonBigTime(txt)          -- 큰 지도가 떠 있으면 제목 옆에 시간을 적고 true
+    if not (large and large:IsShown()) or shot then return false end
+    local t = large.clock
+    if not t then t = large.pins:CreateFontString(nil, "OVERLAY"); t:SetFont(NUM, 20, "OUTLINE"); t:SetTextColor(1, 1, 1); t:SetPoint("LEFT", large.cap, "RIGHT", 14, 0); large.clock = t end
+    t:SetText(txt)
+    return true
+end
 function ns.DungeonMoveMouse() if small then MoveMouse() end end
 function ns.DungeonMoving() return moving or dragging == small and small ~= nil or false end
 local function PlaceBig()
@@ -1928,14 +2055,15 @@ function ns.DungeonGateAt(v, cx, cy)      -- 누른 자리에 있는 문 · 계�
             local x, y = Q(b[2], b[3])
             local d = math.sqrt((cx - x) ^ 2 + (cy - y) ^ 2) + 8
             if d <= 25 and (not bd or d < bd) then
+                -- (미리 보기에서는 늘 건너편 층으로: 나오는 쪽 계단을 누르면 그대로였던 일 · 2026-12-31)
                 -- 아직 거기까지 안 온 걸로 돼 있으면: 방금 그 계단으로 나온 것 · 이미 지났으면: 건너편으로 되돌아가기
-                best, bd, door = (S.at or 0) < b[4] - 2 and S.manual ~= b[1] and b or { a[1], a[2], a[3], a[4] - 4 }, d, ns.IsDungeonDoor(b[1], b[2] / MAP_W, b[3] / MAP_H) end
+                best, bd, door = not fake and (S.at or 0) < b[4] - 2 and S.manual ~= b[1] and b or { a[1], a[2], a[3], a[4] - 4 }, d, ns.IsDungeonDoor(b[1], b[2] / MAP_W, b[3] / MAP_H) end
         end
     end
     -- 노란 화살표(계단 그림)를 눌러도: 그 계단에서 제일 가까운 층 넘는 자리로 (화살표는 계단 가운데라 길 끝과 떨어져 있어요)
     if not best then
         local u, ud
-        for _, c in ipairs(v.ups or {}) do local d = math.sqrt((cx - c[1]) ^ 2 + (cy - c[2]) ^ 2); if d <= 16 and (not ud or d < ud) then u, ud = c, d end end
+        for _, c in ipairs(v.ups or {}) do local d = math.sqrt((cx - c[1]) ^ 2 + (cy - c[2]) ^ 2); if d <= 16 and (not ud or d < ud) and not (HILL[c[3]] and HILL[c[3]].slope) then u, ud = c, d end end
         if u then
             for i = 1, #S.track - 1 do
                 local a, b = S.track[i], S.track[i + 1]
@@ -1946,7 +2074,7 @@ function ns.DungeonGateAt(v, cx, cy)      -- 누른 자리에 있는 문 · 계�
                     end
                     if b[1] == u[3] then
                         local d = math.sqrt((b[2] - u[4]) ^ 2 + (b[3] - u[5]) ^ 2) + 8
-                        if d <= 110 and (not bd or d < bd) then best, bd, door = (S.at or 0) < b[4] - 2 and S.manual ~= b[1] and b or { a[1], a[2], a[3], a[4] - 4 }, d, false end
+                        if d <= 110 and (not bd or d < bd) then best, bd, door = not fake and (S.at or 0) < b[4] - 2 and S.manual ~= b[1] and b or { a[1], a[2], a[3], a[4] - 4 }, d, false end
                     end
                 end
             end
@@ -2051,6 +2179,7 @@ local function PickInit(v)
         local g, door
         if x then g, door = ns.DungeonGateAt(v, x, y) end
         local id = g and (door and "door" or "stair") or "spot"
+        if not g and x then for _, c in ipairs(v.ups or {}) do if (x - c[1]) ^ 2 + (y - c[2]) ^ 2 <= 256 then id = "arrow" end end end
         if id == tip and GameTooltip:IsOwned(v) then return end
         tip = id
         GameTooltip:SetOwner(v, "ANCHOR_CURSOR")
@@ -2059,7 +2188,11 @@ local function PickInit(v)
             GameTooltip:SetText(fake and T("누르면: 다음 층 보기") or door and T("누르면: 문 지났어요") or T("누르면: 계단 지났어요"), MINT[1], MINT[2], MINT[3])
             if info then GameTooltip:AddLine(Pick(info.ko, info.en), 1, 1, 1) end
         else
-            if fake then GameTooltip:SetText(T("미리 보기 · 계단을 누르면 다음 층"))
+            local arrow
+            for _, c in ipairs(x and v.ups or {}) do if (x - c[1]) ^ 2 + (y - c[2]) ^ 2 <= 256 then arrow = true end end
+            if arrow then GameTooltip:SetText(T("오르막이에요")); GameTooltip:AddLine(T("같은 층이라 눌러도 지도는 그대로예요"), 0.8, 0.75, 0.73, true)
+            elseif fake and byKey[S.key] and #byKey[S.key].floors < 2 then GameTooltip:SetText(T("미리 보기 · 한 층짜리 던전")); GameTooltip:AddLine(T("노란 화살표는 오르막이에요"), 0.8, 0.75, 0.73, true)
+            elseif fake then GameTooltip:SetText(T("미리 보기 · 계단을 누르면 다음 층"))
             else GameTooltip:SetText(T("내가 있는 곳을 누르세요")); GameTooltip:AddLine(T("위치가 어긋났을 때 · 누른 자리로 바로 맞춰요"), 0.8, 0.75, 0.73, true) end
             GameTooltip:AddLine(T("Ctrl + 휠 = 크기 · Shift + 끌기 = 옮기기"), 0.62, 0.57, 0.56, true)
         end
@@ -2170,7 +2303,7 @@ local function BuildViews()
     end)
     -- Esc 로도 닫아요
     if type(UISpecialFrames) == "table" then UISpecialFrames[#UISpecialFrames + 1] = "LeelMap_DungeonOverBig" end
-    large:SetScript("OnHide", function(self) if not self:IsShown() then bigOn = false end end)
+    large:SetScript("OnHide", function(self) if not self:IsShown() then bigOn = false end; if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end end)
     MoveInit(small); MoveInit(large); PickInit(small); PickInit(large); SizeInit(small); SizeInit(large)
     local mk = CreateFrame("Frame"); pcall(mk.RegisterEvent, mk, "MODIFIER_STATE_CHANGED"); mk:SetScript("OnEvent", MoveMouse)
     PlaceSmall()
@@ -2372,6 +2505,7 @@ function _G.LeelMap_OverBig()
     end
     bigOn = not bigOn; sig = nil
     if not failed then pcall(Refresh, 0) end
+    if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end
 end
 function _G.LeelMap_OverFloor(step)
     if not Active() then return end
@@ -2848,6 +2982,32 @@ SlashCmdList.LEELDOVER = function(msg)
             S.floor = nil; sig = nil
         end
     elseif a == "보기" or a == "view" then _G.LeelMap_OverPreview(b ~= "" and (FindKey(b) or "stratholme_ud") or nil)
+    elseif a == "층별" or a == "layers" then
+        -- 세 층이 한 장에 겹친 던전 (가라앉은 사원): 겹치는 순서마다 한 장씩 저절로 찍어요 · 파일 = 게임 폴더의 Screenshots
+        local k = FindKey(b ~= "" and b or "sunkentemple")
+        if not k then Say(T("그런 던전을 못 찾았어요")) return end
+        if ns.shotBusy or InCombatLockdown() then return end
+        local f = byKey[k].floors[1]
+        local mm = D.floors[f] and D.floors[f].mm or D.mini and D.mini[f] or {}
+        local top, i = 0, 0
+        for _, p in ipairs(mm) do top = math.max(top, p[14] or 0) end
+        if previewKey then _G.LeelMap_OverPreview(nil) end
+        _G.LeelMap_OverPreview(k); ShotMode(true); bigOn = true; ns.shotBusy = true
+        local get, set = C_CVar and C_CVar.GetCVar or GetCVar, C_CVar and C_CVar.SetCVar or SetCVar
+        local okf, was = pcall(get, "screenshotFormat"); pcall(set, "screenshotFormat", "png")
+        Say((T("층별 그림 찍기: %d장 · %d초쯤 그대로 두세요")):format(top + 1, (top + 1) * 3 + 2))
+        ns.DungeonOverRefresh()
+        local function Next()
+            if i > top or not shot then
+                ns.shotLayer, ns.shotBusy = nil, nil
+                if okf and was then pcall(set, "screenshotFormat", was) end
+                if shot then ShotMode(false) end
+                bigOn = false; previewKey, fake = nil, nil; Hide(); Say(T("층별 그림 찍기: 다 찍었어요")) return
+            end
+            ns.shotLayer = i; ns.DungeonOverRefresh(); i = i + 1
+            C_Timer.After(1.2, function() pcall(Screenshot) end); C_Timer.After(3, Next)
+        end
+        C_Timer.After(2, Next)          -- 그림이 다 불러와지게 잠깐 기다려요
     elseif a == "그림" or a == "shot" then
         if shot and b == "" then ShotMode(false); bigOn = false; previewKey, fake = nil, nil; Hide(); Say(T("그림 찍기: 끝")) return end
         local k = FindKey(b ~= "" and b or "ragefire")

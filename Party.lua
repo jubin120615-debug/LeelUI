@@ -247,6 +247,17 @@ do
             btn:AddDispelTypeTexture(btn.leelRing, { style = St.PreserveAsset or 3, customDispelColorMap = col })
         end)
         if not ok then btn.leelRing:SetVertexColor(1.00, 0.56, 0.67, 1); btn.leelRing:Show() end          -- 안 되면 예전처럼 분홍 테
+        -- 체력 위 색 막대: 색도 게임이 칠해요
+        local bar = btn.leelBar and btn.leelTints
+        if bar then
+            local okB, errB = pcall(function()
+                local col = {}
+                for t, q in pairs(DISPEL) do col[t] = CreateColor(q[1], q[2], q[3]) end
+                for _, t in ipairs(bar) do btn:AddDispelTypeTexture(t, { style = St.PreserveAsset or 3, customDispelColorMap = col }) end
+            end)
+            if not okB then for _, t in ipairs(bar) do t:SetVertexColor(1.00, 0.56, 0.67, 1) end end
+            if ns.db then ns.db.dspBar = btn.leelBarOk .. " / " .. (okB and "색 됨" or "색 " .. tostring(errB):sub(1, 200)) end
+        end
         -- 키 글자: 종류마다 다른 그림 (파일 이름으로 안 받으면 파일 번호로 한 번 더)
         local slots = ns.PartyDispelSlots and ns.PartyDispelSlots() or {}
         local file = ns.MEDIA .. "pkeys"
@@ -299,7 +310,49 @@ do
         end
         Step()
     end
-    function ns.PartyInitDsp(size, shape)
+    -- 남은 시간만큼 줄어드는 색 막대 (체력 위): 전투 중엔 애드온이 디버프 시간을 못 읽어서 게임이 직접 줄여요 (2026-12-31)
+    local function Bar(btn, f)
+        if not (f and btn.SetDurationBar) then return end
+        local ht = f.hp and f.hp:GetStatusBarTexture()
+        local ok, err = pcall(function()
+            -- 12번 시안: 종류 색이 남은 시간만큼 덮이고 · 끝은 딱 잘리지 않고 스르르 옅어져요
+            --   체력 자리는 진하게 · 깎인 자리는 은은하게 (체력 끝이 계속 보이게) · 마지막까지 아주 옅은 색은 남아요
+            local lv, area = f:GetFrameLevel() + 2, Modern() and f.hp or f
+            local hpm
+            if ht then
+                hpm = btn:CreateMaskTexture(); hpm:SetTexture(ns.WHITE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE"); hpm:SetAllPoints(ht)
+            end
+            btn.leelTints = {}
+            local function Own(t, inHp)
+                if f.mask then t:AddMaskTexture(f.mask) end
+                if inHp and hpm then t:AddMaskTexture(hpm) end
+                btn.leelTints[#btn.leelTints + 1] = t
+            end
+            local base = CreateFrame("Frame", nil, btn); base:SetFrameLevel(lv); base:SetAlpha(0.14); base:SetAllPoints(area)
+            local bt = base:CreateTexture(nil, "ARTWORK"); bt:SetTexture(ns.WHITE); bt:SetAllPoints(); Own(bt)
+            local sb = CreateFrame("StatusBar", nil, btn); sb:SetFrameLevel(lv); sb:SetAlpha(0.42); sb:SetAllPoints(area)
+            sb:SetStatusBarTexture(ns.WHITE); sb:SetMinMaxValues(0, 1); sb:SetValue(1)
+            local fill = sb:GetStatusBarTexture(); Own(fill)
+            -- 옅어지는 끝: 둥근 빛 그림의 오른쪽 절반을 길게 늘여 써요 (막대 끝에 붙어서 같이 움직여요)
+            local function Edge(h, inHp)
+                local t = h:CreateTexture(nil, "ARTWORK"); t:SetTexture(ns.MEDIA .. "soft_glow"); t:SetTexCoord(0.5, 1, 0.49, 0.51)
+                t:SetPoint("TOPLEFT", fill, "TOPRIGHT"); t:SetPoint("BOTTOMLEFT", fill, "BOTTOMRIGHT"); t:SetWidth(46); Own(t, inHp)
+            end
+            Edge(sb)
+            if hpm then
+                local h = CreateFrame("Frame", nil, btn); h:SetFrameLevel(lv); h:SetAlpha(0.72); h:SetAllPoints(area)
+                local t = h:CreateTexture(nil, "ARTWORK"); t:SetTexture(ns.WHITE); t:SetAllPoints(fill); Own(t, true)
+                Edge(h, true)
+            end
+            pcall(sb.EnableMouse, sb, false)
+            btn:SetDurationBar(sb, { interpolation = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate or 0,
+                direction = Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime or 1 })
+            btn.leelBar = sb
+        end)
+        btn.leelBarOk = ok and "막대 됨" or "막대 " .. tostring(err):sub(1, 200)
+        if ok then f.dspBar = true elseif ns.db then ns.db.dspBar = btn.leelBarOk end
+    end
+    function ns.PartyInitDsp(size, shape, f)
         local base = InitAura(size, shape)
         return function(btn)
             base(btn)
@@ -310,6 +363,7 @@ do
             key:SetSize(size * 1.7, size * 0.85); key:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 7, -5)
             btn.leelRing, btn.leelKey = ring, key
             btns[#btns + 1] = btn
+            Bar(btn, f)
             Reg(btn)
         end
     end
@@ -335,7 +389,7 @@ local function AuraBox(f, key, filter, max, size, shape, point, x, y, initFn, ga
             maxFrameCount = max,
             sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Expiration or 0,
             sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal or 0,
-            initializeFrame = (initFn or InitAura)(size, shape),
+            initializeFrame = (initFn or InitAura)(size, shape, f),
             layout = { elementSpacing = gap or 3, elementWidth = size, elementHeight = size },
         })
         cont:SetUnit(f.unit)
@@ -1373,6 +1427,7 @@ local function PaintDsp(f, list, unit)
     for n, sb in ipairs(f.dTms or {}) do
         local e = mine[n]
         if e and n > 1 and mine[1].typ then e = nil end
+        if f.dspGame then e = nil end
         if e then
             local myAll = {}
             for _, d2 in ipairs(defs) do for t in pairs(d2.types) do myAll[t] = true end end
@@ -1534,6 +1589,7 @@ local function UpdateDispel(f)
     end
     if f.debuffs then f.debuffs:SetAlpha(box and 1 or 0) end
     for _, v in ipairs(f.slots or {}) do v:SetAlpha(box and 0 or 1) end
+    f.dspGame = box and f.dspBar or false          -- 게임이 그리는 색 막대가 떠 있으면 옛 막대는 쉬어요 (두 겹으로 겹치지 않게)
     if not UnitExists(u) or f.gone or (ns.db and ns.db.partyDispelFx == false) then
         PaintDsp(f, {}, u); f.defOn = false
     else

@@ -63,7 +63,13 @@ function ns.RouteOf(key)
     local used = {}
     local function Add(s)
         local a = w.at and w.at[s[6]]
-        if a then local c = {}; for k, v in pairs(s) do c[k] = v end; c[2], c[3], c[4] = a[1], a[2], a[3]; s = c end
+        local must = w.must and w.must[s[6]]          -- 우두머리는 선택이지만 그 자리는 꼭 들러야 하는 곳 (구체자의 정원 콘솔 4개)
+        if a or must then
+            local c = {}; for k, v in pairs(s) do c[k] = v end
+            if a then c[2], c[3], c[4] = a[1], a[2], a[3] end
+            if must then c[1], c.opt = "boss", must end
+            s = c
+        end
         r.stops[#r.stops + 1] = s
     end
     for _, n in ipairs(not has and w.orderNo or w.order) do for _, s in ipairs(base.stops) do if s[6] == n and not used[s] then used[s] = true; Add(s); break end end end
@@ -89,7 +95,11 @@ local function RoomHere(key)
         if type(nm) == "string" and nm ~= "" and not (issecretvalue and issecretvalue(nm)) then
             local kn = K(nm)
             for _, r in ipairs(rooms) do
-                if r[1] == nm or r[2] == nm or K(r[1]) == kn or K(r[2]) == kn then return { floor = r[3], u = r[4], v = r[5], name = r[1] } end
+                if r[1] == nm or r[2] == nm or K(r[1]) == kn or K(r[2]) == kn then
+                    local h = { floor = r[3], u = r[4], v = r[5], name = r[1] }
+                    if ns.DungeonRoomFix then ns.DungeonRoomFix(key, h) end
+                    return h
+                end
             end
         end
     end
@@ -225,7 +235,12 @@ local function Run(key)
     local db = DB()
     local r = db.drun
     if not r or r.key ~= key then
-        r = { key = key, t = time(), t0 = time(), done = {}, kt = {} }
+        -- 날개를 잠깐 잘못 알아봐도 (죽고 다시 들어올 때) 기록을 잃지 않게: 하던 판은 옆에 두었다가 그 던전으로 돌아오면 이어요
+        db.runOld = db.runOld or {}
+        if r then db.runOld[r.key] = (next(r.done or {}) or r.go) and r or nil end
+        local o = db.runOld[key]; db.runOld[key] = nil
+        if o and not o.stale and time() - (o.t or 0) < 30 * 60 then r = o
+        else r = { key = key, t = time(), t0 = time(), done = {}, kt = {} } end
         db.drun = r
     end
     return r
@@ -252,7 +267,20 @@ end
 -- 다음 차례: 경로 순서대로가 기본이지만, 순서를 건너뛰어 잡고 있으면 (거꾸로 도는 파티 등)
 --   마지막으로 잡은 우두머리에서 가장 가까운 남은 우두머리 (같은 층 먼저)
 --   직팟: 건너뛰기로 한 우두머리는 없는 셈 쳐요
-local function Skipped(key, bs) local a = DB().skip; a = a and key and a[key]; return (a and a[bs[6]]) and true or false end
+--   콘솔만 채우고 우두머리는 안 잡은 곳 (opt): 뒤 우두머리를 둘 잡았거나 마지막을 잡았으면 지나간 걸로 쳐요 · hand = 손으로 건너뛴 것만
+local function Skipped(key, bs, hand)
+    local a = DB().skip; a = a and key and a[key]
+    if a and a[bs[6]] then return true end
+    local run = DB().drun
+    if hand or not bs.opt or not run or run.key ~= key or StopDone(run, bs) then return false end
+    local on, n, last = false, 0, nil
+    for _, s in ipairs(ns.RouteOf(key).stops) do
+        if s == bs then on = true
+        elseif on and s[1] == "boss" and not (bs.opt == "troll" and s.opt) then last = s; if StopDone(run, s) then n = n + 1 end end
+    end
+    if bs.opt == "troll" then return n > 0 end          -- 트롤 여섯은 꼭 잡아야 해요: 잠말란을 잡았으면 다 잡은 셈
+    return n >= 2 or (last and StopDone(run, last)) and true or false
+end
 local function NextBoss(run, bosses)
     -- 순서와 다르게 먼저 싸우고 있으면 (스트라솔름 후문 2번부터 …) 그 우두머리가 지금 차례예요 · 전멸해도 2분은 그대로
     local ft = ns.DungeonFight or ns.DungeonFought
@@ -332,7 +360,12 @@ local function SawUnit(u)
     local ok, nm = pcall(UnitName, u)
     if not ok or type(nm) ~= "string" or (issecretvalue and issecretvalue(nm)) then return end
     local key = CurrentKey()
-    if key then Saw(StopByName(key, nm) or OtherWing(key, nm)) end
+    if not key then return end
+    local st = StopByName(key, nm) or OtherWing(key, nm)
+    -- 멀리서 파티의 대상을 따라 잡은 거면 (안 보이는 거리): 근처가 아니에요
+    local okV, vis = pcall(UnitIsVisible, u)
+    if okV and vis == false then return end
+    Saw(st)
 end
 do
     local pe = CreateFrame("Frame")
@@ -374,6 +407,62 @@ do
     end)
 end
 function ns.DungeonSeen() return seen end
+-- 게임이 우두머리 전투로 안 알려 주는 작은 우두머리 (가라앉은 사원 트롤 여섯): 이름표가 죽은 걸 보거나, 싸우던 이름표가 사라지고 싸움이 끝나면 잡은 걸로 적어요
+do
+    local plate, gone, t = {}, {}, 0
+    local function Read(fn, u) local ok, v = pcall(fn, u); if ok and not (issecretvalue and issecretvalue(v)) then return v end end
+    local function Troll(u)
+        local key = CurrentKey()
+        local route = key and D.ways and D.ways[key] and ns.RouteOf(key)
+        if not route then return end
+        local nm = Read(UnitName, u)
+        if type(nm) ~= "string" then return end
+        nm = NameKey(nm)
+        for _, s in ipairs(route.stops) do if s.opt == "troll" and (NameKey(s[5]) == nm or NameKey(s[6]) == nm) then return s, key end end
+    end
+    local function Kill(s)
+        local key = CurrentKey()
+        if key and not StopDone(Run(key), s) and ns.DungeonKilled then ns.DungeonKilled(key, s[9][1]) end
+    end
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do pcall(f.RegisterEvent, f, e) end
+    f:SetScript("OnEvent", function(_, e, u)
+        if e == "NAME_PLATE_UNIT_ADDED" then
+            local s = Troll(u)
+            plate[u] = s and { s = s } or nil
+            if s then gone[s[6]] = nil end
+        elseif e == "NAME_PLATE_UNIT_REMOVED" then
+            local p = plate[u]; plate[u] = nil
+            if not p then return end
+            if Read(UnitIsDead, u) == true then Kill(p.s) elseif p.hot then gone[p.s[6]] = { s = p.s, t = GetTime() } end
+        elseif e == "PLAYER_REGEN_DISABLED" then gone = {}
+        elseif e == "PLAYER_REGEN_ENABLED" then
+            if Read(UnitIsDeadOrGhost, "player") ~= false then gone = {} return end
+            for _, g in pairs(gone) do Kill(g.s) end
+            gone = {}
+        else plate, gone = {}, {} end
+    end)
+    f:SetScript("OnUpdate", function(_, el)
+        t = t + el
+        if t < 0.3 then return end
+        t = 0
+        if not next(plate) then return end
+        for u, p in pairs(plate) do
+            if Read(UnitIsDead, u) == true then plate[u] = nil; Kill(p.s) return end
+            if Read(UnitAffectingCombat, u) == true and Read(UnitAffectingCombat, "player") then p.hot = true end
+        end
+    end)
+end
+-- 가라앉은 사원: 발코니도 아래 큰 방도 이름이 「희생의 구덩이」라서, 트롤이 남았으면 위층으로 봐요
+function ns.DungeonRoomFix(key, h)
+    if key ~= "sunkentemple" then return end
+    local run = Run(key)
+    if h.floor == 220 and h.name ~= "희생의 구덩이" then run.low = true elseif h.floor ~= 220 then run.low = nil end
+    if h.name ~= "희생의 구덩이" or run.low then return end
+    for _, s in ipairs(ns.RouteOf(key).stops) do
+        if s.opt == "troll" and not StopDone(run, s) and not Skipped(key, s) then h.floor = s[2]; return end
+    end
+end
 
 ----------------------------------------------------------------------
 -- 화면
@@ -467,6 +556,21 @@ end
 local function Place(f, x, y) f:SetPoint("CENTER", cv, "TOPLEFT", x * MAP_W, -y * MAP_H) end
 
 -- 지도 그림
+-- 미니맵 조각 그림 넣기 · 기울어진 조각은 네모 밖으로 나간 자리를 비워요 (안 그러면 가장자리 색이 늘어나 옆 조각을 덮어요)
+function ns.TileArt(t, p)
+    local out
+    for i = 6, 13 do if p[i] < -0.001 or p[i] > 1.001 then out = true break end end
+    local wrap = out and "CLAMPTOBLACKADDITIVE" or "CLAMP"
+    t:SetTexture(p[1], wrap, wrap)
+    if out then -- 반 칸만큼 안쪽을 찍어 이음매의 가는 검은 선을 없애요
+        local e = 1 / 512
+        local function k(x) return e + x * (1 - 2 * e) end
+        t:SetTexCoord(k(p[6]), k(p[7]), k(p[8]), k(p[9]), k(p[10]), k(p[11]), k(p[12]), k(p[13]))
+        return
+    end
+    t:SetTexCoord(p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13])
+end
+
 local function DrawArt(floor)
     local info = D.floors[floor]
     V.noArt:Hide()
@@ -484,10 +588,9 @@ local function DrawArt(floor)
     elseif info and info.mm then
         for _, p in ipairs(info.mm) do
             local t = Tex("BACKGROUND", math.max(-7, math.min(7, (p[14] or 0) + 1)))
-            t:SetTexture(p[1])
+            ns.TileArt(t, p)
             t:SetSize(p[4], p[5])
             t:SetPoint("TOPLEFT", cv, "TOPLEFT", p[2], -p[3])
-            t:SetTexCoord(p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13])
         end
     else
         V.noArt:Show()
@@ -646,7 +749,8 @@ local function TipStop(self)
     GameTooltip:SetText((self.num and (self.num .. " · ") or "") .. Pick(s[5], s[6]), ACC[1], ACC[2], ACC[3])
     local note = Pick(s[7], s[8])
     if note and note ~= "" then GameTooltip:AddLine(note, 1, 1, 1, true) end
-    if s[1] == "optional" then GameTooltip:AddLine(T("선택 · 안 잡아도 돼요"), 0.7, 0.7, 0.7)
+    if s.opt then GameTooltip:AddLine(s.opt == "console" and T("콘솔은 꼭 채워요 · 우두머리는 건너뛰어도 돼요") or s.opt == "troll" and T("여섯을 다 잡아야 잠말란의 방이 열려요") or T("선택 · 안 잡아도 돼요"), 0.7, 0.7, 0.7)
+    elseif s[1] == "optional" then GameTooltip:AddLine(T("선택 · 안 잡아도 돼요"), 0.7, 0.7, 0.7)
     elseif s[1] == "rare" then GameTooltip:AddLine(T("희귀 · 있을 때만"), 0.7, 0.7, 0.7) end
     -- 르엘 BiS: 내게 좋은 드랍
     if self.drops and #self.drops > 0 then
@@ -1229,7 +1333,7 @@ local function Update(opening)
         if here then floor = here.floor end
         if not floor then
             local mid = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-            if mid and not (issecretvalue and issecretvalue(mid)) and InList(dg.floors, mid) then floor = mid end
+            if mid and not (issecretvalue and issecretvalue(mid)) and InList(dg.floors, mid) and not (D.floors[mid] and D.floors[mid].split) then floor = mid end
         end
         if not floor then
             local run = Run(key)
@@ -1341,7 +1445,7 @@ local function UpdateUPF()
     upf:SetFrameLevel(V.pinLayer:GetFrameLevel() + 31)
     if upfFloor ~= cur.floor then
         upfFloor = cur.floor
-        pcall(upf.SetUiMapID, upf, cur.floor)
+        pcall(upf.SetUiMapID, upf, D.floors[cur.floor] and D.floors[cur.floor].ui or cur.floor)
         if upf.SetNeedsFullUpdate then pcall(upf.SetNeedsFullUpdate, upf) end
     end
     upf:Show()
@@ -2053,6 +2157,9 @@ function ns.DungeonCardPaint()
     if not card then CardBuild() end
     local run = Run(key)
     run.t0 = run.t0 or time()
+    -- 시계는 첫 전투부터 (run.go) · 그 전에는 0:00 에서 기다려요
+    local wait = not pv and not run.go and not next(run.done)
+    if wait then run.t0 = time() end
     run.t = time()   -- 던전 안에 있는 동안 「마지막으로 본 때」
     card.key = key
     local nextIdx = NextBoss(run, bosses)
@@ -2087,7 +2194,7 @@ function ns.DungeonCardPaint()
     card.name:SetText(jump and T("안마당으로 뛰어내려서 왼쪽 문으로") or Pick(dg.ko, dg.en) .. (no and "  " .. (T("%d층")):format(no) or ""))
     if jump then card.name:SetTextColor(0.47, 1, 0.78) else card.name:SetTextColor(ACC[1], ACC[2], ACC[3]) end
     card.clock:SetText(Clock(all)); card.count:SetText(doneN .. " / " .. #rest)
-    if fin then card.clock:SetTextColor(0.62, 0.89, 0.75) else card.clock:SetTextColor(1, 1, 1) end
+    if fin then card.clock:SetTextColor(0.62, 0.89, 0.75) elseif wait then card.clock:SetTextColor(0.62, 0.57, 0.57) else card.clock:SetTextColor(1, 1, 1) end
     card.bg:SetShown(open); card.hd:EnableMouse(open)
     local W = dock and math.max(200, math.min(290, dock:GetWidth() - 14)) or 180
     card.bar0:SetWidth(W); card.bar:SetWidth(math.max(1, W * doneN / math.max(1, #rest)))
@@ -2203,7 +2310,9 @@ function ns.DungeonCardPaint()
     end
     card:SetWidth(open and W or math.max(200, W))
     card:SetHeight(-y)
-    card:Show()
+    -- 큰 지도를 띄운 동안: 카드가 층 이름을 가려서 잠깐 숨기고, 시간만 큰 지도 제목 옆에 적어요
+    local big = ns.DungeonBigTime and ns.DungeonBigTime(Clock(all))
+    card:SetShown(not big or card.open or card.moving or false)
     DodgeCard()
 end
 C_Timer.NewTicker(1, function() local ok = pcall(ns.DungeonCardPaint); if not ok and card then card:Hide() end end)
@@ -2546,9 +2655,17 @@ end)
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
-C_Timer.NewTicker(3, OutsideMark)
+-- 던전 밖에 유령으로 있으면: 어느 판에서 죽었는지 적어 둬요
+function ns.GhostMark()
+    if IsInInstance() then return end
+    local r = DB().drun
+    local ok, dead = pcall(UnitIsDeadOrGhost, "player")
+    if ok and dead == true and r and not r.stale and time() - (r.t or 0) < 30 * 60 then DB().ghost = { key = r.key, t = time() } end
+end
+C_Timer.NewTicker(3, function() OutsideMark(); ns.GhostMark() end)
 ev:RegisterEvent("ENCOUNTER_END")
 ev:RegisterEvent("BOSS_KILL")
+ev:RegisterEvent("PLAYER_REGEN_DISABLED"); ev:RegisterEvent("ENCOUNTER_START")          -- 첫 전투 = 시계 시작
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("ZONE_CHANGED_INDOORS")
 ev:RegisterEvent("ZONE_CHANGED")
@@ -2560,11 +2677,37 @@ do
     local t = _G.INSTANCE_RESET_SUCCESS
     if type(t) == "string" then resetPat = "^" .. t:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", ".+") .. "$" end
 end
+function ns.DungeonKilled(key, id)
+    local run = Run(key)
+    run.done[id] = true; run.t = time()
+    run.lastEnc, run.lastT = id, time()   -- 「지금 여기쯤」: 마지막으로 잡은 우두머리 자리에서 다음으로
+    run.kt = run.kt or {}; if not run.kt[id] then run.kt[id] = time() end
+    if V and V:IsShown() then Paint() end
+    if ns.DungeonKillToast then pcall(ns.DungeonKillToast, key, id) end
+    if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end
+end
 ev:SetScript("OnEvent", function(_, e, a1, _, _, _, a5)
+    if e == "PLAYER_REGEN_DISABLED" or e == "ENCOUNTER_START" then
+        local key = IsInInstance() and CurrentKey()
+        local r = key and Run(key)
+        if r and not r.go then
+            r.go = true
+            if not next(r.done) then r.t0 = time(); if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end end
+        end
+        return
+    end
     ckT = 0   -- 지역이 바뀌면 지금 던전을 다시 찾아요
     if e == "PLAYER_ENTERING_WORLD" or e == "ZONE_CHANGED" or e == "ZONE_CHANGED_INDOORS" then
-        if not IsInInstance() then DB().wingPick = nil; DB().enterT = nil; OutsideMark()
-        elseif e == "PLAYER_ENTERING_WORLD" and not DB().enterT then DB().enterT = time() end
+        if not IsInInstance() then DB().wingPick = nil; DB().enterT = nil; OutsideMark(); ns.GhostMark()
+        elseif e == "PLAYER_ENTERING_WORLD" and not DB().enterT then
+            DB().enterT = time()
+            -- 죽어서 나갔다 돌아온 거면: 하던 날개 그대로 (정비용에서 죽고 왔는데 정문으로 알던 일 · 2026-12-31)
+            local g, inst = DB().ghost, select(8, GetInstanceInfo())
+            DB().ghost = nil
+            if g and time() - (g.t or 0) < 30 * 60 and not (issecretvalue and issecretvalue(inst)) then
+                for _, d in ipairs(Data() and D.dungeons or {}) do if d.key == g.key and d.inst == inst and not DB().wingPick then DB().wingPick = { key = g.key, inst = inst } end end
+            end
+        end
     end
     if e == "PLAYER_LOGIN" then
         if ns.ApplyOpenMapDungeons then ns.ApplyOpenMapDungeons() end
@@ -2584,20 +2727,14 @@ ev:SetScript("OnEvent", function(_, e, a1, _, _, _, a5)
         local ok = (e == "BOSS_KILL") or (a5 == 1)
         if not ok or not id or (issecretvalue and issecretvalue(id)) then return end
         local key = CurrentKey()
-        if not key then return end
-        local run = Run(key)
-        run.done[id] = true; run.t = time()
-        run.lastEnc, run.lastT = id, time()   -- 「지금 여기쯤」: 마지막으로 잡은 우두머리 자리에서 다음으로
-        run.kt = run.kt or {}; if not run.kt[id] then run.kt[id] = time() end
-        if V and V:IsShown() then Paint() end
-        if ns.DungeonKillToast then pcall(ns.DungeonKillToast, key, id) end
-        if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end
+        if key then ns.DungeonKilled(key, id) end
     elseif e == "GROUP_LEFT" then
         -- 파티를 떠나면 그 판은 끝: 다음에 들어가면 새 판 (같은 던전이어도)
         if DB().drun then DB().drun.stale = true end
+        DB().runOld, DB().ghost = nil, nil
     elseif e == "CHAT_MSG_SYSTEM" then
         if resetPat and type(a1) == "string" and not (issecretvalue and issecretvalue(a1)) and a1:find(resetPat) then
-            DB().drun = nil
+            DB().drun, DB().runOld, DB().ghost = nil, nil, nil
             if V and V:IsShown() then Paint() end
         end
     elseif e == "PLAYER_ENTERING_WORLD" then
@@ -2606,10 +2743,10 @@ ev:SetScript("OnEvent", function(_, e, a1, _, _, _, a5)
         if key then
             local r = DB().drun
             -- 던전 밖에 30분 넘게 있었으면 새 판 (던전 안에 있는 동안은 진행 카드가 1초마다 r.t 를 새로 적어요)
-            if r and (r.key ~= key or r.stale or (time() - (r.t or 0)) > 30 * 60) then DB().drun = nil end
+            if r and (r.stale or (time() - (r.t or 0)) > 30 * 60) then DB().drun = nil end          -- 다른 던전이면 Run 이 옆에 치워 둬요
             local rr = Run(key)
-            -- 아직 아무도 안 잡았으면 시계는 지금부터
-            if not next(rr.done) then rr.t0 = time() end
+            -- 아직 싸우지 않았으면 시계는 멈춰 있어요 (첫 전투부터)
+            if not next(rr.done) and not rr.go then rr.t0 = time() end
             rr.t = time(); rr.t0 = rr.t0 or time(); rr.kt = rr.kt or {}
         end
     else

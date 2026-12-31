@@ -420,6 +420,7 @@ local RSRC = {
     [11610] = { "blackrockdepths", "그리즐" }, [11612] = { "blackrockdepths", "리블리 스크류스피곳" },
 }
 local RANGES = { { 1, 25000 }, { 180000, 280000 } }
+SR.ALIAS = { [13335] = "남작마 남작 말 탈것 리븐데어 죽음마 죽마" }
 function SR.Key(t) return (t:lower():gsub("[%s%p]+", "")) end
 function SR.Cho(t)
     local out, i, n = {}, 1, #t
@@ -450,6 +451,7 @@ function SR.Put(id, n)
     end
     if SR.Bad(n) then SR.name[id] = ""; return end
     local k = SR.Key(n)
+    if SR.ALIAS[id] then k = k .. SR.Key(L(SR.ALIAS[id])) end          -- 별명으로도 찾아요
     SR.name[id] = k; SR.cho[id] = SR.Cho(k); SR.fresh = true
 end
 function SR.Start()
