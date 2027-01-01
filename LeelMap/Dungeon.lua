@@ -261,7 +261,8 @@ end
 local function LastBoss(run, bosses)
     if not run.lastEnc then return end
     for i, bs in ipairs(bosses) do
-        if bs[9] then for _, e in ipairs(bs[9]) do if e == run.lastEnc then return bs, i end end end
+        if bs[9] then for _, e in ipairs(bs[9]) do if e == run.lastEnc then return bs, i end end
+        elseif run.lastEnc == "s:" .. bs[5] then return bs, i end
     end
 end
 -- 다음 차례: 경로 순서대로가 기본이지만, 순서를 건너뛰어 잡고 있으면 (거꾸로 도는 파티 등)
@@ -276,9 +277,9 @@ local function Skipped(key, bs, hand)
     local on, n, last = false, 0, nil
     for _, s in ipairs(ns.RouteOf(key).stops) do
         if s == bs then on = true
-        elseif on and s[1] == "boss" and not (bs.opt == "troll" and s.opt) then last = s; if StopDone(run, s) then n = n + 1 end end
+        elseif on and s[1] == "boss" and not (bs.opt ~= "console" and bs.opt ~= true and s.opt) then last = s; if StopDone(run, s) then n = n + 1 end end
     end
-    if bs.opt == "troll" then return n > 0 end          -- 트롤 여섯은 꼭 잡아야 해요: 잠말란을 잡았으면 다 잡은 셈
+    if bs.opt == "troll" or bs.opt == "kill" or bs.opt == "pass" then return n > 0 end          -- 트롤 여섯은 꼭 잡아야 해요: 잠말란을 잡았으면 다 잡은 셈
     return n >= 2 or (last and StopDone(run, last)) and true or false
 end
 local function NextBoss(run, bosses)
@@ -410,19 +411,20 @@ function ns.DungeonSeen() return seen end
 -- 게임이 우두머리 전투로 안 알려 주는 작은 우두머리 (가라앉은 사원 트롤 여섯): 이름표가 죽은 걸 보거나, 싸우던 이름표가 사라지고 싸움이 끝나면 잡은 걸로 적어요
 do
     local plate, gone, t = {}, {}, 0
+    local NPC = { [264773] = "Bossman Toof" }
     local function Read(fn, u) local ok, v = pcall(fn, u); if ok and not (issecretvalue and issecretvalue(v)) then return v end end
     local function Troll(u)
         local key = CurrentKey()
         local route = key and D.ways and D.ways[key] and ns.RouteOf(key)
         if not route then return end
-        local nm = Read(UnitName, u)
-        if type(nm) ~= "string" then return end
-        nm = NameKey(nm)
-        for _, s in ipairs(route.stops) do if s.opt == "troll" and (NameKey(s[5]) == nm or NameKey(s[6]) == nm) then return s, key end end
+        local nm, guid = Read(UnitName, u), Read(UnitGUID, u)
+        nm = type(nm) == "string" and NameKey(nm) or nil
+        local who = type(guid) == "string" and NPC[tonumber((select(6, strsplit("-", guid)))) or 0]          -- 한국어 이름을 모르는 우두머리는 몬스터 번호로
+        for _, s in ipairs(route.stops) do if (s.opt == "troll" or s.opt == "kill") and (who == s[6] or nm and (NameKey(s[5]) == nm or NameKey(s[6]) == nm)) then return s, key end end
     end
     local function Kill(s)
         local key = CurrentKey()
-        if key and not StopDone(Run(key), s) and ns.DungeonKilled then ns.DungeonKilled(key, s[9][1]) end
+        if key and not StopDone(Run(key), s) and ns.DungeonKilled then ns.DungeonKilled(key, s[9] and s[9][1] or "s:" .. s[5]) end
     end
     local f = CreateFrame("Frame")
     for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do pcall(f.RegisterEvent, f, e) end
@@ -454,7 +456,28 @@ do
     end)
 end
 -- 가라앉은 사원: 발코니도 아래 큰 방도 이름이 「희생의 구덩이」라서, 트롤이 남았으면 위층으로 봐요
+-- 마라우돈: 어느 입구로 들어왔는지 첫 방 이름으로 알아서 맞는 길로 바꿔요 (판마다 한 번 · 아직 아무도 안 잡았을 때만)
+ns.WAYDOOR = { gnomeregan = { ["기계공학 연구소"] = "back" }, uldaman = { ["메아리 동굴"] = "back" }, maraudon = { ["썩은포자 동굴"] = "all", ["악의 동굴"] = "purple", ["대지노래 폭포"] = "princess" } }
 function ns.DungeonRoomFix(key, h)
+    local wd = ns.WAYDOOR[key]
+    local id = wd and wd[h.name]
+    if id then
+        local r = Run(key)
+        if not r.wayDoor and not next(r.done) and not (ns.DungeonPreview and ns.DungeonPreview()) then
+            r.wayDoor = id
+            local w = ns.WayOf(key)
+            if w and w.id ~= id then
+                C_Timer.After(0, function()
+                    local hit
+                    for _, x in ipairs(D.ways[key]) do if x.id == id and x.ko then hit = x end end
+                    ns.DungeonWaySet(key, hit)
+                    if not hit then ns.DungeonWayAll(key) end
+                    ns.DungeonWayTouch(); if ns.DungeonOverRefresh then ns.DungeonOverRefresh() end
+                    print("|cfff2b3c2[" .. T("르엘 지도") .. "]|r " .. (T("들어온 입구에 맞춰 길을 바꿨어요: %s")):format(T(hit and hit.ko or "전부")))
+                end)
+            end
+        end
+    end
     if key ~= "sunkentemple" then return end
     local run = Run(key)
     if h.floor == 220 and h.name ~= "희생의 구덩이" then run.low = true elseif h.floor ~= 220 then run.low = nil end
@@ -749,7 +772,7 @@ local function TipStop(self)
     GameTooltip:SetText((self.num and (self.num .. " · ") or "") .. Pick(s[5], s[6]), ACC[1], ACC[2], ACC[3])
     local note = Pick(s[7], s[8])
     if note and note ~= "" then GameTooltip:AddLine(note, 1, 1, 1, true) end
-    if s.opt then GameTooltip:AddLine(s.opt == "console" and T("콘솔은 꼭 채워요 · 우두머리는 건너뛰어도 돼요") or s.opt == "troll" and T("여섯을 다 잡아야 잠말란의 방이 열려요") or T("선택 · 안 잡아도 돼요"), 0.7, 0.7, 0.7)
+    if s.opt then GameTooltip:AddLine(s.opt == "console" and T("콘솔은 꼭 채워요 · 우두머리는 건너뛰어도 돼요") or s.opt == "troll" and T("여섯을 다 잡아야 잠말란의 방이 열려요") or s.opt == "kill" and T("게임이 안 알려 줘서 이름표로 확인해요 · 안 되면 직접 체크해 주세요") or T("선택 · 안 잡아도 돼요"), 0.7, 0.7, 0.7)
     elseif s[1] == "optional" then GameTooltip:AddLine(T("선택 · 안 잡아도 돼요"), 0.7, 0.7, 0.7)
     elseif s[1] == "rare" then GameTooltip:AddLine(T("희귀 · 있을 때만"), 0.7, 0.7, 0.7) end
     -- 르엘 BiS: 내게 좋은 드랍
