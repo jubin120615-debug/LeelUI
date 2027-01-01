@@ -106,7 +106,7 @@ local function Web(key)
                 local id = Node(f, u, v)
                 N[id].up = up
                 if prev and N[prev].up and not up and N[prev][1] == f then E[prev][#E[prev] + 1] = { id, Dist(prev, id) }      -- 뛰어내리기: 다시 못 올라가요
-                elseif prev and ns.OneWay(key, N[prev][1], j > 1 and pts[j - 2] or N[prev][2], j > 1 and pts[j - 1] or N[prev][3], f, pts[j], pts[j + 1]) then E[prev][#E[prev] + 1] = { id, math.max(N[prev][1] ~= f and 5 or 0, Dist(prev, id)) }
+                elseif prev and ns.OneWay(key, N[prev][1], j > 1 and pts[j - 2] or N[prev][2], j > 1 and pts[j - 1] or N[prev][3], f, pts[j], pts[j + 1]) then N[id].ow = q < n or nil; E[prev][#E[prev] + 1] = { id, math.max(N[prev][1] ~= f and 5 or 0, Dist(prev, id)) }
                 elseif prev then Join(prev, id, N[prev][1] ~= f and 5 or nil) end
                 prev = id
             end
@@ -123,7 +123,7 @@ local function Web(key)
     for i, n in ipairs(N) do
         local cx, cy = math.floor(n[4] / 6.5), math.floor(n[5] / 6.5)
         for ax = cx - 1, cx + 1 do for ay = cy - 1, cy + 1 do
-            for _, o in ipairs(cell[n[1] .. ":" .. ax .. ":" .. ay] or {}) do if o < i - 1 and N[o].up == N[i].up and Dist(i, o) < 6.5 then Join(i, o) end end
+            for _, o in ipairs(cell[n[1] .. ":" .. ax .. ":" .. ay] or {}) do if o < i - 1 and not N[o].ow and not N[i].ow and N[o].up == N[i].up and Dist(i, o) < 6.5 then Join(i, o) end end
         end end
         local k = n[1] .. ":" .. cx .. ":" .. cy
         cell[k] = cell[k] or {}; table.insert(cell[k], i)
@@ -1013,7 +1013,8 @@ ns.DungeonSpots = {
         { 253, 0.4165, 0.4930, "좁은 턱 끝에서 한 번 더 뛰기", "Off the end of the ledge, drop again", step = "jump", easy = true, to = { 0.4165, 0.5110 }, fall = true },
         { 251, 0.5372, 0.6694, "촛불 턱 올라가서 뛰어내리기", "Up on the candle sill, jump down", step = "jump", easy = true, to = { 0.5285, 0.6691 }, fall = true },
         { 251, 0.6114, 0.7171, "좁은 돌길 위로 쭉 · 양옆은 구덩이", "Stay on the narrow beam, pits on both sides", step = "go", easy = true },
-        { 254, 0.3808, 0.6990, "나무 다리 건너기", "Cross the wooden bridge", step = "go", easy = true },
+        { 254, 0.3850, 0.7145, "오크들 있는 큰 방으로", "Into the large orc room", step = "go", easy = true, tgt = "Overlord Wyrmthalak" },
+        { 254, 0.3700, 0.6420, "나무 다리 건너기", "Cross the wooden bridge", step = "go", easy = true, aside = true },
         { 255, 0.5560, 0.6320, "큰 방에서 오른쪽으로 빙 돌기", "Around the right side of the chamber", step = "go", easy = true, tgt = "Overlord Wyrmthalak" },
         { 255, 0.5870, 0.5960, "무너진 돌 비탈로 올라가기", "Up the fallen stone ramp", step = "go", easy = true, tgt = "Overlord Wyrmthalak" },
         { 255, 0.5604, 0.5665, "단 아래로 뛰어내리기", "Jump down off the platform", step = "jump", easy = true, to = { 0.5607, 0.5876 }, tgt = "Highlord Omokk" },
@@ -2593,6 +2594,9 @@ local function ModelOf(floor)
     end
     return known[floor] and m or nil
 end
+-- 모형 그림 한 장과 그 위의 점 (단독 지도 애드온의 창이 써요)
+function ns.ModelArt(f) local m = MODEL[f]; return m and (m.big or m.stack) end
+function ns.ModelXY(f, g, x, y) return g[4] * x + g[5] * y + g[6], g[7] * x + g[8] * y + g[9] - (HILL[f] and g[10] and HillAt(f, x, y) * g[10] or 0) end
 local function ModelStack(v, floor, g, mw, mh)
     local W, H = v:GetSize()
     local k = math.min((W - mw) / g[2], (H - mh) / g[3])
@@ -2758,7 +2762,7 @@ function ns.EasyText(s)
 end
 -- 아래층을 지금 층 그림에 같이 그려 둔 자리: 두 층으로 나누지 않고 한 그림에서 화살표로 · [던전] = { { 위층, 아래층, u, v, 글, 영어 } }
 ns.EASYFLAT = { lowerblackrock = { { 253, 250, 0.479, 0.5165, "왼쪽으로 꺾어 턱 끝에서 맨 아래로", "Turn left, drop off the end to the bottom" }, { 251, 250, 0.5255, 0.669, "벽 끝에서 한 번 더 뛰어내리기", "Off the wall, drop again" } } }
-ns.EASYNAME = { lowerblackrock = { { 253, 0.4560, 0.4880, "용암", "Lava", 1 }, { 253, 0.4975, 0.4880, "맨 아래층", "Bottom floor" }, { 253, 0.4335, 0.6360, "바위", "Rock" }, { 253, 0.4440, 0.5850, "오우거", "Ogres", 1 }, { 251, 0.6180, 0.7420, "거미 구덩이", "Spider pit", 1 }, { 251, 0.5440, 0.6560, "촛불", "Candles" }, { 254, 0.4000, 0.6990, "나무 다리", "Bridge" },
+ns.EASYNAME = { lowerblackrock = { { 253, 0.4560, 0.4880, "용암", "Lava", 1 }, { 253, 0.4975, 0.4880, "맨 아래층", "Bottom floor" }, { 253, 0.4335, 0.6360, "바위", "Rock" }, { 253, 0.4440, 0.5850, "오우거", "Ogres", 1 }, { 251, 0.6180, 0.7420, "거미 구덩이", "Spider pit", 1 }, { 251, 0.5440, 0.6560, "촛불", "Candles" }, { 254, 0.3905, 0.6320, "나무 다리", "Bridge" },
     { 255, 0.5690, 0.6130, "무너진 돌", "Rubble", 1 }, { 255, 0.5960, 0.5800, "돌 비탈", "Stone ramp" } } }
 function ns.EasyFlat(key, m)
     for _, q in ipairs(ns.EASYFLAT[key] or {}) do
@@ -2810,7 +2814,7 @@ function ns.EasyMarks(key, plan)
     end
     for _, s in ipairs(ns.DungeonSpots[key] or {}) do
         local q = s.step and (not s.tgt or s.tgt == plan.tgt[6]) and Nearest(tr, s[1], s[2] * MAP_W, s[3] * MAP_H, 10)
-        if q then L[#L + 1] = { kind = s.step, way = -1, ko = s[4], en = s[5], at = q, f = s[1], x = s[2] * MAP_W, y = s[3] * MAP_H, to = s.to, fall = s.fall } end
+        if q then L[#L + 1] = { kind = s.step, way = -1, ko = s[4], en = s[5], at = q, f = s[1], x = s[2] * MAP_W, y = s[3] * MAP_H, to = s.to, fall = s.fall, aside = s.aside } end
     end
     table.sort(L, function(p, q) return p.at < q.at end)
     ns.easyFor, ns.easyTgt, ns.easyMk = tr, plan.tgt, L
@@ -3070,7 +3074,13 @@ function ns.EasyPaint(v, key, plan, floor)
             if s.f == l.f and s.at >= l.L[1][3] - 3 and s.at <= l.L[#l.L][3] + 1 then
                 local f = PinOf(v)
                 ns.EasyBadge(f, s.no, 20, YEL)
-                local x, y = l.P(s.x, s.y); x, y = In(x, y, l, 12)
+                local x, y = l.P(s.x, s.y)
+                if s.to and s.f == floor and not gate then          -- 뛰는 자리: 번호가 화살표를 안 가리게 옆으로
+                    local x2, y2 = l.P(s.to[1] * MAP_W, s.to[2] * MAP_H)
+                    if math.abs(x2 - x) > math.abs(y2 - y) then y = y + 18 else x = x - 18 end
+                end
+                if s.aside then x = x - 22 end
+                x, y = In(x, y, l, 12)
                 if s.f == floor then local _, mx, my = SpotAt(tr, at); mx, my = l.P(mx, my); if (mx - x) ^ 2 + (my - y) ^ 2 < 324 then y = my + 22 end end
                 f:ClearAllPoints(); f:SetPoint("CENTER", v.pins, "CENTER", x, y); f:SetFrameLevel(v.pins:GetFrameLevel() + 3)
                 f.name:SetFont(font, 12, "OUTLINE"); f.name:SetText(""); break
@@ -3586,10 +3596,52 @@ local function Paint(v, key, plan, floor, big)
         if DB().dcardFree ~= true then v.cap:Hide(); v.sub:Hide() end          -- 쐐기판이 바로 밑에 붙어 있어요
     end
     if big then
+        ns.FloorList(v, key, floor, font, ONEFLOOR[key] and not shot)
         v.memo = v.memo or v:CreateFontString(nil, "OVERLAY")
         v.memo:SetFont(font, 14, "OUTLINE"); v.memo:SetTextColor(1, 0.76, 0.84); v.memo:SetWidth(W); v.memo:SetJustifyH("CENTER")
         v.memo:SetText(plan.tgt and not shot and Pick(plan.tgt[7] or "", plan.tgt[8]) or "")
         v.memo:ClearAllPoints(); v.memo:SetPoint("TOP", v.sub, "BOTTOM", 0, -4)
+    end
+end
+
+-- 지금 층만 크게 그리는 던전 (첨탑 하층 · 나락): 큰 지도 왼쪽에 층 이름을 위아래로 (누르면 그 층 보기)
+function ns.FloorList(v, key, floor, font, show)
+    v.fll = v.fll or {}
+    local fl = byKey[key].floors
+    local n = show and #fl > 1 and #fl or 0
+    for i = n + 1, #v.fll do v.fll[i]:Hide() end
+    if v.fllBar then v.fllBar:SetShown(n > 0) end
+    if n == 0 then return end
+    local x0, step = -v:GetWidth() / 2 - 112, 34
+    local top = (n - 1) * step / 2
+    if not v.fllBar then v.fllBar = v.pins:CreateTexture(nil, "BACKGROUND"); v.fllBar:SetColorTexture(0.47, 0.44, 0.43, 0.9) end
+    v.fllBar:SetSize(2, (n - 1) * step); v.fllBar:ClearAllPoints(); v.fllBar:SetPoint("CENTER", v.pins, "CENTER", x0, 0)
+    local mine = S.on and S.track and (S.total or 0) > 0 and SpotAt(S.track, S.at) or nil
+    local nxt
+    if mine then for _, q in ipairs(S.track) do if q[4] >= (S.at or 0) and q[1] ~= mine then nxt = q[1]; break end end end
+    for i = 1, n do
+        local f = fl[i]
+        local b = v.fll[i]
+        if not b then
+            b = CreateFrame("Button", nil, v.pins); b:SetSize(150, 28); v.fll[i] = b
+            b.rim = b:CreateTexture(nil, "ARTWORK", nil, 0); b.rim:SetTexture(MEDIA .. "circle")
+            b.dot = b:CreateTexture(nil, "ARTWORK", nil, 1); b.dot:SetTexture(MEDIA .. "circle"); b.dot:SetPoint("CENTER", b.rim, "CENTER")
+            b.tx = b:CreateFontString(nil, "OVERLAY"); b.nx = b:CreateFontString(nil, "OVERLAY"); b.nx:SetPoint("LEFT", b.tx, "RIGHT", 7, 0)
+            b:SetScript("OnEnter", function(self) self.tx:SetTextColor(1, 1, 1) end)
+            b:SetScript("OnLeave", function(self) local c = self.c; self.tx:SetTextColor(c[1], c[2], c[3]) end)
+            b:SetScript("OnClick", function(self) ns.FloorPick(self.f) end)
+        end
+        local now, me, go = f == floor, f == mine, f == nxt
+        b.f, b.c = f, now and MINT or go and YEL or { 0.78, 0.75, 0.74 }
+        b:ClearAllPoints(); b:SetPoint("LEFT", v.pins, "CENTER", x0 - 14, (i - 1) * step - top); b:SetFrameLevel(v.pins:GetFrameLevel() + 6)          -- 위층이 위
+        local z = me and 20 or 13
+        b.rim:SetSize(z, z); b.rim:ClearAllPoints(); b.rim:SetPoint("CENTER", b, "LEFT", 14, 0); b.dot:SetSize(z - 4, z - 4)
+        if me then b.rim:SetVertexColor(1, 1, 1, 1); b.dot:SetVertexColor(1, 0.49, 0.08, 1) else b.rim:SetVertexColor(b.c[1], b.c[2], b.c[3], 1); b.dot:SetVertexColor(0.09, 0.08, 0.09, 1) end
+        local info = D.floors[f]
+        b.tx:SetFont(font, now and 16 or 14, "OUTLINE"); b.tx:SetText((T("%d층")):format(FloorNo(key, f)) .. " " .. Pick(info.ko, info.en)); b.tx:SetTextColor(b.c[1], b.c[2], b.c[3])
+        b.tx:ClearAllPoints(); b.tx:SetPoint("LEFT", b.rim, "CENTER", 18, 0)
+        b.nx:SetFont(font, 12, "OUTLINE"); b.nx:SetText(go and T("다음") or ""); b.nx:SetTextColor(YEL[1], YEL[2], YEL[3])
+        b:Show()
     end
 end
 
@@ -4128,6 +4180,12 @@ function _G.LeelMap_OverBig()
     bigOn = not bigOn; sig = nil
     if not failed then pcall(Refresh, 0) end
     if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end
+end
+function ns.FloorPick(f)          -- 층 이름을 눌렀을 때: 내 층이면 따라가기로 · 다른 층이면 구경만 (내 자리는 그대로)
+    local mine = S.on and S.track and SpotAt(S.track, S.at) or nil
+    S.manual = f ~= mine and f or nil
+    S.floor, S.manualT = f, GetTime(); sig = nil
+    if not failed then pcall(Refresh, 0) end
 end
 function _G.LeelMap_OverFloor(step)
     if not Active() then return end

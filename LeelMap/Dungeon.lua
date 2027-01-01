@@ -381,7 +381,18 @@ end
 do
     local pe = CreateFrame("Frame")
     for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "ENCOUNTER_START", "ENCOUNTER_END", "PLAYER_ENTERING_WORLD" }) do pcall(pe.RegisterEvent, pe, e) end
+    -- 내가 그 싸움에 있었나 (늦게 들어왔거나 멀리 있을 때 파티가 잡은 것은 잡은 표시만 · 내 자리는 그대로 · 2027-01-01 나락 입구에서 심판장으로 튀던 일)
+    local wait
+    local function InFight() if not UnitAffectingCombat then return true end local ok, v = pcall(UnitAffectingCombat, "player"); return ok and not (issecretvalue and issecretvalue(v)) and v and true or false end
+    local function Join()
+        ns.DungeonMine = true
+        if wait then ns.DungeonFight = wait; Saw(wait.s); wait = nil; if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end end
+    end
+    pcall(pe.RegisterEvent, pe, "PLAYER_REGEN_DISABLED")
+    function ns.DungeonWasThere() return ns.DungeonMine or InFight() end
     pe:SetScript("OnEvent", function(_, e, a1)
+        if e == "PLAYER_REGEN_DISABLED" then Join() return end
+        if e == "PLAYER_ENTERING_WORLD" then ns.DungeonMine, wait = nil, nil end
         if e == "NAME_PLATE_UNIT_ADDED" then SawUnit(a1)
         elseif e == "PLAYER_TARGET_CHANGED" then SawUnit("target")
         elseif e == "UPDATE_MOUSEOVER_UNIT" then SawUnit("mouseover")
@@ -389,8 +400,10 @@ do
             local f = ns.DungeonFight
             if f then f.t = GetTime() end
             ns.DungeonFought = e == "ENCOUNTER_END" and f or nil
-            ns.DungeonFight = nil
+            ns.DungeonFight, wait = nil, nil
         elseif e == "ENCOUNTER_START" then
+            ns.DungeonMine = nil
+            if InFight() then Join() end
             if not a1 or (issecretvalue and issecretvalue(a1)) then return end
             local key = CurrentKey()
             if not (key and Data()) then return end
@@ -412,7 +425,8 @@ do
                 end
             end
             if not st then return end
-            ns.DungeonFight = { key = key, s = st }; Saw(st)
+            wait = { key = key, s = st }
+            if ns.DungeonMine then Join() end
             if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end
         end
     end)
@@ -2773,8 +2787,14 @@ do
     local t = _G.INSTANCE_RESET_SUCCESS
     if type(t) == "string" then resetPat = "^" .. t:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", ".+") .. "$" end
 end
-function ns.DungeonKilled(key, id)
+function ns.DungeonKilled(key, id, away)
     local run = Run(key)
+    if away and not run.done[id] then
+        run.done[id] = true; run.t = time(); run.kt = run.kt or {}; run.kt[id] = time()
+        if V and V:IsShown() then Paint() end
+        if ns.DungeonCardPaint then pcall(ns.DungeonCardPaint) end
+        return
+    elseif away then return end
     run.done[id] = true; run.t = time()
     run.lastEnc, run.lastT = id, time()   -- 「지금 여기쯤」: 마지막으로 잡은 우두머리 자리에서 다음으로
     run.kt = run.kt or {}; if not run.kt[id] then run.kt[id] = time() end
@@ -2823,7 +2843,7 @@ ev:SetScript("OnEvent", function(_, e, a1, _, _, _, a5)
         local ok = (e == "BOSS_KILL") or (a5 == 1)
         if not ok or not id or (issecretvalue and issecretvalue(id)) then return end
         local key = CurrentKey()
-        if key then ns.DungeonKilled(key, id) end
+        if key then ns.DungeonKilled(key, id, ns.DungeonWasThere and not ns.DungeonWasThere()) end
     elseif e == "GROUP_LEFT" then
         -- 파티를 떠나면 그 판은 끝: 다음에 들어가면 새 판 (같은 던전이어도)
         if DB().drun then DB().drun.stale = true end

@@ -22,6 +22,7 @@ local function Tooltip(tt)
     tt:AddDoubleLine("|cffffe08a우클릭|r", ns.moving and "이동 모드 끄기" or "이동 모드 켜기", 1, 1, 1, 1, 1, 1)
     local on = ns.GatherModeOn and ns.GatherModeOn()
     tt:AddDoubleLine("|cffffe08aShift+좌클릭|r", on and "채집 · 채광 모드 끄기" or "채집 · 채광 모드 켜기", 1, 1, 1, 0.5, 0.88, 0.48)
+    if _G.LeelMap_Stage then ns.TDbl(tt, "|cffffe08aCtrl+좌클릭|r", "던전 지도 창", 1, 1, 1, 0.55, 1, 0.83) end
     if not ns.db.minimap.lock then
         tt:AddDoubleLine("|cffffe08a드래그|r", "아이콘 옮기기", 1, 1, 1, 1, 1, 1)
     end
@@ -56,6 +57,8 @@ function ns:CreateMinimapButton()
         OnClick = function(_, button)
             if button == "LeftButton" and IsShiftKeyDown() and ns.GatherMode then
                 ns.GatherMode()
+            elseif button == "LeftButton" and IsControlKeyDown() and _G.LeelMap_Stage then
+                _G.LeelMap_Stage()
             elseif button == "RightButton" then
                 ns:ToggleMoveMode()
             else
@@ -178,6 +181,25 @@ function ns:RegisterCompartment()
     end
     -- M1: 르엘 묶음 (허브 · 던전)을 목록 맨 위에 · 파티 찾기는 르엘 던전 안으로 들어가서 뺐어요 (2026-12)
     Add(L("르엘 던전"), "hb_dungeon", L("파티 찾기 · 선입 · 우두머리 드랍 · 내 BiS를 한 창에서"), function() if ns.DungeonToggle then ns.DungeonToggle() end end)
+    -- 던전 지도 창 (통합 지도 또는 단독 Leel Dungeon Map): 지도가 르엘 UI 보다 늦게 불려서 접속 뒤에 넣어요
+    C_Timer.After(2, function()
+        if not (_G.LeelMap_Stage or _G.LeelDungeonMap_Toggle) then return end
+        local text = L("르엘 던전 지도")
+        pcall(AddonCompartmentFrame.RegisterAddon, AddonCompartmentFrame, {
+            text = text, icon = ns.MEDIA .. "hb_dmap", notCheckable = true, registerForAnyClick = true,
+            func = function(_, data)
+                if data and data.buttonName == "RightButton" and IsInInstance and IsInInstance() and _G.LeelMap_OverBig then _G.LeelMap_OverBig() return end
+                local open = _G.LeelMap_Stage or _G.LeelDungeonMap_Toggle; if open then open() end
+            end,
+            funcOnEnter = function(button)
+                GameTooltip:SetOwner(button, "ANCHOR_LEFT"); GameTooltip:SetText(text, 1, 1, 1)
+                GameTooltip:AddLine(L("입체 모형을 보며 길 · 층 · 건너뛸 우두머리 고르기"), 0.8, 0.75, 0.73, true)
+                GameTooltip:AddLine(L("던전 안에서 오른쪽 클릭 = 화면 지도 크게 / 작게"), 0.55, 1, 0.83, true); GameTooltip:Show()
+            end,
+            funcOnLeave = function() GameTooltip:Hide() end,
+        })
+        ns:CompartmentLeelFirst()
+    end)
     ns:CompartmentLeelFirst()
     ns:HookCompartment()
 end

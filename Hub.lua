@@ -1223,6 +1223,7 @@ local MODULES = {
               get = function() return tonumber(MapDB().doverAlpha) or 85 end,
               set = function(v) if LeelMapDB then LeelMapDB.doverAlpha = v; if _G.LeelMap_DungeonOverRefresh then _G.LeelMap_DungeonOverRefresh() end end end },
             { sec = 2, child = true, t = "button", label = "전체 지도 자리 옮기기 / 끝", hint = "평소엔 Shift 를 누른 채 지도를 끌면 바로 옮겨져요 (작은 · 큰 지도 따로)", run = function() if _G.LeelMap_OverMove then _G.LeelMap_OverMove() end end },
+            { sec = 2, child = true, t = "button", label = "던전 지도 창 열기", hint = "입체 모형을 보며 길 · 층 · 건너뛸 우두머리 고르기 · 미니맵 르엘 단추 Ctrl + 좌클릭 · /르엘던전맵", run = function() if _G.LeelMap_Stage then _G.LeelMap_Stage() end end },
             { sec = 2, child = true, t = "button", label = "전체 지도 미리 보기 / 닫기", run = function() if _G.LeelMap_OverPreview then _G.LeelMap_OverPreview() end end },
             { sec = 2, t = "toggle", label = "OpenMap 던전 지도 끄기", hint = "OpenMap 이 던전 지도를 따로 띄우지 않게 (르엘 경로 지도만)",
               get = function() return MapDB().omDungeonOff ~= false end,
@@ -2217,6 +2218,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.128", "던전 지도 창", "미니맵 애드온 목록 「르엘 던전 지도」 · 입체 모형을 보며 길 · 층 · 건너뛸 우두머리 고르기" },
     { "1.3.127", "던전 지도 쉬운 안내", "지금 갈 길만 크게 · 할 일을 순서대로 보여줘요 · 첨탑 하층 길을 새로 맞추고 뛰는 자리에 화살표를 넣었어요 · 나락 갈림길 안내 · 파티원 말풍선에 이름이 나와요" },
     { "1.3.126", "새해 첫 자료 갱신", "내 BiS 세트가 65개로 늘었어요 (고양이 60레벨 · 보호 성기사 · 징벌 현실적 세트) · 사냥꾼 가속 점수를 고쳤어요 · 파티 모집 귓속말 창에 초대 버튼이 생겼어요" },
     { "1.3.125", "5인 던전 모두 입체 지도", "새 지도 22곳 · 층을 잇는 계단 · 경사로 · 문 · 승강기 그림 · 바로잡은 길 · 들어온 입구에 맞는 길" },
