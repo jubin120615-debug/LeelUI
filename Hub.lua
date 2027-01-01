@@ -1179,7 +1179,7 @@ local MODULES = {
             { sec = 3, t = "toggle", label = "지역 출구 화살표", hl = "exits", hint = "옆 지역으로 넘어가는 곳에 분홍 동그라미 화살표 (클릭하면 그 지역 지도로)",
               get = function() return MapDB().exits ~= false end,
               set = function(v) if LeelMapDB then LeelMapDB.exits = v and true or false; if LeelMapExits then LeelMapExits.Refresh() end end end },
-            { sec = 2, t = "toggle", label = "던전 경로 지도", hint = "던전 안에서 M · 경로 선 · 우두머리 순서 번호 · 다음 우두머리 · 한국어 메모",
+            { sec = 2, t = "toggle", label = "공격대 경로 지도", hint = "입체 지도가 아직 없는 공격대에서 · 게임 지도 위에 경로 선 · 우두머리 순서 번호 · 메모",
               get = function() return MapDB().droute ~= false end,
               set = function(v) if LeelMapDB then LeelMapDB.droute = v and true or false end end },
             { sec = 2, t = "toggle", label = "던전 전체 지도 (화면 위)", hint = "던전에 들어가면 미니맵 그림을 이어 붙인 지도가 미니맵 왼쪽에 · 미니맵과 같은 방향 · 밝은 민트 = 지금 갈 길 · 마우스 통과",
@@ -1224,7 +1224,6 @@ local MODULES = {
             { sec = 2, t = "toggle", label = "OpenMap 던전 지도 끄기", hint = "OpenMap 이 던전 지도를 따로 띄우지 않게 (르엘 경로 지도만)",
               get = function() return MapDB().omDungeonOff ~= false end,
               set = function(v) if LeelMapDB then LeelMapDB.omDungeonOff = v and true or false; if _G.LeelMap_ApplyOpenMapDungeons then _G.LeelMap_ApplyOpenMapDungeons() end end end },
-            { sec = 2, t = "button", label = "던전 경로 지도 미리 보기 (죽음의 폐광)", run = function() if _G.LeelMap_DungeonPreview then _G.LeelMap_DungeonPreview("deadmines") end end },
             { sec = 2, t = "toggle", label = "지도 미리 불러오기", hint = "접속 · 리로드 후 처음 M이 멈추지 않게 (로딩 화면 동안 몰래 한 번 열어 둬요)",
               get = function() return MapDB().preload ~= false end,
               set = function(v) if LeelMapDB then LeelMapDB.preload = v and true or false end end },
@@ -2215,6 +2214,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.126", "새해 첫 자료 갱신", "내 BiS 세트가 65개로 늘었어요 (고양이 60레벨 · 보호 성기사 · 징벌 현실적 세트) · 사냥꾼 가속 점수를 고쳤어요 · 파티 모집 귓속말 창에 초대 버튼이 생겼어요" },
     { "1.3.125", "5인 던전 모두 입체 지도", "새 지도 22곳 · 층을 잇는 계단 · 경사로 · 문 · 승강기 그림 · 바로잡은 길 · 들어온 입구에 맞는 길" },
     { "1.3.124", "새 입체 던전 지도 3곳", "가라앉은 사원 세 층 · 검은아귀 요새 여섯 층 · 구체자의 정원 · 시계는 첫 전투부터 · 파티 디버프 남은 시간 · 선입에 남작마" },
     { "1.3.123", "혈투의 전장 동쪽 입체 지도", "두 층 모두 입체로 · 큰 지도에도 계단과 문 표시 · 던전 밖에서도 계단을 눌러 볼 수 있어요" },

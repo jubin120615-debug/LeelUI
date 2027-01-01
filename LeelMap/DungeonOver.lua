@@ -3686,6 +3686,22 @@ function _G.LeelMap_OverPreview(key)
     Say((T("미리 보기: %s · 다음 우두머리 = /르엘던전지도 다음 · 크게 = /르엘던전지도 크게 · 닫기 = /르엘던전지도 보기")):format(Pick(byKey[key].ko, byKey[key].en)))
 end
 
+-- 입체 지도가 있는 던전인지 (있으면 게임 지도 위의 예전 길 그림은 안 그려요 · 화면 위 지도를 껐으면 예전 것 그대로)
+function ns.DungeonSolid(key)
+    local d = key and byKey[key]
+    if not d or DB().dover == false then return false end
+    for _, f in ipairs(d.floors) do if not MODEL[f] then return false end end
+    return true
+end
+-- 던전 창 · 내 BiS 의 [경로 보기]: 새 지도를 크게
+function ns.DungeonSolidOpen(key)
+    if WorldMapFrame and WorldMapFrame:IsShown() and ToggleWorldMap and not InCombatLockdown() then ToggleWorldMap() end
+    if not (IsInInstance and IsInInstance()) and previewKey ~= key then _G.LeelMap_OverPreview(key) end
+    if KeyNow() ~= key then _G.LeelMap_OverPreview(key) return end          -- 다른 던전 안: 안내 말만
+    if not failed then pcall(Refresh, 0) end
+    if not bigOn then _G.LeelMap_OverBig() end
+end
+
 local function FindKey(t)
     t = t:gsub("%s+", ""):lower()
     if byKey[t] then return t end

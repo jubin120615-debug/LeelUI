@@ -1337,13 +1337,15 @@ local function Build()
     V:Hide()
 end
 
+-- 입체 지도가 있는 던전은 게임 지도 위에 예전 길을 안 그려요 (Shift + M = 깨끗한 게임 지도 · 공격대는 그대로)
+local function Solid(key) return ns.DungeonSolid and ns.DungeonSolid(key) or false end
 -- 지도를 열 때 · 바뀔 때
 local function Update(opening)
     if not WorldMapFrame or not WorldMapFrame:IsShown() then return end
     local db = DB()
     if db.droute == false then if V then V:Hide() end return end
     local key = CurrentKey() or previewKey or seenKey
-    if not key or not Data() or not ns.RouteOf(key) then if V then V:Hide() end return end
+    if not key or not Data() or not ns.RouteOf(key) or Solid(key) then if V then V:Hide() end return end
     if opening and key == previewKey and key ~= CurrentKey() then opening = false end
     if opening then
         hiddenByUser = false
@@ -2660,6 +2662,7 @@ watch:SetScript("OnUpdate", function(_, el)
     if omv and omv:IsVisible() and omv.where and omv.where.GetText then key = NameKey(omv.where:GetText()) end
     if not key then key, floor = FloorKey(WorldMapFrame:GetMapID()) end
     if not key then key = CardKey() end
+    if key and Solid(key) then key, floor = nil, nil end
     if key ~= seenKey then
         seenKey = key
         if key and ns.RouteOf(key) then
@@ -2796,6 +2799,7 @@ function ns.DungeonPreview(key, star)
     if not Data() then return end
     key = key or "deadmines"
     if not Dungeon(key) then return end
+    if Solid(key) then ns.DungeonSolidOpen(key) return end
     previewKey = key
     if not WorldMapFrame:IsShown() then ToggleWorldMap() end
     if not V then Build() end

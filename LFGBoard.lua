@@ -2371,6 +2371,21 @@ function R.PaintList()
     end
     M.lst.hint:ClearAllPoints(); M.lst.hint:SetPoint("TOP", 0, -8 - n * 58 - 10)
 end
+-- 이미 우리 파티 · 공격대에 있는 사람인지
+function R.InGroup(w)
+    if not w or not (IsInGroup and IsInGroup()) then return false end
+    local raid = IsInRaid and IsInRaid()
+    for i = 1, (GetNumGroupMembers and GetNumGroupMembers()) or 0 do
+        local n = UnitName((raid and "raid" or "party") .. i)
+        if n and not Secret(n) and Short(n) == Short(w) then return true end
+    end
+    return false
+end
+function R.InvShow()
+    local on = chatWith and CanInvite() and not R.InGroup(chatWith) and true or false
+    M.bk.inv:SetShown(on)
+    M.bk.nm:SetPoint("RIGHT", on and -76 or -14, 0)
+end
 function R.ListInit()
     M.lrows = {}
     M.lst = CreateFrame("Frame", nil, M.chat); M.lst:SetAllPoints(); M.lst:Hide()
@@ -2383,6 +2398,15 @@ function R.ListInit()
     bk.n = CreateFrame("Frame", nil, bk); bk.n:SetSize(18, 15); bk.n:SetPoint("LEFT", bk.b, "RIGHT", 1, 0)
     bk.n.bg = Rect(bk.n, 7, { 0.88, 0.22, 0.29 }, 1); bk.n.t = Font(bk.n, 9.5, { 1, 1, 1 }); bk.n.t:SetPoint("CENTER")
     bk.nm = Font(bk, 12.5, C.tx); bk.nm:SetPoint("LEFT", bk.b, "RIGHT", 28, 0); bk.nm:SetPoint("RIGHT", -14, 0); bk.nm:SetJustifyH("LEFT"); bk.nm:SetWordWrap(false)
+    -- 이름 오른쪽 [초대] (혼자이거나 파티장 · 부공대장일 때만 · 이미 우리 파티면 숨겨요)
+    if ns.DUI and ns.DUI.Btn then bk.inv = ns.DUI.Btn(bk, L("초대"), true, 58) else bk.inv = OBtn(bk, 24); bk.inv:Label(L("초대")) end
+    bk.inv:SetPoint("RIGHT", -10, 0)
+    bk.inv:SetScript("OnClick", function()
+        local p, cv = PostOf(chatWith), R.Cv(chatWith)
+        Invite(p and p.full or cv and cv.name or chatWith)
+    end)
+    bk:RegisterEvent("GROUP_ROSTER_UPDATE"); bk:RegisterEvent("PARTY_LEADER_CHANGED")
+    bk:SetScript("OnEvent", function() if M.hosted and bk:IsVisible() then R.InvShow() end end)
     M:HookScript("OnShow", function() if M.hosted then PaintRight() end end)   -- 창을 다시 열 때 그사이 온 말까지
 end
 
@@ -2403,6 +2427,7 @@ function PaintChat()
             for _, w in ipairs(chatTabs) do if w ~= chatWith then un = un + R.Unread(w) end end
             M.bk.n:SetShown(un > 0); M.bk.n.t:SetText(un > 99 and "99" or un)
             M.bk.nm:SetText(chatWith); M.bk.nm:SetTextColor(ClassRGB(R.Cls(chatWith)))
+            R.InvShow()
         end
     end
     if has and not chatWith then chatWith = chatTabs[1] end
