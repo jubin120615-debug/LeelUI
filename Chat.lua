@@ -1616,7 +1616,7 @@ end
 
 ----------------------------------------------------------------------
 -- 파티원 말풍선 직업 색 (G안): 파티 중에 파티원(나 포함)이 말하면 머리 위 말풍선을
---   어두운 르엘 판 + 얇은 회색 테 + 왼쪽 세로 직업 색 띠로 (I안). 파티 아닌 사람 말풍선은 그대로.
+--   어두운 르엘 판 + 얇은 회색 테 + 왼쪽 세로 직업 색 띠 + 글 위에 작은 이름으로 (I안). 파티 아닌 사람 말풍선은 그대로.
 --   던전 · 공격대 · 전장 안 말풍선은 게임이 못 바꾸게 막아서 기본 그대로예요.
 --   허브 > 채팅창 > 파티원 말풍선 직업 색
 ----------------------------------------------------------------------
@@ -1639,7 +1639,7 @@ do
         end
         if name == me then local _, c = UnitClass("player"); return c end
     end
-    local function Skin(child, col)
+    local function Skin(child, col, who)
         if not child.leelBub then
             -- 글자 뒤에 깔리게: 말풍선 바깥 틀에 붙이고 한 단 아래로
             local s = CreateFrame("Frame", nil, child:GetParent() or child)
@@ -1652,15 +1652,23 @@ do
             s.body:SetFrameLevel(math.max(0, child:GetFrameLevel() - 1))   -- 글자보다는 아래
             s.body.rim = ns.RoundRect(s.body, 10, { 0.29, 0.23, 0.22 }, "BACKGROUND", 0, 0); s.body.rim:SetColor({ 0.29, 0.23, 0.22 }, 1)
             s.body.bg = ns.RoundRect(s.body, 10, { 0.118, 0.086, 0.078 }, "BACKGROUND", 1, 1); s.body.bg:SetColor({ 0.118, 0.086, 0.078 }, 0.95)
+            s.who = ns.Font(s.body, 11, { 1, 1, 1 }); s.who:SetPoint("TOPLEFT", s, "TOPLEFT", 15, -7)          -- 말한 사람 (직업 색)
             child.leelBub = s
         end
         local s = child.leelBub
         local str = child.String or child.Text
         s:ClearAllPoints()
         if str then
-            s:SetPoint("TOPLEFT", str, "TOPLEFT", -15, 8); s:SetPoint("BOTTOMRIGHT", str, "BOTTOMRIGHT", 12, -8)
+            -- 글 위에 작은 이름 한 줄 · 이름이 글보다 길면 그만큼 오른쪽으로
+            s.who:SetText(who or ""); s.who:SetTextColor(col[1], col[2], col[3]); s.who:SetShown(who ~= nil)
+            local more = 0
+            pcall(function()
+                local a, b = s.who:GetStringWidth(), str:GetWidth()
+                if who and not (issecretvalue and (issecretvalue(a) or issecretvalue(b))) then more = math.max(0, a - b) end
+            end)
+            s:SetPoint("TOPLEFT", str, "TOPLEFT", -15, who and 23 or 8); s:SetPoint("BOTTOMRIGHT", str, "BOTTOMRIGHT", 12 + more, -8)
         else
-            s:SetAllPoints(child)
+            s.who:Hide(); s:SetAllPoints(child)
         end
         s.cls:SetColor(col, 1)
         s:Show()
@@ -1696,7 +1704,7 @@ do
                 end
                 local okT, txt = pcall(str and str.GetText or function() end, str)
                 local hit = okT and type(txt) == "string" and not (issecretvalue and issecretvalue(txt)) and recent[txt]
-                if hit and On() then pcall(Skin, child, hit.col) else pcall(Unskin, child) end
+                if hit and On() then pcall(Skin, child, hit.col, hit.who) else pcall(Unskin, child) end
             end
         end
     end
@@ -1731,7 +1739,7 @@ do
         if not cls then return end
         local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
         if not c then return end
-        recent[msg] = { col = { c.r, c.g, c.b }, at = GetTime() }
+        recent[msg] = { col = { c.r, c.g, c.b }, who = Short(sender), at = GetTime() }
         Soon()
     end)
     ns.ChatBubbleRefresh = Scan

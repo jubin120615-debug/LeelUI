@@ -1188,6 +1188,9 @@ local MODULES = {
             { sec = 2, child = true, t = "toggle", label = "던전에서 M = 큰 지도", hint = "던전 안에서만 · 원래 게임 지도는 Shift + M · 던전을 나오면 M 은 원래대로",
               get = function() return MapDB().doverM ~= false end,
               set = function(v) if LeelMapDB then if v then LeelMapDB.doverM = nil else LeelMapDB.doverM = false end end end },
+            { sec = 2, child = true, t = "toggle", label = "쉬운 안내", hint = "작은 지도에 지금 갈 길만 크게 · 밑에 할 일을 순서대로 · 전체 지도는 M · 끄면 층 전체",
+              get = function() return MapDB().doverEasy ~= false end,
+              set = function(v) if LeelMapDB then if v then LeelMapDB.doverEasy = nil else LeelMapDB.doverEasy = false end; if _G.LeelMap_DungeonOverRefresh then _G.LeelMap_DungeonOverRefresh() end end end },
             { sec = 2, child = true, t = "toggle", label = "모형처럼 입체로", hint = "작은 지도에 두께를 · 크게 띄우면 비스듬히 눕히고 층을 위아래로 쌓아요 · 끄면 평평하게",
               get = function() return MapDB().doverModel ~= false end,
               set = function(v) if LeelMapDB then if v then LeelMapDB.doverModel = nil else LeelMapDB.doverModel = false end; if _G.LeelMap_DungeonOverRefresh then _G.LeelMap_DungeonOverRefresh() end end end },
@@ -2214,6 +2217,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.127", "던전 지도 쉬운 안내", "지금 갈 길만 크게 · 할 일을 순서대로 보여줘요 · 첨탑 하층 길을 새로 맞추고 뛰는 자리에 화살표를 넣었어요 · 나락 갈림길 안내 · 파티원 말풍선에 이름이 나와요" },
     { "1.3.126", "새해 첫 자료 갱신", "내 BiS 세트가 65개로 늘었어요 (고양이 60레벨 · 보호 성기사 · 징벌 현실적 세트) · 사냥꾼 가속 점수를 고쳤어요 · 파티 모집 귓속말 창에 초대 버튼이 생겼어요" },
     { "1.3.125", "5인 던전 모두 입체 지도", "새 지도 22곳 · 층을 잇는 계단 · 경사로 · 문 · 승강기 그림 · 바로잡은 길 · 들어온 입구에 맞는 길" },
     { "1.3.124", "새 입체 던전 지도 3곳", "가라앉은 사원 세 층 · 검은아귀 요새 여섯 층 · 구체자의 정원 · 시계는 첫 전투부터 · 파티 디버프 남은 시간 · 선입에 남작마" },

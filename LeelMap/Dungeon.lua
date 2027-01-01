@@ -40,8 +40,16 @@ local wayMade, waySig = {}, {}
 function ns.WayOf(key)
     local W = key and Data() and D.ways and D.ways[key]
     if not W then return end
-    local id = (LeelMapDB and LeelMapDB.way and LeelMapDB.way[key]) or W.def
-    if id then for _, w in ipairs(W) do if w.id == id then return w end end end
+    local db = LeelMapDB
+    -- first = 아직 안 골랐을 때의 길 (첨탑 하층: 요즘 파티는 대부분 부네부터) · 「전부」를 고르면 def
+    if W.first and db and not (db.wayFirst and db.wayFirst[key]) then db.wayFirst = db.wayFirst or {}; db.wayFirst[key] = true; if db.pickBy and db.pickBy[key] == "all" then db.pickBy[key] = nil end end
+    local id = (db and db.way and db.way[key]) or W.first and not (db and db.pickBy and (db.pickBy[key] == "all" or db.pickBy[key] == "last")) and W.first or W.def
+    local r = LeelMapDB and LeelMapDB.drun          -- 도는 걸 보고 이번 판만 바꾼 길
+    if r and r.key == key and r.autoWay and not (ns.DungeonPreview and ns.DungeonPreview()) then id = r.autoWay end
+    if id then for _, w in ipairs(W) do if w.id == id then
+        if W.alt and r and r.key == key and r.halFirst and W.alt[id] then return W.alt[id] end          -- 할리콘을 먼저 잡은 판
+        return w
+    end end end
 end
 function ns.WayKey(w)          -- 이 길에 쓰는 열쇠를 가지고 있나
     if not w.need then return false end
@@ -59,7 +67,7 @@ function ns.RouteOf(key)
     if not w then return base end
     local ck = key .. ":" .. sig
     if wayMade[ck] then return wayMade[ck] end
-    local r = { main = has and w.key or w.main, side = w.side or {}, notes = base.notes, links = base.links, stops = {} }
+    local r = { main = has and w.key or w.main or base.main, side = w.side or not w.main and base.side or {}, notes = base.notes, links = base.links, stops = {} }
     local used = {}
     local function Add(s)
         local a = w.at and w.at[s[6]]
@@ -73,7 +81,7 @@ function ns.RouteOf(key)
         r.stops[#r.stops + 1] = s
     end
     for _, n in ipairs(not has and w.orderNo or w.order) do for _, s in ipairs(base.stops) do if s[6] == n and not used[s] then used[s] = true; Add(s); break end end end
-    for _, s in ipairs(base.stops) do if not used[s] then Add(s) end end
+    for _, s in ipairs(base.stops) do if not used[s] and s[6] ~= w.drop then Add(s) end end          -- drop: 이 길에서는 만날 수 없는 우두머리
     wayMade[ck] = r
     return r
 end
@@ -273,7 +281,9 @@ local function Skipped(key, bs, hand)
     local a = DB().skip; a = a and key and a[key]
     if a and a[bs[6]] then return true end
     local run = DB().drun
-    if hand or not bs.opt or not run or run.key ~= key or StopDone(run, bs) then return false end
+    if hand or not run or run.key ~= key or StopDone(run, bs) then return false end
+    if run.pass and run.pass[bs[6]] then return true end          -- 안 잡고 지나간 선택 우두머리 (첨탑 하층 둠하울)
+    if not bs.opt then return false end
     local on, n, last = false, 0, nil
     for _, s in ipairs(ns.RouteOf(key).stops) do
         if s == bs then on = true
@@ -458,6 +468,63 @@ end
 -- 가라앉은 사원: 발코니도 아래 큰 방도 이름이 「희생의 구덩이」라서, 트롤이 남았으면 위층으로 봐요
 -- 마라우돈: 어느 입구로 들어왔는지 첫 방 이름으로 알아서 맞는 길로 바꿔요 (판마다 한 번 · 아직 아무도 안 잡았을 때만)
 ns.WAYDOOR = { gnomeregan = { ["기계공학 연구소"] = "back" }, uldaman = { ["메아리 동굴"] = "back" }, maraudon = { ["썩은포자 동굴"] = "all", ["악의 동굴"] = "purple", ["대지노래 폭포"] = "princess" } }
+-- 첨탑 하층: 지역 이름이 여러 층에 걸쳐 있어서 잡은 우두머리로 자리를 골라요 (2027-01-01 실제 판 기록으로 맞춤)
+function ns.SpireRoom(key, h)
+    local n, run, got = h.name, Run(key), {}
+    for _, s in ipairs(D.routes[key].stops) do if StopDone(run, s) then got[s[6]] = true end end
+    local omokk, voone, vosh, smold, zig, hal, wyrm = got["Highlord Omokk"], got["War Master Voone"], got["Shadow Hunter Vosh'gajin"], got["Mother Smolderweb"], got["Quartermaster Zigris"], got["Halycon"], got["Overlord Wyrmthalak"]
+    if hal and not zig then run.halFirst = true end
+    if n == "할리콘의 둥지" or n == "창고" or n == "전투의 방" then run.pass = run.pass or {}; run.pass["Urok Doomhowl"] = true end
+    if not omokk and not got["Urok Doomhowl"] and ((ns.WayOf(key) or {}).id or ""):sub(1, 3) == "low" then run.pass = run.pass or {}; run.pass["Urok Doomhowl"] = true end          -- 오모크의 머리가 없으면 부를 수 없어요
+    h.min = nil          -- 이 이름이면 적어도 여기까지는 왔어요
+    h.max = nil          -- 이 이름 안에서는 여기보다 더 갈 수 없어요 (이름이 바뀌는 경계)
+    if n == "검은바위 첨탑" and not (omokk or voone) then h.max = ((ns.WayOf(key) or {}).id or ""):sub(1, 3) == "low" and { 253, 0.4132, 0.448 } or { 253, 0.477, 0.452 } return end
+    if n == "전투의 방" and not wyrm then run.pass = run.pass or {}; run.pass["Quartermaster Zigris"] = true; if not hal then run.pass["Halycon"], run.pass["Gizrul the Slavener"] = true, true end end      -- 안 잡고 올라왔으면 지나친 것
+    if n == "모크둠" then
+        -- 부네도 안 잡고 오모크에게 왔으면 정식 길 · 거미 굴에서 올라오다 이 이름이 잠깐 스치면 자리를 옮기지 않아요
+        if not voone and not vosh and not omokk and not run.autoWay and ((ns.WayOf(key) or {}).id or ""):sub(1, 3) == "low" and not (ns.DungeonPreview and ns.DungeonPreview()) then
+            run.autoWay = "all"; run.refix = 3; if ns.DungeonOverRefresh then C_Timer.After(0, ns.DungeonOverRefresh) end
+        elseif voone and not wyrm and not omokk and ns.DungeonSpot then
+            local fl, x, y = ns.DungeonSpot(key); if fl then h.floor, h.u, h.v, h.exact = fl, x, y, true end
+        end
+        return
+    end
+    if n == "할리콘의 둥지" then if not zig and not hal and not run.halFirst then run.halFirst = true; run.refix = 3 end; h.floor, h.u, h.v, h.exact = 254, 0.3735, 0.827, true return end
+    if n == "전투의 방" then h.floor, h.u, h.v, h.exact = 255, 0.513, 0.5985, not wyrm or nil return end
+    if n ~= "호드마르 도시" and n ~= "타즈알라올" and n ~= "그물걸이 통로" then return end
+    -- 오모크를 안 잡고 아래로 먼저 왔으면: 이번 판만 「부네부터」 길로
+    if n == "타즈알라올" and not omokk and not run.autoWay and (ns.WayOf(key) or {}).id == "all" and not (ns.DungeonPreview and ns.DungeonPreview()) then
+        run.autoWay = "low"; if ns.DungeonOverRefresh then C_Timer.After(0, ns.DungeonOverRefresh) end
+    end
+    local low = ((ns.WayOf(key) or {}).id or ""):sub(1, 3) == "low"
+    local function At(f, u, v) h.floor, h.u, h.v = f, u, v; h.exact = true end
+    if n == "타즈알라올" then if vosh then h.max = { 251, 0.5386, 0.6695 } elseif low and not voone then h.min = { 250, 0.6505, 0.4905 } end
+    elseif n == "그물걸이 통로" then if smold then h.max = { 251, 0.498, 0.7379 } end
+    elseif wyrm then h.max = nil
+    elseif hal or zig or got["Urok Doomhowl"] or smold then h.max = { 255, 0.505, 0.5988 }
+    elseif vosh then h.max = { 250, 0.5400, 0.7022 }
+    elseif low and not voone then h.max = { 250, 0.6505, 0.4905 } end
+    local fl, x, y, room
+    if ns.DungeonSpot then fl, x, y, room = ns.DungeonSpot(key) end
+    if fl and (room == n or n == "호드마르 도시" and room == "모크둠" and smold and not wyrm) and (n == "호드마르 도시" or fl == 250 or fl == 251) then
+        if n == "타즈알라올" and vosh then At(251, 0.5386, 0.6695) else At(fl, x, y) end
+        return
+    end          -- 이 이름 안에서 걷는 중이면 짐작한 자리를 그대로
+    if n == "타즈알라올" then
+        if not voone and low then At(250, 0.6505, 0.4905) elseif not voone then At(251, 0.6326, 0.577) end
+    elseif n == "그물걸이 통로" then
+        if not smold then At(250, 0.54, 0.7022) else At(251, 0.633, 0.74) end
+    elseif wyrm then At(255, 0.505, 0.5988)
+    elseif hal or zig then if zig then At(254, 0.5118, 0.8073) else At(254, 0.381, 0.799) end
+        if hal and zig and run.halFirst ~= true then At(254, 0.381, 0.799) end
+    elseif got["Urok Doomhowl"] then At(253, 0.4434, 0.5904)
+    elseif smold then At(252, 0.492, 0.7265)
+    elseif vosh then At(250, 0.526, 0.692)
+    elseif voone then At(250, 0.6505, 0.4905)
+    elseif omokk then At(252, 0.4727, 0.5827)
+    elseif low then At(253, 0.4138, 0.455)
+    else At(252, 0.4948, 0.4531) end
+end
 function ns.DungeonRoomFix(key, h)
     local wd = ns.WAYDOOR[key]
     local id = wd and wd[h.name]
@@ -478,6 +545,8 @@ function ns.DungeonRoomFix(key, h)
             end
         end
     end
+    -- 첨탑 하층 "호드마르 도시" 는 세 층에 걸친 이름: 잡은 우두머리로 어느 쪽인지 골라요 (둠하울 앞에서 오모크 방으로 튀던 일)
+    if key == "lowerblackrock" then ns.SpireRoom(key, h) end
     if key ~= "sunkentemple" then return end
     local run = Run(key)
     if h.floor == 220 and h.name ~= "희생의 구덩이" then run.low = true elseif h.floor ~= 220 then run.low = nil end
@@ -1658,6 +1727,7 @@ end
 function ns.DungeonWaySet(key, w)      -- w = 길 (nil = 원래 길)
     local db = DB(); db.way = db.way or {}; db.pickBy = db.pickBy or {}
     db.way[key] = w and w.id or nil
+    if db.drun and db.drun.key == key then db.drun.autoWay = nil end
     if not w then return end
     local hit = {}
     for _, n in ipairs(w.keep) do hit[n] = true end
@@ -1697,7 +1767,7 @@ function ns.CardDock(c)
     elseif c.dock ~= false then c.dock, c.dockK, c.dodge = false, nil, nil; c:SetScale(1); PlaceCard() end
     return m
 end
-function ns.DungeonWayAll(key) SetSkips(key, nil); DB().pickBy = DB().pickBy or {}; DB().pickBy[key] = "all" end
+function ns.DungeonWayAll(key) if DB().drun and DB().drun.key == key then DB().drun.autoWay = nil end SetSkips(key, nil); DB().pickBy = DB().pickBy or {}; DB().pickBy[key] = "all" end
 function ns.DungeonWayTouch() Changed() end
 function ns.DungeonTribSet(key, on)
     if not ns.TRIB[key] or not Data() then return end
@@ -2236,7 +2306,7 @@ function ns.DungeonCardPaint()
     end
     local lst = style == "list"
     card.count:SetShown(lst); card.bar0:SetShown(lst); card.bar:SetShown(lst)
-    local by = DB().pickBy and DB().pickBy[key] or (SkipSet(key) and "own" or "all")
+    local by = DB().pickBy and DB().pickBy[key] or (SkipSet(key) and "own" or D.ways and D.ways[key] and D.ways[key].first or "all")
     local tb = ns.TribOn(key)
     local defs, cx = PresetOf(key), 0
     for i = #card.chips, 1, -1 do
