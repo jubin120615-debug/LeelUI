@@ -80,10 +80,15 @@ end
 
 local function Build()
     f = CreateFrame("Frame", "LeelMapStagePanel", UIParent); f:SetSize(W, H); f:SetFrameStrata("HIGH"); f:SetPoint("CENTER"); f:EnableMouse(true); f:Hide()
-    local k = math.min(0.78, (UIParent:GetWidth() - 40) / W, (UIParent:GetHeight() - 40) / H); f:SetScale(k)
+    local k = math.min(0.78, (UIParent:GetWidth() - 20) / (W + 120), (UIParent:GetHeight() - 20) / (H + 120)); f:SetScale(k)
     f:SetMovable(true); f:SetClampedToScreen(false); f:RegisterForDrag("LeftButton"); f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
     if UISpecialFrames then tinsert(UISpecialFrames, "LeelMapStagePanel") end
     f.bg = Tex(f, "ldm_stage", "BACKGROUND", -8); f.bg:SetPoint("TOPLEFT", -60, 60); f.bg:SetPoint("BOTTOMRIGHT", 60, -60)
+    -- 액자의 민트 보석: 은은하게 반짝
+    f.gem = {}
+    for _, g in ipairs({ { 19, 19, 74 }, { 1261, 19, 74 }, { 19, 781, 74 }, { 1261, 781, 74 }, { 640, -10, 110 }, { 640, 810, 96 }, { -8, 400, 46 }, { 1288, 400, 46 } }) do
+        local t = Tex(f, "glow_soft", "BACKGROUND", -6, { 0.3, 1, 0.72 }, 0.5, true); t:SetSize(g[3], g[3]); At(t, f, g[1], g[2]); f.gem[#f.gem + 1] = t
+    end
     -- 횃불 둘레 일렁임
     f.fire = {}
     for i, x in ipairs({ 356, 926 }) do local t = Tex(f, "glow_soft", "BACKGROUND", -7, { 1, 0.45, 0.15 }, 0.5, true); t:SetSize(330, 330); At(t, f, x, 322); f.fire[i] = t end
@@ -118,10 +123,10 @@ local function Build()
     f.pv = Btn(f, 220, 30); At(f.pv, f, 46, 544, "TOPLEFT"); f.pv.t = FS(f.pv, 19, PINK); f.pv.t:SetPoint("LEFT", 12, 0)
     f.pv:SetScript("OnClick", function() if _G.LeelMap_OverPreview then _G.LeelMap_OverPreview(Preview() == nil and cur or nil) end; Paint() end)
     -- 설정 · 닫기
-    f.gear = Btn(f, 120, 34); At(f.gear, f, 46, 30, "TOPLEFT"); f.gear.t = FS(f.gear, 19, DIM); f.gear.t:SetPoint("LEFT", 12, 0)
+    f.gear = Btn(f, 120, 34); At(f.gear, f, 72, 30, "TOPLEFT"); f.gear.t = FS(f.gear, 19, DIM); f.gear.t:SetPoint("LEFT", 12, 0)
     f.gear:SetScript("OnClick", function() mode = mode == "set" and "way" or "set"; Paint() end)
     f.gear:SetScript("OnEnter", function(s) s.t:SetTextColor(1, 1, 1) end); f.gear:SetScript("OnLeave", function(s) s.t:SetTextColor(DIM[1], DIM[2], DIM[3]) end)
-    local x = Btn(f, 40, 40); At(x, f, 1222, 48); x.t = FS(x, 24, DIM, "CENTER"); x.t:SetPoint("CENTER"); x.t:SetText("X"); x:SetScript("OnClick", function() f:Hide() end)
+    local x = Btn(f, 40, 40); At(x, f, 1196, 48); x.t = FS(x, 24, DIM, "CENTER"); x.t:SetPoint("CENTER"); x.t:SetText("X"); x:SetScript("OnClick", function() f:Hide() end)
     x:SetScript("OnEnter", function(s) s.t:SetTextColor(1, 1, 1) end); x:SetScript("OnLeave", function(s) s.t:SetTextColor(DIM[1], DIM[2], DIM[3]) end)
     -- 오른쪽 우두머리
     f.rh = FS(f, 18, DIM, "RIGHT"); At(f.rh, f, 1222, 186, "RIGHT"); f.rh:SetText(L("우두머리"))
@@ -167,6 +172,7 @@ local function Build()
         local e = 1 - (1 - f.born) ^ 3
         At(f.m, f, 640, 345 - math.sin(t * 1.1) * 6 + (1 - e) * 46); f.m:SetAlpha(e)
         f.beam:SetAlpha(0.78 + math.sin(t * 1.7) * 0.16); f.shadow:SetAlpha(0.5 * e + math.sin(t * 1.1) * 0.04)
+        for i, q in ipairs(f.gem) do q:SetAlpha(0.42 + math.sin(t * 1.6 + i * 0.8) * 0.16) end
         for i, q in ipairs(f.fire) do q:SetAlpha(0.42 + math.sin(t * 9 + i * 2) * 0.05 + math.sin(t * 5.3 + i) * 0.08) end
     end)
 end

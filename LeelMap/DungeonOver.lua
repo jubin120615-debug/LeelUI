@@ -67,13 +67,17 @@ end
 -- 직팟 길: 큰길 · 곁길을 점으로 이어 붙인 그물에서, 고른 우두머리까지 가장 짧은 길
 -- 지름길: 자료에 없는 이음길 (미니맵 그림을 보고 직접 이은 곳 · 앞뒤 끝은 이미 있는 길 위) · 가장 짧은 길을 찾을 때만 써요
 local CUTS = {
-    -- 줄파락: 첫 광장 왼쪽 아래 울타리 문 → 벨라타 · 가즈릴라 쪽
+    -- 스칼로맨스 강당: 가운데가 트인 방이라 질러가요 (2027-01-02 영상 · 북쪽 문 → 남쪽 문 · 북쪽 문 → 동쪽 문 · 마르두크 → 동쪽 문 · 남쪽 문 → 동쪽 문)
+    scholomance = { { 307, { 0.5314, 0.5574, 0.5200, 0.6400, 0.5090, 0.7280, 0.4955, 0.7750, 0.4870, 0.8220 } },
+        { 307, { 0.5314, 0.5574, 0.5600, 0.6000, 0.5900, 0.6400, 0.6080, 0.6450 } },
+        { 307, { 0.4553, 0.6260, 0.5200, 0.6400, 0.5800, 0.6500, 0.6020, 0.6590 } },
+        { 307, { 0.4900, 0.8180, 0.5000, 0.7700, 0.5300, 0.7250, 0.5620, 0.6910, 0.6020, 0.6590 } } },
 }
 -- 한 지도에 높이가 둘 겹친 던전: 큰길의 [몇 번째 구간] = 위층 · 거기서 뛰어내리는 자리 (한쪽으로만)
 --   겹쳐 지나가는 두 길을 이어 버리면 계단을 건너뛰고 질러가요 (서쪽: 텐드리스를 빼면 길이 아래로 그려지던 일 · 2026-12-30)
 local UPPER = { diremaul_west = { [3] = { 0.262, 0.445 } } }
 -- 뛰어내리는 자리 = 거꾸로는 못 올라가요 · [던전] = { { 층, u, v, 다음 층, u, v } }
-ns.ONEWAY = { lowerblackrock = { { 253, 0.419, 0.468, 253, 0.417, 0.4845 }, { 253, 0.417, 0.4845, 253, 0.416, 0.503 }, { 253, 0.479, 0.5165, 250, 0.4985, 0.512 }, { 251, 0.5386, 0.6695, 251, 0.5255, 0.669 }, { 251, 0.5255, 0.669, 250, 0.526, 0.692 },
+ns.ONEWAY = { scholomance = { { 306, 0.5950, 0.6000, 307, 0.5630, 0.5090 } }, lowerblackrock = { { 253, 0.419, 0.468, 253, 0.417, 0.4845 }, { 253, 0.417, 0.4845, 253, 0.416, 0.503 }, { 253, 0.479, 0.5165, 250, 0.4985, 0.512 }, { 251, 0.5386, 0.6695, 251, 0.5255, 0.669 }, { 251, 0.5255, 0.669, 250, 0.526, 0.692 },
     { 255, 0.5604, 0.5665, 255, 0.5607, 0.5876 }, { 254, 0.386, 0.61, 252, 0.3785, 0.625 } } }
 function ns.OneWay(key, f, u, v, f2, u2, v2)
     for _, q in ipairs(ns.ONEWAY[key] or {}) do
@@ -133,10 +137,11 @@ local function Web(key)
         local n0 = #N
         Lay(cut[1], cut[2], nil)
         local n1 = #N
+        local far = math.min(60, Dist(n0 + 1, n1) * 0.7)
         local function Hook(id, other)
             local b, bd
-            for i = 1, n0 do if N[i][1] == cut[1] and i ~= other then local d = Dist(id, i); if (not bd or d < bd) and (not other or Dist(i, other) > 60) then b, bd = i, d end end end
-            if b and bd < 60 then Join(id, b) end
+            for i = 1, n0 do if N[i][1] == cut[1] and i ~= other then local d = Dist(id, i); if (not bd or d < bd) and (not other or Dist(i, other) > far) then b, bd = i, d end end end
+            if b and bd < 12 then Join(id, b) end          -- 길이 바로 옆에 있을 때만 (멀리 잇으면 벽을 뚫어요)
             return b
         end
         Hook(n1, Hook(n0 + 1))
@@ -234,7 +239,7 @@ end
 local function LegsOf(key, route)
     if ns.TribOn and ns.TribOn(key) then return DX.Legs(key, route) end          -- 공물 런 = 정해 둔 길
     local stops, any = {}, OffMain(key, route)
-    for i, st in ipairs(route.stops) do if st[1] == "boss" then if DX.Skipped and DX.Skipped(key, st, true) then any = true else stops[#stops + 1] = i end end end
+    for i, st in ipairs(route.stops) do if st[1] == "boss" then if DX.Skipped and DX.Skipped(key, st, not (ns.ROOMPASS and ns.ROOMPASS[key])) then any = true else stops[#stops + 1] = i end end end
     if not any then return DX.Legs(key, route) end
     local ck = key .. ":" .. table.concat(stops, ",")
     if shortLegs[ck] then return shortLegs[ck] end
@@ -706,16 +711,53 @@ local function GoingBack(plan, yd, dir)
     run.backAt, run.backEnc, run.turn = at0, run.lastEnc, nil
     if ns.DungeonNote then ns.DungeonNote("back", math.floor(at)) end
 end
+-- 앞 방(from)이 있던 층에서 이 층(floor)으로 넘어오는 문의 자리: 방 가운데(at) 앞 200m 안 · 지금 짐작에서 150m 안
+function ns.FloorDoor(key, from, floor, at)
+    local f0; for _, r in ipairs(from and D.rooms[key] or {}) do if r[1] == from or r[2] == from then f0 = r[3] end end
+    if not f0 or f0 == floor then return end
+    local e, prev
+    for _, q in ipairs(S.track or {}) do
+        if prev == f0 and q[1] == floor and q[4] <= at + 1 and at - q[4] < 200 and math.abs(q[4] - S.at) < 150 then e = q[4] end
+        prev = q[1]
+    end
+    return e
+end
+-- 방 이름이 바뀌는 그 자리 (실제 판 영상에서 잰 경계 · 앞방 > 뒷방 · 이름 없는 복도는 빈칸) · 지금 짐작에서 가장 가까운 지점
+ns.ROOMEDGE = { scholomance = {          -- 2027-01-02
+    ["성골 보관실>"] = { 307, 0.5630, 0.5090 },          -- 이름 없는 곳으로 바뀌면 뛰어내린 것 (교장 직팟)
+    ["소환의 방>"] = { 307, 0.4040, 0.2450, 45 }, [">대형 납골당"] = { 307, 0.3450, 0.5500 }, ["대형 납골당>"] = { 307, 0.3580, 0.5900 },
+    [">스칼로맨스 강당"] = { 307, 0.5265, 0.5430 }, ["스칼로맨스 강당>"] = { 307, 0.5050, 0.7450 }, [">교장의 연구실"] = { 308, 0.6110, 0.5150 },
+    ["교장의 연구실>저주받은 자의 전당"] = { 308, 0.7850, 0.4800 }, ["저주받은 자의 전당>교장의 연구실"] = { 308, 0.7850, 0.4800 },
+    ["교장의 연구실>집회실"] = { 308, 0.7270, 0.5580 }, ["집회실>교장의 연구실"] = { 308, 0.7270, 0.5700 } } }
+function ns.RoomEdge(key, a, b)
+    local e = a ~= false and ns.ROOMEDGE[key]; e = e and e[(a or "") .. ">" .. (b or "")]
+    if not e or not S.track then return end
+    local best, bd
+    for i = 1, #S.track - 1 do          -- 길을 잘게 나눠서 25야드 안을 지나는 곳들 중
+        local p, q = S.track[i], S.track[i + 1]
+        if p[1] == e[1] and q[1] == e[1] and q[4] > p[4] then
+            local ux, uy = q[2] - p[2], q[3] - p[3]
+            local f = math.max(0, math.min(1, ((e[2] * MAP_W - p[2]) * ux + (e[3] * MAP_H - p[3]) * uy) / math.max(1e-6, ux * ux + uy * uy)))
+            local d = math.sqrt((p[2] + ux * f - e[2] * MAP_W) ^ 2 + (p[3] + uy * f - e[3] * MAP_H) ^ 2) * YardsPerPx(e[1])
+            local at = p[4] + (q[4] - p[4]) * f
+            if d <= 25 then local w = math.abs(at - S.at) + d * 4; if not bd or w < bd then best, bd = at, w end end
+        end
+    end
+    if best and math.abs(best - S.at) <= (e[4] or 260) then return best end
+end
 local function TrackFloor(key, plan, el)
     if S.key ~= key then
         S.key, S.floor, S.manual, S.room, S.tgt, S.track, S.seen, S.at = key, nil, nil, nil, nil, nil, nil, 0
     end
     local run = plan.run
+    if run.redo and not fake then S.track, run.at, S.lastRoom, S.wx, run.redo = nil, nil, run.redo, nil, nil end          -- 길을 잘못 짚었던 것: 새 길에서 방 이름으로 다시 찾아요
     -- 다음 우두머리가 바뀌면 그 앞 우두머리 자리에서 새로 (다시 불러오기 뒤엔 저장해 둔 자리)
     if S.tgt ~= (plan.tgt or false) or not S.track or S.pick ~= plan.pick then
         -- 직팟을 바꿨으면: 지금 서 있는 자리를 새 길 위에서 다시 찾아요
         local ox, oy, of
-        if S.track and (S.pick ~= plan.pick or S.keep) and S.at > 0 then of, ox, oy = SpotAt(S.track, S.at) end
+        -- 안 잡고 지나가서 다음 차례만 바뀐 것도: 서 있던 자리 그대로
+        local passed = not fake and S.tgt and plan.tgt and S.enc ~= nil and S.enc == (run.lastEnc or false) and not DX.StopDone(run, S.tgt)
+        if S.track and (S.pick ~= plan.pick or S.keep or passed) and S.at > 0 then of, ox, oy = SpotAt(S.track, S.at) end
         local keep = S.keep; S.keep = nil
         S.pick = plan.pick
         S.tgt = plan.tgt or false
@@ -787,7 +829,15 @@ local function TrackFloor(key, plan, el)
     local rm = not fake and DX.RoomHere(key) or nil
     local rn = rm and rm.name or nil
     if run.refix then run.refix = run.refix > 1 and run.refix - 1 or nil; S.room = false end          -- 길이 막 바뀌었으면 방 자리로 다시 맞춰요
-    if rn ~= S.room then
+    local edge = rn ~= S.room and not fake and ns.RoomEdge(key, S.room, rn) or nil
+    if rn ~= S.room and S.room and not fake then          -- 방을 나왔으면 그 방 안의 안 잡아도 되는 우두머리는 지나친 거예요
+        local ps = ns.ROOMPASS[key] and ns.ROOMPASS[key][S.room .. ">"]
+        if ps then run.pass = run.pass or {}; for _, n in ipairs(ps) do run.pass[n] = true end end
+    end
+    if edge then
+        S.room, S.at, S.wx, S.over, S.manual, S.doorIn = rn, edge, nil, 0, nil, nil
+        if rn then S.lastRoom = rn end
+    elseif rn ~= S.room then
         S.room = rn
         local from = S.lastRoom
         if rn then S.lastRoom = rn end
@@ -812,7 +862,10 @@ local function TrackFloor(key, plan, el)
                 -- 방은 넓어요: 짐작한 자리가 이미 그 방 둘레면 그대로 둬요
                 --   문으로 막 들어왔거나 다시 불러온 직후면 자리를 이미 알아요: 입구 이름이 곧 넓은 방 이름이라 방 가운데로 튀던 일 (나락)
                 local known = (S.doorIn == "door" and S.at < 90 or S.doorIn == "keep" and S.at > 0) and SpotAt(S.track, S.at) == rm.floor
-                if rm.exact or math.abs(at - S.at) > 45 and not known then S.at = at; S.wx = nil end
+                -- 다른 층에서 막 넘어온 거면 방 가운데가 아니라 그 층이 시작되는 문 앞이에요 (스칼로맨스 소환의 방에서 표시가 50m 앞서 있던 일)
+                local e0 = not rm.exact and not known and ns.FloorDoor(key, from, rm.floor, at) or nil
+                if e0 then if S.at < e0 or S.at > at + 45 then S.at = e0 + 1; S.wx = nil end
+                elseif rm.exact or math.abs(at - S.at) > 45 and not known then S.at = at; S.wx = nil end
                 S.over = 0
             end
             S.doorIn = nil
@@ -824,7 +877,12 @@ local function TrackFloor(key, plan, el)
         S.enc = run.lastEnc or false
         if run.lastEnc and not first then
             for _, bs in ipairs(plan.bosses) do for _, e in ipairs(bs[9] or {}) do
-                if e == run.lastEnc then local at = BossAt(plan, bs); if at then S.owe = bs[6] == "Mother Smolderweb" and 40 or nil; S.at, S.over, S.manual, S.wx = at, 0, nil, nil end end
+                local pl = S.pullAt
+                if e == run.lastEnc and pl and pl[5] == bs then          -- 끌어와 잡았으면: 서 있던 자리 (새 길이 거기를 지나면 그 점 · 아니면 우두머리 자리까지 걸을 만큼은 제자리)
+                    local at = Nearest(S.track, pl[1], pl[2], pl[3], 25)
+                    if at then S.at, S.owe = at, nil else S.at, S.owe = BossAt(plan, bs) or S.at, pl[4] end
+                    S.over, S.manual, S.wx, S.pullAt, S.pull, S.pullS = 0, nil, nil, nil, nil, nil
+                elseif e == run.lastEnc then local at = BossAt(plan, bs); if at then S.owe = bs[6] == "Mother Smolderweb" and 40 or nil; S.at, S.over, S.manual, S.wx = at, 0, nil, nil end end
             end end
         end
     end
@@ -832,7 +890,10 @@ local function TrackFloor(key, plan, el)
     local ft = not fake and ns.DungeonFight
     if ft and ft.key == key then
         local at = BossAt(plan, ft.s)
-        if at then S.at, S.over, S.manual, S.wx = math.max(0, math.min(at, S.total) - 6), 0, nil, nil end
+        --   길 따라 거의 다 왔으면 (우두머리 앞 120야드 안 · 같은 층) 그대로 둬요: 문 앞으로 끌어와 잡는 일이 많아요 (스칼로맨스 들창어금니 · 라스)
+        if at and S.pullS ~= ft.s then S.pullS, S.pull = ft.s, S.at < at - 6 and S.at > at - 120 and SpotAt(S.track, S.at) == ft.s[2] and (S.over or 0) < 30 end
+        if at and S.pull then local f, x, y = SpotAt(S.track, S.at); S.pullAt = f and { f, x, y, math.max(0, at - S.at), ft.s } or nil end
+        if at and not S.pull then S.at, S.over, S.manual, S.wx = math.max(0, math.min(at, S.total) - 6), 0, nil, nil end
     end
     -- 아는 우두머리 · 희귀 몹이 보이면 그 앞으로
     local sn = not fake and ns.DungeonSeen and ns.DungeonSeen() or nil
@@ -984,6 +1045,86 @@ end
 ns.DungeonRoomIn = { stratholme_ud = { ["투쟁의 거리"] = { "장로의 광장", 0.6470, 0.5503 } } }
 -- 길에는 없지만 알아 두면 좋은 자리 (다른 입구 · 잠긴 문 · 나가는 곳) · { 층, x, y, 이름, 영어 }
 ns.DungeonSpots = {
+    stratholme = {          -- 2027-01-02 한국어 · 영어 영상 공략과 맞춰 봄
+        { 317, 0.6690, 0.6060, "왼쪽 길로 · 오른쪽은 뒷문 쪽", "Left here; right leads to the back side", step = "go", easy = true, tgt = "Hearthsinger Forresten" },
+        { 317, 0.6010, 0.4930, "철문은 다 같이 지나기 · 닫혀요", "Pass the gate together, it shuts", step = "go", easy = true, tgt = "Hearthsinger Forresten" },
+        { 317, 0.6240, 0.3040, "갈림길에서 오른쪽", "Right at the fork", step = "go", easy = true, tgt = "The Unforgiven" },
+        { 317, 0.7120, 0.2060, "골목에 들어서면 보스가 나와요", "The boss appears in the alley", step = "go", easy = true, tgt = "The Unforgiven" },
+        { 317, 0.6100, 0.3180, "갈림길에서 오른쪽 · 큰 철문으로", "Right at the fork, through the big gate", step = "go", easy = true, tgt = "Timmy the Cruel" },
+        { 317, 0.4140, 0.2690, "광장 몹을 다 잡으면 티미 등장", "Clear the square and Timmy appears", step = "go", easy = true, tgt = "Timmy the Cruel" },
+        { 317, 0.3440, 0.3170, "붉은십자군 열쇠로 건물 문 열기", "Open the building with the Scarlet Key", step = "go", easy = true, tgt = "Malor the Zealous" },
+        { 317, 0.2460, 0.3730, "꺾어서 왼쪽 방 · 뒤에서 해골 주의", "Round the corner, left room; undead behind", step = "go", easy = true, tgt = "Malor the Zealous" },
+        { 317, 0.2400, 0.4710, "나가서 바로 앞 문도 열쇠로", "Out, and key the door ahead", step = "go", easy = true, tgt = "Cannon Master Willey" },
+        { 317, 0.1700, 0.5400, "왼쪽 길은 두고 앞으로 쭉", "Ignore the left path, go straight", step = "go", easy = true, tgt = "Cannon Master Willey" },
+        { 317, 0.0610, 0.5560, "벽 등지기 · 대포로 지원군 정리", "Back to a wall, cannons for the adds", step = "go", easy = true, tgt = "Cannon Master Willey" },
+        { 317, 0.1870, 0.5380, "문 나와서 오른쪽 복도로", "Out the door, right-hand corridor", step = "go", easy = true, tgt = "Archivist Galford" },
+        { 317, 0.2310, 0.7330, "끝에서 왼쪽 방", "Left room at the end", step = "go", easy = true, tgt = "Archivist Galford" },
+        { 317, 0.2560, 0.7620, "나가서 맞은편 방", "Out, then the room opposite", step = "go", easy = true, tgt = "Balnazzar" } },
+    stratholme_ud = {          -- 2027-01-02 한국어 · 영어 영상 공략과 맞춰 봄
+        { 318, 0.6770, 0.8650, "한 무리 잡고 오른쪽 집 뒤로", "One pack, then behind the right house", step = "go", easy = true, tgt = "Nerub'enkan" },
+        { 318, 0.6200, 0.6150, "철문 열고 입구에서 당겨 잡기", "Open the gate, pull from the entrance", step = "go", easy = true, tgt = "Nerub'enkan" },
+        { 318, 0.6370, 0.4950, "왼쪽 계단 위가 보스", "Left: the boss is up the steps", step = "go", easy = true, tgt = "Nerub'enkan" },
+        { 318, 0.5400, 0.4830, "건물 안 수행사제 모두 잡기", "Kill every acolyte inside", step = "go", easy = true, tgt = "Baroness Anastari" },
+        { 318, 0.6680, 0.4830, "입구 앞 지나 동쪽 건물로", "Past the entrance to the east building", step = "go", easy = true, tgt = "Baroness Anastari" },
+        { 318, 0.7810, 0.4940, "건물 안 수행사제 모두 잡기", "Kill every acolyte inside", step = "go", easy = true, tgt = "Maleki the Pallid" },
+        { 318, 0.7000, 0.3710, "좁은 골목으로 · 가고일 공포 주의", "Narrow alley, beware gargoyle fear", step = "go", easy = true, tgt = "Maleki the Pallid" },
+        { 318, 0.7110, 0.1800, "건물 안 수행사제 모두 잡기", "Kill every acolyte inside", step = "go", easy = true, tgt = "Magistrate Barthilas" },
+        { 318, 0.6300, 0.2410, "나와서 오른쪽 벽 따라 쭉", "Out, then follow the right wall", step = "go", easy = true, tgt = "Magistrate Barthilas" },
+        { 318, 0.5380, 0.1870, "다 같이 철문 안으로 · 닫혀요", "Everyone through the gate, it shuts", step = "go", easy = true, tgt = "Ramstein the Gorger" },
+        { 318, 0.4350, 0.1940, "몰려오는 해골 정리 후 문으로", "Clear the waves, then the door", step = "go", easy = true, tgt = "Baron Rivendare" } },
+    upperblackrock = {          -- 2027-01-02 한국어 · 영어 영상 공략과 맞춰 봄
+        { 1002295, 0.3670, 0.2500, "작은 방까지 다 비워야 문이 열려요", "Clear every side room to open the door", step = "go", easy = true, tgt = "Pyroguard Emberseer" },
+        { 1002296, 0.3015, 0.2400, "제단 세 명이 누르면 시작", "Three people click the altar", step = "go", easy = true, tgt = "Pyroguard Emberseer" },
+        { 1002296, 0.3020, 0.2990, "알방 · 알 밟지 말고 한 줄로", "Egg room: single file, avoid the eggs", step = "go", easy = true, tgt = "Warchief Rend Blackhand" },
+        { 1002297, 0.3760, 0.2560, "위층 몹 정리 후 오른쪽으로", "Clear the upper hall, then right", step = "go", easy = true, tgt = "Warchief Rend Blackhand" },
+        { 1002297, 0.4610, 0.2790, "다 같이 투기장으로 뛰어내리기", "Jump into the arena together", step = "go", easy = true, tgt = "Warchief Rend Blackhand" },
+        { 1002297, 0.4800, 0.3540, "반대편 철문으로 나가기", "Leave by the opposite gate", step = "go", easy = true, tgt = "The Beast" },
+        { 1002297, 0.5430, 0.3800, "갈림길에서 오른쪽", "Right at the junction", step = "go", easy = true, tgt = "The Beast" },
+        { 1002297, 0.5720, 0.4695, "왼쪽 벽에 붙어 괴수 방으로", "Along the left wall to the Beast", step = "go", easy = true, tgt = "The Beast" },
+        { 1002297, 0.5750, 0.4820, "방 나와서 서쪽 복도로", "Out, then the west corridor", step = "go", easy = true, tgt = "General Drakkisath" },
+        { 1002297, 0.4860, 0.4620, "다리 몹은 방으로 당겨 잡기", "Pull the bridge guards back to the room", step = "go", easy = true, tgt = "General Drakkisath" } },
+    diremaul_west = {          -- 2027-01-02 한국어 · 영어 영상 공략과 맞춰 봄
+        { 236, 0.7400, 0.5180, "첫 수정탑 · 순찰 나무 먼저", "First pylon; tree patrols first", step = "go", easy = true, tgt = "Tendris Warpwood" },
+        { 236, 0.4500, 0.5170, "계단 내려가면 큰 나무 보스", "Down the steps to the tree boss", step = "go", easy = true, tgt = "Tendris Warpwood" },
+        { 237, 0.4860, 0.2510, "비탈은 지나치고 왼쪽 끝으로", "Pass the ramp, left to the end", step = "go", easy = true, tgt = "Magister Kalendris" },
+        { 237, 0.3290, 0.1440, "아까 지나친 비탈로 올라가기", "Up the ramp you passed", step = "go", easy = true, tgt = "Illyanna Ravenoak" },
+        { 236, 0.4280, 0.2350, "두 번째 수정탑 · 은신 유령 주의", "Second pylon; stealthed ghosts", step = "go", easy = true, tgt = "Illyanna Ravenoak" },
+        { 236, 0.4840, 0.4610, "돌다리 건너 세 번째 수정탑", "Over the bridge to the third pylon", step = "go", easy = true, tgt = "Illyanna Ravenoak" },
+        { 236, 0.2130, 0.4780, "아래 나무 보스 자리로 뛰어내리기", "Jump down to where the tree boss was", step = "go", easy = true, tgt = "Immol'thar" },
+        { 238, 0.6160, 0.5870, "벽에 붙어 왼쪽 수정탑", "Along the wall to the left pylon", step = "go", easy = true, tgt = "Immol'thar" },
+        { 238, 0.4740, 0.6960, "반대쪽 마지막 수정탑", "Last pylon on the other side", step = "go", easy = true, tgt = "Immol'thar" },
+        { 238, 0.4500, 0.3830, "가운데로 · 순찰 피해서", "To the middle, dodge the patrols", step = "go", easy = true, tgt = "Immol'thar" },
+        { 238, 0.5590, 0.3760, "수정탑 옆 통로 · 열쇠로 문 열기", "Passage by the pylon, use the key", step = "go", easy = true, tgt = "Prince Tortheldrin" },
+        { 238, 0.6570, 0.2710, "오른쪽 비탈로 내려가기", "Down the ramp on the right", step = "go", easy = true, tgt = "Prince Tortheldrin" } },
+    diremaul_north = {          -- 2027-01-02 한국어 · 영어 영상 공략과 맞춰 봄
+        { 235, 0.6970, 0.8820, "순찰 지나가면 비탈로 내려가기", "Down the ramp after the patrol", step = "go", easy = true, tgt = "Guard Mol'dar" },
+        { 235, 0.6950, 0.7120, "보스 뒤 비탈 올라가 왼쪽", "Ramp behind the boss, then left", step = "go", easy = true, tgt = "Stomper Kreeg" },
+        { 235, 0.5810, 0.7080, "순찰부터 잡고 다음 마당으로", "Kill the patrol, then the next yard", step = "go", easy = true, tgt = "Guard Fengus" },
+        { 235, 0.5350, 0.7750, "가운데 상자에서 안마당 열쇠", "Courtyard key in the middle chest", step = "go", easy = true, tgt = "Guard Fengus" },
+        { 235, 0.3990, 0.7800, "안마당 열쇠로 문 열기", "Open the door with the courtyard key", step = "go", easy = true, tgt = "Guard Slip'kik" },
+        { 235, 0.2690, 0.6430, "벽 뒤에서 슬립킥 기다리기", "Wait for Slip'kik behind the wall", step = "go", easy = true, tgt = "Guard Slip'kik" },
+        { 235, 0.2390, 0.6730, "계단 올라가기", "Up the stairs", step = "go", easy = true, tgt = "Captain Kromcrush" },
+        { 235, 0.2770, 0.6000, "왼쪽 벽 따라 문으로", "Along the left wall to the door", step = "go", easy = true, tgt = "Captain Kromcrush" },
+        { 235, 0.3180, 0.6360, "안쪽 문 열쇠로 열기", "Use the inner door key", step = "go", easy = true, tgt = "Captain Kromcrush" },
+        { 235, 0.3180, 0.4720, "하이에나만 잡고 쭉 가기", "Clear the hyenas, go straight", step = "go", easy = true, tgt = "Cho'Rush the Observer" } },
+    scholomance = {          -- 2027-01-02 영상으로 확인 (직접 돈 판 + 한국어 · 영어 영상 공략)
+        { 306, 0.6310, 0.5000, "문 나와서 왼쪽 계단 내려가기", "Out the door, down the left stairs", step = "go", easy = true },
+        { 306, 0.5670, 0.5480, "철문 열지 말고 오른쪽 난간으로", "Do not open the gate: right-hand railing", step = "go", easy = true, only = "head" },
+        { 307, 0.4740, 0.4780, "계단 올라가 철문으로 나가기", "Up the stairs, out the gate", step = "go", easy = true, tgt = "Rattlegore" },
+        { 307, 0.3590, 0.6100, "새끼용 방 왼쪽 벽 따라 끝까지", "Whelp room: keep to the left wall", step = "go", easy = true, tgt = "Rattlegore" },
+        { 307, 0.3580, 0.8600, "나가서 오른쪽 계단 내려가기", "Out, then down the stairs on the right", step = "go", easy = true, tgt = "Rattlegore" },
+        { 307, 0.3590, 0.8000, "새끼용 방 지나가기 · 구멍 조심", "Back through the whelps, mind the hole", step = "go", easy = true, tgt = { ["Marduk Blackpool"] = true, ["Vectus"] = true, ["Ras Frostwhisper"] = true, ["Lorekeeper Polkelt"] = true } },
+        { 307, 0.4220, 0.4710, "오른쪽 철문 열고 계단 내려가기", "Right: open the gate, down the stairs", step = "go", easy = true, tgt = { ["Marduk Blackpool"] = true, ["Vectus"] = true, ["Ras Frostwhisper"] = true, ["Lorekeeper Polkelt"] = true } },
+        { 307, 0.5290, 0.5440, "받은 열쇠로 강당 문 열기", "Open the Viewing Room with the key", step = "go", easy = true, tgt = { ["Marduk Blackpool"] = true, ["Vectus"] = true, ["Ras Frostwhisper"] = true, ["Lorekeeper Polkelt"] = true } },
+        { 307, 0.5090, 0.7280, "학생은 두고 맞은편 문으로", "Leave the students, far door", step = "go", easy = true, tgt = "Ras Frostwhisper" },
+        { 309, 0.4010, 0.6400, "왼쪽 몹만 정리하며 끝까지", "Clear the left side, to the far end", step = "go", easy = true, tgt = "Ras Frostwhisper" },
+        { 307, 0.6020, 0.6590, "강당 옆 철문으로 내려가기", "Down through the side gate", step = "go", easy = true, tgt = "Lorekeeper Polkelt" },
+        { 308, 0.7290, 0.3400, "위층 북쪽 방 · 좀비가 많아요", "Upper floor, north room: many zombies", step = "go", easy = true, tgt = "Lorekeeper Polkelt" },
+        { 308, 0.7860, 0.4810, "위층 동쪽 · 피투성이 방", "Upper floor, east: bloody room", step = "go", easy = true, tgt = "Doctor Theolen Krastinov" },
+        { 308, 0.7280, 0.5750, "위층 남쪽 · 보라색 방", "Upper floor, south: purple room", step = "go", easy = true, tgt = "Instructor Malicia" },
+        { 309, 0.6820, 0.4260, "아래층 남쪽 · 초록색 방", "Lower floor, south: green room", step = "go", easy = true, tgt = "The Ravenian" },
+        { 309, 0.7400, 0.2970, "아래층 동쪽 방", "Lower floor, east room", step = "go", easy = true, tgt = "Lord Alexei Barov" },
+        { 309, 0.6720, 0.2250, "아래층 북쪽 · 촛불 방", "Lower floor, north: candle room", step = "go", easy = true, tgt = "Lady Illucia Barov" } },
     blackrockdepths = {
         { 242, 0.4386, 0.7461, "감금 구역 오른쪽 아래로 내려가기", "Down the lower right of the cells", step = "go", easy = true, tgt = "High Interrogator Gerstahn" },
         { 242, 0.5178, 0.8541, "되돌아 나와 오른쪽 벽 따라 쭉", "Back out, keep to the right wall", step = "go", easy = true, tgt = "Houndmaster Grebmar" },
@@ -994,8 +1135,8 @@ ns.DungeonSpots = {
         { 243, 0.5750, 0.8650, "불정령 나오는 길 건너기", "Across the road with fire elementals", step = "go", easy = true, tgt = "Warder Stilgiss & Verek" },
         { 243, 0.5750, 0.8650, "불정령 나오는 길 건너기", "Across the road with fire elementals", step = "go", easy = true, tgt = "Fineous Darkvire" },
         { 243, 0.5620, 0.7360, "계단 내려가 왼쪽 길로", "Down the stairs, then left", step = "go", easy = true, tgt = "Fineous Darkvire" },
-        { 243, 0.4141, 0.8843, "큰 톱니바퀴 눌러 문 열기", "Use the big cog to open the gate", step = "go", easy = true, tgt = "General Angerforge" },
-        { 243, 0.4730, 0.8090, "열린 큰 문으로 나가기", "Out through the opened gate", step = "go", easy = true, tgt = "General Angerforge" },
+        { 243, 0.4141, 0.8843, "큰 톱니바퀴 돌려서 길 잇기", "Turn the big cog to link the way", step = "go", easy = true, tgt = "General Angerforge" },
+        { 243, 0.4730, 0.8090, "큰 문 위 길로 건너가기", "Cross over the top of the big gate", step = "go", easy = true, tgt = "General Angerforge" },
         { 243, 0.3830, 0.7770, "갈림길에서 왼쪽 · 서쪽 주둔지", "Left at the fork, West Garrison", step = "go", easy = true, tgt = "General Angerforge" },
         { 243, 0.3650, 0.8102, "반대편 길 끝 · 제조 공장", "Other end of the road, Manufactory", step = "go", easy = true, tgt = "Golem Lord Argelmach" },
         { 243, 0.3940, 0.6870, "선술집으로 들어가기", "Into the tavern", step = "go", easy = true, tgt = "Plugger Spazzring" },
@@ -1051,7 +1192,23 @@ ns.DungeonSpots = {
     zulfarrak = { { 219, 0.2295, 0.1750, "계단 전투 시작", "Stairs event", below = true }, { 219, 0.3550, 0.2195, "폭파되는 문", "Door Weegli blows up", door = true } },
     maraudon = { { 280, 0.6213, 0.2769, "주황색 입구", "Orange entrance", door = true }, { 280, 0.7859, 0.6872, "보라색 입구", "Purple entrance", door = true }, { 281, 0.2804, 0.3697, "뛰어내리는 폭포", "Jump down the falls" }, { 281, 0.2921, 0.4150, "차원문 도착", "Scepter portal", door = true }, { 281, 0.3794, 0.8034, "뛰어내리는 곳", "Jump down" } },
     sunkentemple = { { 220001, 0.5562, 0.0835, "용이 있는 층으로 가는 계단", "Stairs to the dragon level" }, { 220001, 0.4103, 0.0931, "구덩이로 가는 계단", "Stairs to the pit" }, { 220003, 0.5007, 0.5921, "석상 1", "Statue 1" }, { 220003, 0.5029, 0.3330, "석상 2", "Statue 2" }, { 220003, 0.4304, 0.5185, "석상 3", "Statue 3", below = true }, { 220003, 0.5732, 0.5185, "석상 4", "Statue 4" }, { 220003, 0.4304, 0.4002, "석상 5", "Statue 5" }, { 220003, 0.5732, 0.3970, "석상 6", "Statue 6" } },
-    diremaul_east = { { 239, 0.2859, 0.849, "남쪽 입구", "South entrance" }, { 239, 0.9214, 0.4545, "동쪽 입구", "East entrance" },
+    diremaul_east = {
+        { 239, 0.1140, 0.3720, "푸실린에게 말 걸고 따라가기", "Talk to Pusillin and follow him", step = "go", easy = true, tgt = "Pusillin" },
+        { 239, 0.3220, 0.2770, "동북쪽 통로로 · 계속 말 걸기", "North-east passage, keep talking to him", step = "go", easy = true, tgt = "Pusillin" },
+        { 239, 0.5200, 0.2630, "옆 작은 입구는 지나치기", "Skip the small side entrance", step = "go", easy = true, tgt = "Pusillin" },
+        { 239, 0.6870, 0.3920, "비탈 위에서 전투 · 열쇠 줍기", "Fight up the ramp, loot the key", step = "go", easy = true, tgt = "Pusillin" },
+        { 239, 0.4550, 0.2670, "돌아가다 왼쪽 작은 입구로", "On the way back, small entrance left", step = "go", easy = true, tgt = "Lethtendris" },
+        { 239, 0.3970, 0.4250, "가운데로 가면 덜 싸워요", "Go through the middle, fewer fights", step = "go", easy = true, tgt = "Lethtendris" },
+        { 239, 0.4410, 0.6690, "비탈 올라가면 보스", "Up the ramp to the boss", step = "go", easy = true, tgt = "Lethtendris" },
+        { 239, 0.4410, 0.6500, "비탈 내려가 왼쪽 통로", "Down the ramp, left passage", step = "go", easy = true, tgt = "Hydrospawn" },
+        { 240, 0.5760, 0.8000, "오른쪽 벽 몹만 잡으며 가기", "Only clear along the right wall", step = "go", easy = true, tgt = "Hydrospawn" },
+        { 240, 0.5780, 0.5440, "북쪽 작은 통로로 올라가기", "Up the small passage to the north", step = "go", easy = true, tgt = "Zevrim Thornhoof" },
+        { 240, 0.5020, 0.9050, "정원으로 나가기", "Out into the garden", step = "go", easy = true, tgt = "Alzzin the Wildshaper" },
+        { 240, 0.4180, 0.8060, "큰 나무 무쇠껍질에게 말 걸기", "Talk to the big tree, Ironbark", step = "go", easy = true, tgt = "Alzzin the Wildshaper" },
+        { 240, 0.3960, 0.6020, "무쇠껍질이 연 문으로 들어가기", "Through the door Ironbark opens", step = "go", easy = true, tgt = "Alzzin the Wildshaper" },
+        { 240, 0.4890, 0.2640, "난간 타고 빙 돌아 내려가기", "Follow the ledge around and down", step = "go", easy = true, tgt = "Alzzin the Wildshaper" },
+        { 240, 0.6550, 0.2830, "보스 앞 세 무리부터 정리", "Clear the three packs first", step = "go", easy = true, tgt = "Alzzin the Wildshaper" },
+        { 239, 0.2859, 0.849, "남쪽 입구", "South entrance" }, { 239, 0.9214, 0.4545, "동쪽 입구", "East entrance" },
         { 240, 0.4022, 0.4907, "늙은 무쇠껍질이 여는 문", "Door Ironbark opens", door = true }, { 240, 0.2699, 0.5694, "나가는 곳", "Way out" } },
     shapersterrace = { { 1030011, 0.0558, 0.4480, "서쪽 문", "Western Gates", door = true } },
 }
@@ -1153,6 +1310,7 @@ local GATENAME = {
 -- 층을 넘는 곳의 종류 (2026-12-31 「그림 + 이름」): stair 계단 · ramp 경사로 · jump 뛰어내리기 · lift 승강기 · door 문 · water 물길 · portal 차원문
 --   { u, v, 종류 [, 이름, 영어] } · 두 끝 중 한쪽만 적으면 돼요 · 안 적으면 계단 (문은 ns.DungeonDoors) · 새 지도를 만들면 여기에 꼭 적기
 ns.GATEKIND = {
+    [306] = { { 0.5950, 0.6000, "jump" } },          -- 스칼로맨스 교장 직팟: 첫 철문 앞 오른쪽
     [310] = { { 0.3978, 0.3961, "door", "부엌 문", "Kitchen door" } },
     [312] = { { 0.5154, 0.8992, "stair", "나선 계단", "Spiral stairs" } },
     [313] = { { 0.3818, 0.6929, "ramp" } },
@@ -2812,8 +2970,9 @@ function ns.EasyMarks(key, plan)
             ns.EasyFlat(key, L[#L])
         end
     end
+    local wy = ns.WayOf(key)
     for _, s in ipairs(ns.DungeonSpots[key] or {}) do
-        local q = s.step and (not s.tgt or s.tgt == plan.tgt[6]) and Nearest(tr, s[1], s[2] * MAP_W, s[3] * MAP_H, 10)
+        local q = s.step and (not s.only or wy and wy.id == s.only) and (not s.tgt or s.tgt == plan.tgt[6] or type(s.tgt) == "table" and s.tgt[plan.tgt[6]]) and Nearest(tr, s[1], s[2] * MAP_W, s[3] * MAP_H, 10)
         if q then L[#L + 1] = { kind = s.step, way = -1, ko = s[4], en = s[5], at = q, f = s[1], x = s[2] * MAP_W, y = s[3] * MAP_H, to = s.to, fall = s.fall, aside = s.aside } end
     end
     table.sort(L, function(p, q) return p.at < q.at end)
@@ -2826,7 +2985,7 @@ function ns.EasySteps(key, plan, at, goal)
     for _, m in ipairs(ns.EasyMarks(key, plan)) do
         if m.at >= at - (m.f2 and 0.2 or 2) and m.at <= goal + 1 then
             local p = out[#out]
-            if p and p.kind == m.kind and p.way == m.way and not (p.name or m.name or p.ko or m.ko) then p.n = (p.n or 1) + 1
+            if p and p.kind == m.kind and p.way == m.way and not (p.name or m.name or p.ko or m.ko) and (m.kind ~= "door" or m.at - (p.last or p.at or m.at) < 100) then p.n, p.last = (p.n or 1) + 1, m.at
             else
                 local s = {}; for k, v in pairs(m) do s[k] = v end
                 s.d = math.max(0, m.at - at); out[#out + 1] = s

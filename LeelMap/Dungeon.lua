@@ -282,7 +282,16 @@ local function Skipped(key, bs, hand)
     if a and a[bs[6]] then return true end
     local run = DB().drun
     if hand or not run or run.key ~= key or StopDone(run, bs) then return false end
+    if run.want == bs[6] then return false end          -- 지금 그 우두머리 방에 들어와 있어요
     if run.pass and run.pass[bs[6]] then return true end          -- 안 잡고 지나간 선택 우두머리 (첨탑 하층 둠하울)
+    -- 안 잡아도 막보까지 가는 우두머리: 그 뒤 우두머리를 잡았으면 지나친 거예요 (스칼로맨스에서 잔다이스가 자꾸 다음으로 나오던 일)
+    local need = ns.DungeonNeed and ns.DungeonNeed[key]
+    if need and not need[bs[6]] then
+        local on
+        for _, s in ipairs(ns.RouteOf(key).stops) do
+            if s == bs then on = true elseif on and s[1] == "boss" and StopDone(run, s) then return true end
+        end
+    end
     if not bs.opt then return false end
     local on, n, last = false, 0, nil
     for _, s in ipairs(ns.RouteOf(key).stops) do
@@ -298,6 +307,7 @@ local function NextBoss(run, bosses)
     if ft and ft.key == run.key and (ft == ns.DungeonFight or GetTime() - (ft.t or 0) < 120) then
         for i, bs in ipairs(bosses) do if bs == ft.s and not StopDone(run, bs) then return i end end
     end
+    if run.want then for i, bs in ipairs(bosses) do if bs[6] == run.want and not StopDone(run, bs) and not Skipped(run.key, bs) then return i end end end
     -- 안 잡은 앞 우두머리로 되돌아가는 중이면 그 우두머리가 다음 (지도가 뒤로 걷는 걸 알아채면 적어 둬요)
     if run.turn and run.backEnc == run.lastEnc then
         for i, bs in ipairs(bosses) do if bs[6] == run.turn and not StopDone(run, bs) and not Skipped(run.key, bs) then return i end end
@@ -306,7 +316,7 @@ local function NextBoss(run, bosses)
     for i, bs in ipairs(bosses) do if not StopDone(run, bs) and not Skipped(run.key, bs) then first = i; break end end
     if not first then return end
     local lb, li = LastBoss(run, bosses)
-    if not lb or li == first - 1 then return first end
+    if not lb or li == first - 1 or ns.DungeonNeed and ns.DungeonNeed[run.key] then return first end          -- 꼭 잡을 우두머리가 정해진 던전은 순서대로 남은 첫 우두머리
     if li < first then
         local gap = false
         for i = li + 1, first - 1 do if not Skipped(run.key, bosses[i]) then gap = true end end
@@ -539,7 +549,26 @@ function ns.SpireRoom(key, h)
     elseif low then At(253, 0.4138, 0.455)
     else At(252, 0.4948, 0.4531) end
 end
+-- 이 방에 왔으면 그 앞의 안 잡아도 되는 우두머리는 지나친 거예요
+ns.ROOMPASS = { scholomance = { ["대형 납골당"] = { "Jandice Barov" }, ["스칼로맨스 강당>"] = { "Marduk Blackpool", "Vectus" }, ["교장의 연구실"] = { "Jandice Barov", "Marduk Blackpool", "Vectus", "Ras Frostwhisper" } } }
+ns.ROOMWANT = { scholomance = { ["연구소"] = "Ras Frostwhisper", ["저주받은 자의 전당"] = "Doctor Theolen Krastinov", ["집회실"] = "Instructor Malicia", ["라베니안 납골당"] = "The Ravenian", ["바로브 가문 납골당"] = "Lord Alexei Barov", ["어둠의 납골당"] = "Lady Illucia Barov", ["비밀의 전당"] = "Lorekeeper Polkelt" } }
 function ns.DungeonRoomFix(key, h)
+    -- 대형 납골당은 위층(307)의 큰 방 이름이자 들창어금니가 있는 아래층(308) 이름이에요: 계단을 내려간 걸로 짐작될 때만 아래층
+    if key == "scholomance" and h.name == "대형 납골당" and ns.DungeonSpot then
+        local f, _, v = ns.DungeonSpot(key)
+        if f == 308 and v > 0.55 then h.exact = nil else h.floor, h.u, h.v = 307, 0.3520, 0.6500 end
+    end
+    -- 교장 직팟으로 골랐는데 「소환의 방」이 떴으면 뛰어내리지 않고 계단으로 걸어간 것: 이번 판만 보통 길로 (2027-01-02 실제 판)
+    if key == "scholomance" and h.name == "소환의 방" and not (ns.DungeonPreview and ns.DungeonPreview()) and (ns.WayOf(key) or {}).id == "head" then
+        local r, got = Run(key), nil
+        for _, s in ipairs(D.routes[key].stops) do if s[6] == "Rattlegore" and StopDone(r, s) then got = true end end
+        if not got and not r.autoWay then r.autoWay = "all"; r.refix = 3; r.redo = "성골 보관실"; if ns.DungeonOverRefresh then C_Timer.After(0, ns.DungeonOverRefresh) end end
+    end
+    -- 순서와 달라도 그 우두머리 방에 들어왔으면 그 우두머리가 다음 (스칼로맨스 연구소 = 라스 · 2027-01-02)
+    local wr = ns.ROOMWANT[key]
+    if wr and not (ns.DungeonPreview and ns.DungeonPreview()) then Run(key).want = wr[h.name] end
+    local ps = ns.ROOMPASS[key] and ns.ROOMPASS[key][h.name]
+    if ps and not (ns.DungeonPreview and ns.DungeonPreview()) then local r = Run(key); r.pass = r.pass or {}; for _, n in ipairs(ps) do r.pass[n] = true end end
     local wd = ns.WAYDOOR[key]
     local id = wd and wd[h.name]
     if id then
@@ -1712,6 +1741,7 @@ local PRESET_NEED = {
         ["The Ravenian"] = true, ["Lord Alexei Barov"] = true, ["Lady Illucia Barov"] = true },
     stratholme_ud = { ["Nerub'enkan"] = true, ["Baroness Anastari"] = true, ["Maleki the Pallid"] = true, ["Ramstein the Gorger"] = true },
 }
+ns.DungeonNeed = { scholomance = PRESET_NEED.scholomance }
 local PRESET = {
     { "all", "전부", function() return nil end, "모든 우두머리" },
     { "last", "막보만", function(key) local n, nd = #Bosses(ns.RouteOf(key)), PRESET_NEED[key] or {}; return function(i, b) return i == n or nd[b[6]] end end, "마지막 우두머리로 곧장 · 열쇠나 문 때문에 꼭 잡아야 하는 우두머리는 남겨요 (스칼로맨스 · 스트라솔름)" },
