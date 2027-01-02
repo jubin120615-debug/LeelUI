@@ -521,7 +521,6 @@ local RX = {}
 ns.DungeonRX = RX
 -- 와우 포에버 새 공격대 (지도 자료에 아직 없어요 · 이름만) · 지금 열린 공격대 = 지하 심굴 · 하이잘 정상 · 오닉시아
 RX.EXTRA = {
-    { key = "barrowdeeps", ko = "지하 심굴", en = "Barrow Deeps", lv = { 60, 60 }, raid = true },
 }
 ns.DungeonExtra = RX.EXTRA
 RX.NOW = { barrowdeeps = 1, hyjalsummit = 2, onyxia = 3 }

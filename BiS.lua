@@ -2471,6 +2471,8 @@ function ns.BiSSunipDungeons()
     return out
 end
 ns.BISMOUNT = { stratholme_ud = { [8] = 13335 } }          -- [던전] = { [우두머리 번호] = 탈것 템 }
+-- 장비가 아닌데 선입하는 재료: 여러 우두머리와 잡몹이 같이 주는 것 (목록 맨 위에 따로)
+ns.BISMAT = { scholomance = { 20520 } }          -- 암흑의 룬
 function ns.BiSSunipBosses(key)
     B = B or ns.BiSData
     local list = B and key and DropIndex()[key]
@@ -2508,6 +2510,7 @@ function ns.BiSSunipBosses(key)
         if (a.st == 0) ~= (b.st == 0) then return b.st == 0 end
         return a.st < b.st
     end)
+    if ns.BISMAT[key] then table.insert(out, 1, { st = -1, name = L("재료 (여러 우두머리 · 잡몹)"), items = { unpack(ns.BISMAT[key]) } }) end
     return out
 end
 function ns.BiSEntrance(key)

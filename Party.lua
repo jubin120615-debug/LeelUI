@@ -2858,7 +2858,6 @@ end
 ----------------------------------------------------------------------
 function ns:CreateParty()
     if ns.party then return end
-    if ns.db.partyHideBlizzard ~= false then HideBlizzardParty() end
 
     local box = CreateFrame("Frame", "LeelUI_Party", UIParent, "SecureHandlerStateTemplate")
     box:SetMovable(true)
@@ -2984,6 +2983,8 @@ function ns:CreateParty()
             if f:IsShown() then UpdateRange(f) end
         end
     end)
+    -- 기본 파티 창은 르엘 칸을 끝까지 만든 뒤에 숨겨요 (중간에 멈추면 기본 창이라도 남게)
+    if ns.db.partyHideBlizzard ~= false then HideBlizzardParty() end
     if ns.db.raid ~= false and ns.CreateRaid then
         local ok, err = pcall(ns.CreateRaid, ns)
         if not ok and ns.Print then ns.Print("레이드 프레임 적용 실패: " .. tostring(err)) end

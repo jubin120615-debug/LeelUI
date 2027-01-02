@@ -420,7 +420,7 @@ local RSRC = {
     [11610] = { "blackrockdepths", "그리즐" }, [11612] = { "blackrockdepths", "리블리 스크류스피곳" },
 }
 local RANGES = { { 1, 25000 }, { 180000, 280000 } }
-SR.ALIAS = { [13335] = "남작마 남작 말 탈것 리븐데어 죽음마 죽마" }
+SR.ALIAS = { [13335] = "남작마 남작 말 탈것 리븐데어 죽음마 죽마", [20520] = "암룬 암흑룬 다크룬 마나룬" }
 function SR.Key(t) return (t:lower():gsub("[%s%p]+", "")) end
 function SR.Cho(t)
     local out, i, n = {}, 1, #t

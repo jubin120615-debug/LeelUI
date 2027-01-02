@@ -206,7 +206,10 @@ loader:SetScript("OnEvent", function(_, event, arg1)
         end
         if ns.db.party then
             local ok, err = pcall(ns.CreateParty, ns)
-            if not ok then Print("파티 프레임 적용 실패: " .. tostring(err)) end
+            if not ok then
+                Print("파티 프레임 적용 실패: " .. tostring(err))
+                if geterrorhandler then pcall(geterrorhandler(), err) end          -- 토끼 오류 카드에도 남겨요
+            end
         end
         ns.moving = false
         ns:CreateMinimapButton()
