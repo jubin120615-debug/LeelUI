@@ -350,7 +350,7 @@ do
             btn.leelBar = sb
         end)
         btn.leelBarOk = ok and "막대 됨" or "막대 " .. tostring(err):sub(1, 200)
-        if ok then f.dspBar = true elseif ns.db then ns.db.dspBar = btn.leelBarOk end
+        if ok then f.dspDraw = true elseif ns.db then ns.db.dspBar = btn.leelBarOk end
     end
     function ns.PartyInitDsp(size, shape, f)
         local base = InitAura(size, shape)
@@ -1589,7 +1589,7 @@ local function UpdateDispel(f)
     end
     if f.debuffs then f.debuffs:SetAlpha(box and 1 or 0) end
     for _, v in ipairs(f.slots or {}) do v:SetAlpha(box and 0 or 1) end
-    f.dspGame = box and f.dspBar or false          -- 게임이 그리는 색 막대가 떠 있으면 옛 막대는 쉬어요 (두 겹으로 겹치지 않게)
+    f.dspGame = box and f.dspDraw or false          -- 게임이 그리는 색 막대가 떠 있으면 옛 막대는 쉬어요 (두 겹으로 겹치지 않게)
     if not UnitExists(u) or f.gone or (ns.db and ns.db.partyDispelFx == false) then
         PaintDsp(f, {}, u); f.defOn = false
     else

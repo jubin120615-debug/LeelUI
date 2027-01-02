@@ -77,13 +77,15 @@ local CUTS = {
 --   겹쳐 지나가는 두 길을 이어 버리면 계단을 건너뛰고 질러가요 (서쪽: 텐드리스를 빼면 길이 아래로 그려지던 일 · 2026-12-30)
 local UPPER = { diremaul_west = { [3] = { 0.262, 0.445 } } }
 -- 뛰어내리는 자리 = 거꾸로는 못 올라가요 · [던전] = { { 층, u, v, 다음 층, u, v } }
-ns.ONEWAY = { blackrockdepths = { { 243, 0.4528, 0.8665, 242, 0.4645, 0.5731 }, { 242, 0.5477, 0.3332, 243, 0.5419, 0.6033 } }, scholomance = { { 306, 0.5950, 0.6000, 307, 0.5630, 0.5090 } }, lowerblackrock = { { 253, 0.419, 0.468, 253, 0.417, 0.4845 }, { 253, 0.417, 0.4845, 253, 0.416, 0.503 }, { 253, 0.479, 0.5165, 250, 0.4985, 0.512 }, { 251, 0.5386, 0.6695, 251, 0.5255, 0.669 }, { 251, 0.5255, 0.669, 250, 0.526, 0.692 },
+ns.ONEWAY = { blackrockdepths = { { 243, 0.4528, 0.8665, 242, 0.4645, 0.5731 }, { 242, 0.5477, 0.3332, 243, 0.5419, 0.6033 } }, lowerblackrock = { { 253, 0.419, 0.468, 253, 0.417, 0.4845 }, { 253, 0.417, 0.4845, 253, 0.416, 0.503 }, { 253, 0.479, 0.5165, 250, 0.4985, 0.512 }, { 251, 0.5386, 0.6695, 251, 0.5255, 0.669 }, { 251, 0.5255, 0.669, 250, 0.526, 0.692 },
     { 255, 0.5604, 0.5665, 255, 0.5607, 0.5876 }, { 254, 0.386, 0.61, 252, 0.3785, 0.625 } } }
 function ns.OneWay(key, f, u, v, f2, u2, v2)
     for _, q in ipairs(ns.ONEWAY[key] or {}) do
         if q[1] == f and q[4] == f2 and math.abs(q[2] - u) + math.abs(q[3] - v) + math.abs(q[5] - u2) + math.abs(q[6] - v2) < 0.003 then return true end
     end
 end
+-- 위아래로 겹친 길: 이 칸 안에서는 옆 길과 잇지 않아요 (성난불길 협곡: 오르막길 밑의 오글플린트 굴) · [던전] = { 층, u0, v0, u1, v1 }
+ns.NOJOIN = { ragefire = { 213, 0.565, 0.365, 0.618, 0.470 } }
 local webs, shortLegs = {}, {}
 local function Web(key)
     if webs[key] then return webs[key] end
@@ -123,11 +125,12 @@ local function Web(key)
     local head0 = {}
     for _, p in ipairs(r.side or {}) do head0[#N + 1] = true; Lay(p[1], p[3], nil) end
     -- 같은 층에서 6.5야드 안에 있는 점끼리 잇기 (같은 통로를 다시 지나는 곳 · 더 넓히면 벽 너머로 질러가요)
+    local no = ns.NOJOIN[key]
     local cell = {}
     for i, n in ipairs(N) do
         local cx, cy = math.floor(n[4] / 6.5), math.floor(n[5] / 6.5)
         for ax = cx - 1, cx + 1 do for ay = cy - 1, cy + 1 do
-            for _, o in ipairs(cell[n[1] .. ":" .. ax .. ":" .. ay] or {}) do if o < i - 1 and not N[o].ow and not N[i].ow and N[o].up == N[i].up and Dist(i, o) < 6.5 then Join(i, o) end end
+            for _, o in ipairs(cell[n[1] .. ":" .. ax .. ":" .. ay] or {}) do if o < i - 1 and not (no and n[1] == no[1] and n[2] > no[2] and n[2] < no[4] and n[3] > no[3] and n[3] < no[5]) and not N[o].ow and not N[i].ow and N[o].up == N[i].up and Dist(i, o) < 6.5 then Join(i, o) end end
         end end
         local k = n[1] .. ":" .. cx .. ":" .. cy
         cell[k] = cell[k] or {}; table.insert(cell[k], i)
@@ -724,7 +727,6 @@ function ns.FloorDoor(key, from, floor, at)
 end
 -- 방 이름이 바뀌는 그 자리 (실제 판 영상에서 잰 경계 · 앞방 > 뒷방 · 이름 없는 복도는 빈칸) · 지금 짐작에서 가장 가까운 지점
 ns.ROOMEDGE = { scholomance = {          -- 2027-01-02
-    ["성골 보관실>"] = { 307, 0.5630, 0.5090 },          -- 이름 없는 곳으로 바뀌면 뛰어내린 것 (교장 직팟)
     ["소환의 방>"] = { 307, 0.4040, 0.2450, 45 }, [">대형 납골당"] = { 307, 0.3450, 0.5500 }, ["대형 납골당>"] = { 307, 0.3580, 0.5900 },
     [">스칼로맨스 강당"] = { 307, 0.5265, 0.5430 }, ["스칼로맨스 강당>"] = { 307, 0.5050, 0.7450 }, [">교장의 연구실"] = { 308, 0.6110, 0.5150 },
     ["교장의 연구실>저주받은 자의 전당"] = { 308, 0.7850, 0.4800 }, ["저주받은 자의 전당>교장의 연구실"] = { 308, 0.7850, 0.4800 },
@@ -1146,7 +1148,7 @@ ns.DungeonSpots = {
         { 235, 0.3180, 0.4720, "하이에나만 잡고 쭉 가기", "Clear the hyenas, go straight", step = "go", easy = true, tgt = "Cho'Rush the Observer" } },
     scholomance = {          -- 2027-01-02 영상으로 확인 (직접 돈 판 + 한국어 · 영어 영상 공략)
         { 306, 0.6310, 0.5000, "문 나와서 왼쪽 계단 내려가기", "Out the door, down the left stairs", step = "go", easy = true },
-        { 306, 0.5670, 0.5480, "철문 열지 말고 오른쪽 난간으로", "Do not open the gate: right-hand railing", step = "go", easy = true, only = "head" },
+        { 307, 0.4700, 0.1880, "오른쪽 벽 따라 몹 잡으며 가기", "Chamber: clear along the right wall", step = "go", easy = true },          -- 2027-01-02 실제 판 (가운데로 안 가요)
         { 307, 0.4740, 0.4780, "계단 올라가 철문으로 나가기", "Up the stairs, out the gate", step = "go", easy = true, tgt = "Rattlegore" },
         { 307, 0.3590, 0.6100, "새끼용 방 왼쪽 벽 따라 끝까지", "Whelp room: keep to the left wall", step = "go", easy = true, tgt = "Rattlegore" },
         { 307, 0.3580, 0.8600, "나가서 오른쪽 계단 내려가기", "Out, then down the stairs on the right", step = "go", easy = true, tgt = "Rattlegore" },
@@ -1212,15 +1214,17 @@ ns.DungeonSpots = {
         { 254, 0.3947, 0.7978, "갈림길 서쪽 끝 굴로 들어가기", "Into the den at the west end", step = "go", easy = true, tgt = "Halycon" },
         { 255, 0.513, 0.5985, "긴 복도 끝 큰 방으로", "Large chamber at the end of the corridor", step = "go", easy = true, tgt = "Overlord Wyrmthalak" },
         { 255, 0.44, 0.6, "들어온 복도로 되돌아 나가기", "Back out the way you came in", step = "go", easy = true, tgt = "Highlord Omokk" } },
-    ragefire = {          -- 길 안내 (2027-01-02 영어 영상 공략과 맞춰)
-        { 213, 0.6806, 0.1000, "첫 갈림길에서 오른쪽", "Right at the first fork", step = "go", easy = true, tgt = "Oggleflint" },
-        { 213, 0.6613, 0.5148, "길 끝까지 · 트로그 둘 먼저", "To the end, pull the two troggs first", step = "go", easy = true, tgt = "Oggleflint" },
-        { 213, 0.6089, 0.6860, "돌아 나와 위쪽 길로 쭉", "Back, then up the other path", step = "go", easy = true, tgt = "Taragaman the Hungerer" },
-        { 213, 0.5896, 0.3187, "왼쪽 · 오크들 있는 굴로", "Left, to the orc cave", step = "go", easy = true, tgt = "Taragaman the Hungerer" },
-        { 213, 0.4879, 0.5178, "다리 위에서 싸우기 · 순찰 조심", "Fight on the bridge, mind the patrols", step = "go", easy = true, tgt = "Taragaman the Hungerer" },
-        { 213, 0.3429, 0.5502, "가운데는 지나쳐 바깥길로", "Skip the middle, take the outer path", step = "go", easy = true, tgt = "Bazzalan" },
-        { 213, 0.2688, 0.8127, "비탈길로 꼭대기까지", "Up the ramp to the top", step = "go", easy = true, tgt = "Bazzalan" },
-        { 213, 0.3874, 0.8328, "턱 아래로 뛰어내리기", "Drop off the ledge", step = "go", easy = true, tgt = "Jergosh the Invoker" },
+    ragefire = {          -- 길 안내 (2027-01-02 로그 9판의 걸은 자리 · 공략 글과 맞춰)
+        { 213, 0.6535, 0.4180, "용암 사이 길로 끝까지 내려가기", "Down between the lava to the end", step = "go", easy = true, tgt = "Oggleflint" },
+        { 213, 0.6480, 0.6650, "오른쪽 첫 번째 아래 굴로", "First path on the right, the lower one", step = "go", easy = true, tgt = "Oggleflint" },
+        { 213, 0.6070, 0.4200, "굴 끝까지 · 트로그 둘 먼저", "To the end, pull the two troggs first", step = "go", easy = true, tgt = "Oggleflint" },
+        { 213, 0.6110, 0.6880, "굴에서 나와 옆 오르막길로", "Out of the cave, up the ramp beside it", step = "go", easy = true, tgt = "Taragaman the Hungerer" },
+        { 213, 0.5520, 0.2950, "왼쪽 · 오크들 있는 굴로", "Left, to the orc cave", step = "go", easy = true, tgt = "Taragaman the Hungerer" },
+        { 213, 0.5010, 0.4640, "오른쪽으로 돌아 용암 옆길로", "Right, along the lava", step = "go", easy = true, tgt = "Taragaman the Hungerer" },
+        { 213, 0.4030, 0.4700, "왼쪽 다리로 · 순찰 조심", "Left onto the bridge, mind the patrols", step = "go", easy = true, tgt = "Taragaman the Hungerer" },
+        { 213, 0.3380, 0.5510, "다리 건너 왼쪽 길로 쭉", "Over the bridge, then left", step = "go", easy = true, tgt = "Jergosh the Invoker" },
+        { 213, 0.3050, 0.7330, "되돌아 나와 왼쪽 비탈길로", "Back out, up the ramp on the left", step = "go", easy = true, tgt = "Bazzalan" },
+        { 213, 0.3650, 0.9090, "꼭대기까지 · 옆 이교도 먼저", "To the top, cultists first", step = "go", easy = true, tgt = "Bazzalan" },
     },
     shadowfang = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
         { 310, 0.6164, 0.4565, "왼쪽으로 꺾어 감방으로", "Left, to the cells", step = "go", easy = true, tgt = "Rethilgore" },
@@ -1626,7 +1630,6 @@ ns.GATEKIND = {
     [1030521] = { { 0.4144, 0.5005, "bridge" } },          -- 지하 심굴: 동굴 위를 지나는 다리
     [1029811] = { { 0.4152, 0.2340, "fly", "구멍", "Hole" }, { 0.2716, 0.3958, "stair", "나선 계단", "Spiral stairs" } },          -- 하이잘 정상: 구멍은 날아서 오르내려요
     [1029813] = { { 0.2801, 0.2697, "portal" } },
-    [306] = { { 0.5950, 0.6000, "jump" } },          -- 스칼로맨스 교장 직팟: 첫 철문 앞 오른쪽
     [310] = { { 0.3978, 0.3961, "door", "부엌 문", "Kitchen door" } },
     [312] = { { 0.5154, 0.8992, "stair", "나선 계단", "Spiral stairs" } },
     [313] = { { 0.3818, 0.6929, "ramp" } },

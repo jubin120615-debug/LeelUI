@@ -558,12 +558,6 @@ function ns.DungeonRoomFix(key, h)
         local f, _, v = ns.DungeonSpot(key)
         if f == 308 and v > 0.55 then h.exact = nil else h.floor, h.u, h.v = 307, 0.3520, 0.6500 end
     end
-    -- 교장 직팟으로 골랐는데 「소환의 방」이 떴으면 뛰어내리지 않고 계단으로 걸어간 것: 이번 판만 보통 길로 (2027-01-02 실제 판)
-    if key == "scholomance" and h.name == "소환의 방" and not (ns.DungeonPreview and ns.DungeonPreview()) and (ns.WayOf(key) or {}).id == "head" then
-        local r, got = Run(key), nil
-        for _, s in ipairs(D.routes[key].stops) do if s[6] == "Rattlegore" and StopDone(r, s) then got = true end end
-        if not got and not r.autoWay then r.autoWay = "all"; r.refix = 3; r.redo = "성골 보관실"; if ns.DungeonOverRefresh then C_Timer.After(0, ns.DungeonOverRefresh) end end
-    end
     -- 순서와 달라도 그 우두머리 방에 들어왔으면 그 우두머리가 다음 (스칼로맨스 연구소 = 라스 · 2027-01-02)
     local wr = ns.ROOMWANT[key]
     if wr and not (ns.DungeonPreview and ns.DungeonPreview()) then Run(key).want = wr[h.name] end
