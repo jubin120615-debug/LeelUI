@@ -939,6 +939,7 @@ end
 ----------------------------------------------------------------------
 local TACCOL = { Horde = { 1.0, 0.29, 0.24 }, Alliance = { 0.29, 0.55, 1.0 } }
 local function TacAcc()
+    if ns.GemOn and ns.GemOn() then return ns.GEMACC end
     local k = (UnitFactionGroup and UnitFactionGroup("player")) or ""
     return TACCOL[k] or { C.acc[1], C.acc[2], C.acc[3] }
 end
@@ -1257,7 +1258,8 @@ local function WStanceArc(btns)
     for k, b in ipairs(shown) do
         b:SetSize(sz, sz); b:ClearAllPoints()
         local a = math.pi / 2 + ((N + 1) / 2 - k) * step   -- 왼쪽부터 오른쪽으로
-        b:SetPoint("CENTER", big, "CENTER", R * math.cos(a), R * math.sin(a))
+        if ns.GemOn and ns.GemOn() then b:SetPoint("CENTER", big, "CENTER", (k - (N + 1) / 2) * (sz + 8), D * 1.10 + sz / 2 + 4)   -- 보석 위 한 줄 (전투 때 위 수정이 올라오는 자리까지 비워요)
+        else b:SetPoint("CENTER", big, "CENTER", R * math.cos(a), R * math.sin(a)) end
         if not b.leelGlow then
             -- 평소: 얇은 흰 테 · 켜짐: 분홍 테 + 옅은 빛
             local e = b:CreateTexture(nil, "OVERLAY", nil, 6)
@@ -1351,7 +1353,11 @@ end
 do
 local MODE_NAME = { "레벨 · 경험치", "직업 자원", "진영 문장" }
 local SEGK = 7   -- 자원 칸 하나를 이루는 작은 조각 수
-local function RingMode() return DB().ringMode or 1 end
+local function Gem() return ns.GemOn and ns.GemOn() end
+local function RingMode()
+    local m = DB().ringMode or 1
+    return (m == 3 and Gem()) and 1 or m      -- 보석: 보석만(1) · 자원 숫자(2) 두 가지뿐
+end
 
 local function ResBuild()
     local big = wing.big
@@ -1577,7 +1583,7 @@ local function BuildCard()
     add(Slider(card, y, "버프 크기", 50, 200, 5, function() return DB().buffPct or 100 end, function(v, done) DB().buffPct = v; if done then Relayout() end end)); y = y - 24
     add(Slider(card, y, "디버프 크기", 50, 200, 5, function() return DB().debuffPct or 100 end, function(v, done) DB().debuffPct = v; if done then Relayout() end end)); y = y - 24
     add(Slider(card, y, "HP · MP 줄 두께", 6, 28, 1, function() return DB().tacBH or 14 end, function(v, done) DB().tacBH = v; if done then Relayout() end end)); y = y - 26
-    add(Toggle(card, y, "전투 효과 (혜성)", function() return DB().cfx ~= false end, function(v)
+    add(Toggle(card, y, Gem() and "전투 효과 (가운데 빛)" or "전투 효과 (혜성)", function() return DB().cfx ~= false end, function(v)
         DB().cfx = v and true or false
         local Pp = wing and wing.pulse
         if Pp then Pp.want = (v and Pp.on and UnitAffectingCombat("player")) and true or false; if Pp.want then Pp.frame:Show() end end
@@ -1585,9 +1591,9 @@ local function BuildCard()
     add(Toggle(card, y, "오른쪽 쪽 탭", function() return DB().rtabs ~= false end, function(v) DB().rtabs = v and true or false; Relayout() end)); y = y - 24
     add(Toggle(card, y, "옆 바 (18칸)", function() return DB().side ~= false end, function(v) DB().side = v and true or false; Relayout() end)); y = y - 26
     -- 원 보기
-    local ml = ns.Font(card, 11.5, { 0.86, 0.84, 0.86 }); ml:SetPoint("TOPLEFT", 12, y); ml:SetText("원 보기")
+    local ml = ns.Font(card, 11.5, { 0.86, 0.84, 0.86 }); ml:SetPoint("TOPLEFT", 12, y); ml:SetText(Gem() and "가운데 숫자" or "원 보기")
     local segs = {}
-    for i, n in ipairs({ "레벨", "자원", "진영" }) do
+    for i, n in ipairs(Gem() and { "숨김", "자원" } or { "레벨", "자원", "진영" }) do
         local b = CreateFrame("Button", nil, card); b:SetSize(40, 17)
         b:SetPoint("TOPRIGHT", -12 - (3 - i) * 43, y + 2)
         b.bg = b:CreateTexture(nil, "BACKGROUND"); b.bg:SetAllPoints()
@@ -1624,7 +1630,7 @@ function ns.ABarRingSetup(on)
             local b = CreateFrame("Button", nil, wing.big)
             b:SetAllPoints(wing.big); b:SetFrameLevel(wing.big:GetFrameLevel() + 7)
             b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-            local hl = b:CreateTexture(nil, "OVERLAY"); hl:SetTexture(ns.MEDIA .. "ring"); hl:SetAllPoints(); hl:SetVertexColor(1, 0.45, 0.38, 0.85); hl:Hide()
+            local hl = b:CreateTexture(nil, "OVERLAY"); hl:SetTexture(ns.MEDIA .. "ring"); hl:SetAllPoints(); hl:SetVertexColor(1, 0.45, 0.38, 0.85); hl:Hide(); b.hl = hl
             b:SetScript("OnClick", function(_, btn)
                 if btn == "RightButton" then
                     if not card then BuildCard() end
@@ -1632,7 +1638,7 @@ function ns.ABarRingSetup(on)
                         card:ClearAllPoints(); card:SetPoint("BOTTOMLEFT", wing.big, "TOPRIGHT", 6, -24); card:Show()
                     end
                 else
-                    DB().ringMode = RingMode() % 3 + 1
+                    DB().ringMode = RingMode() % (Gem() and 2 or 3) + 1
                     ns.ABarRingApply()
                     if card and card:IsShown() then card.Paint() end
                     GameTooltip:Hide()
@@ -1641,6 +1647,12 @@ function ns.ABarRingSetup(on)
             b:SetScript("OnEnter", function(self)
                 hl:Show()
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                if Gem() then
+                    TT("가운데 보석", 1, 0.82, 0.5)
+                    TT(RingMode() == 2 and "왼쪽 클릭 = 숫자 숨기기" or "왼쪽 클릭 = 자원 · 연계 점수 숫자 보기", 1, 1, 1)
+                    TT("오른쪽 클릭 = 빠른 설정", 0.85, 0.8, 0.8)
+                    GameTooltip:Show(); return
+                end
                 TT("가운데 원 · " .. MODE_NAME[RingMode()], 1, 0.6, 0.55)
                 TT("왼쪽 클릭 = 보기 바꾸기 (레벨 → 자원 → 진영)", 1, 1, 1)
                 TT("오른쪽 클릭 = 빠른 설정", 0.85, 0.8, 0.8)
@@ -1754,7 +1766,8 @@ local function WTacSlots(on)
     local acc = TacAcc()
     for _, row in ipairs(ROWS) do
         for _, b in ipairs(row.btns) do
-            if on and b:GetAlpha() > 0 then
+            if on and b:GetAlpha() > 0 and ns.GemOn and ns.GemOn() then ns.GemSlot(b)
+            elseif on and b:GetAlpha() > 0 then
                 if not b.leelTac then
                     local t = {}
                     for i = 1, 8 do t[i] = b:CreateTexture(nil, "OVERLAY", nil, 6) end
@@ -1793,7 +1806,9 @@ local function TacAuraInit(debuff, sz)
         btn:SetIcon(icon)
         local ov = CreateFrame("Frame", nil, btn); ov:SetAllPoints(); ov:SetFrameLevel(btn:GetFrameLevel() + 3)
         local c = math.max(4, math.floor(sz * 0.22))
-        for _, pt in ipairs({ "TOPLEFT", "BOTTOMRIGHT" }) do
+        local gem = ns.GemOn and ns.GemOn()
+        if gem then ns.GemSlot(btn, ov) end
+        for _, pt in ipairs(gem and {} or { "TOPLEFT", "BOTTOMRIGHT" }) do
             local h = ov:CreateTexture(nil, "OVERLAY"); h:SetColorTexture(acc[1], acc[2], acc[3], debuff and 0.95 or 0.5); h:SetSize(c, 1.2); h:SetPoint(pt)
             local v = ov:CreateTexture(nil, "OVERLAY"); v:SetColorTexture(acc[1], acc[2], acc[3], debuff and 0.95 or 0.5); v:SetSize(1.2, c); v:SetPoint(pt)
         end
@@ -2034,7 +2049,8 @@ local function WSkin()
     WSelfTarget(tac)
     WHealBar(tac)
     WPetRing(tac)
-    WCombatPulse(tac)
+    WCombatPulse(tac and not (ns.GemOn and ns.GemOn()))
+    if tac and ns.GemOn and ns.GemOn() then ns.GemWing(wing, D) end
     if tac then wing.bun:Hide(); wing.badge:Hide() else wing.bun:Show(); wing.badge:Show() end
     local b = wing.badge
     if real then
@@ -2360,12 +2376,19 @@ local function LayoutWing()
     local S = math.floor(SIZE * 1.2 + 0.5)   -- 날개: 왼쪽 전투 칸은 조금 크게
     -- 왼쪽 5×2 (전투 · 페이지로 바뀜 · 메인 바 1~10) · 오른쪽 7×3 (고정 · 작은 칸 · 왼쪽과 같은 크기 상자)
     local LC, RC, RR, RG = 5, 7, 3, 3
+    -- 보석: 칸 테두리가 서로 안 겹치게 사이를 띄우고, 그만큼 칸을 줄여서 전체 폭은 그대로
+    local S0, WG = S, WG
+    local gem = DB().wskin == "tac" and ns.GemOn and ns.GemOn()
+    if gem then
+        WG = math.max(6, math.floor(S * 0.19 + 0.5)); RG = math.max(4, math.floor(S * 0.125 + 0.5))
+        S = math.floor((LC * S + (LC - 1) * 4 - (LC - 1) * WG) / LC)
+    end
     local RS = math.floor((2 * S + WG - (RR - 1) * RG) / RR)   -- 오른쪽 칸: 3줄 높이 = 왼쪽 2줄 높이
     local PWL = LC * S + (LC - 1) * WG + 2 * WPAD
     local PWR = PWL                                            -- 좌우 같은 폭 (대칭)
     local PH = 2 * S + WG + 2 * WPAD + 4
     -- 가운데: 큰 원 + 양옆 작은 원(이전 · 다음 페이지)이 겹치지 않게
-    local D, d = math.floor(S * 2.05 + 0.5), math.floor(S * 0.78 + 0.5)
+    local D, d = math.floor(S0 * 2.05 + 0.5), math.floor(S0 * 0.78 + 0.5)
     local CW = D + 2 * d + 4 * 6
     -- 각진 전술형은 양옆 작은 원이 없으니 칸 묶음을 원 눈금 바로 옆까지 당겨요
     if DB().wskin == "tac" then CW = math.floor(D * 1.5 + 12 + 0.5) end
@@ -2411,8 +2434,8 @@ local function LayoutWing()
     local BH = laSkin and math.max(10, math.floor(13 * u + 0.5)) or (goldSkin and math.max(14, math.floor(S * 0.4 + 0.5)) or 10)
     local midY0 = WPAD + (2 * S + WG) / 2
     if tacSkin then
-        BH = math.max(6, math.floor((DB().tacBH or 14) * S / 48 + 0.5))   -- 허브: 줄 두께 (기본 14 · 칸 크기 따라)
-        by = base + PH + 4
+        BH = math.max(6, math.floor((DB().tacBH or 14) * S0 / 48 + 0.5))   -- 허브: 줄 두께 (기본 14 · 칸 크기 따라)
+        by = base + PH + (gem and math.floor(BH * 0.5 + 0.5) + 2 or 4)   -- 보석 줄은 몸통이 두 배라 더 위로
         wing.hp:ClearAllPoints(); wing.hp:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT", WPAD, by); wing.hp:SetSize(PWL - 2 * WPAD, BH)
         wing.mp:ClearAllPoints(); wing.mp:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT", PWL + CW + WPAD, by); wing.mp:SetSize(PWR - 2 * WPAD, BH)
     elseif laSkin then
@@ -2455,7 +2478,7 @@ local function LayoutWing()
     wing.xk:ClearAllPoints(); wing.xk:SetPoint("BOTTOM", wing.next, "TOP", 0, 4)
     wing.zk:SetShown(DB().pgKeys == "zx"); wing.xk:SetShown(DB().pgKeys == "zx")
     wing.bun:SetSize(math.floor(D * 0.5), math.floor(D * 0.5))
-    wing.geo = { BH = BH, D = D, u = u, asz = math.floor(S * 0.44 + 0.5) }
+    wing.geo = { BH = BH, D = D, u = u, asz = math.floor(S0 * 0.44 + 0.5) }
     WSkin()
     local W = PWL + CW + PWR
     -- 변신 · 펫 바: 왼쪽 판 위
@@ -2889,8 +2912,13 @@ local function BuildMenuRow()
     -- 더보기 판 (덜 쓰는 메뉴): 보안 손잡이로 전투 중에도 열고 닫기
     local pop = CreateFrame("Frame", "LeelUI_MenuPop", menuRow, "SecureHandlerShowHideTemplate")
     pop:SetFrameStrata("DIALOG"); pop:Hide()
-    local pbg = pop:CreateTexture(nil, "BACKGROUND"); pbg:SetAllPoints(); pbg:SetColorTexture(0.03, 0.035, 0.05, 0.86)
-    for _, sd in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+    local gem = ns.GemOn and ns.GemOn()
+    local pbg = pop:CreateTexture(nil, "BACKGROUND"); pbg:SetAllPoints(); pbg:SetColorTexture(0.03, 0.035, 0.05, gem and 0.92 or 0.86)
+    if gem then   -- 수정 테 (모서리는 그대로 · 변만 늘려요)
+        local fr = pop:CreateTexture(nil, "OVERLAY"); fr:SetTexture(ns.MEDIA .. "gm_slot_s"); fr:SetPoint("TOPLEFT", -4, 4); fr:SetPoint("BOTTOMRIGHT", 4, -4)
+        if not (fr.SetTextureSliceMargins and pcall(fr.SetTextureSliceMargins, fr, 18, 18, 18, 18)) then fr:Hide() end
+    end
+    for _, sd in ipairs(gem and {} or { "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
         local e = pop:CreateTexture(nil, "BORDER"); e:SetColorTexture(1, 1, 1, 0.12)
         if sd == "TOP" or sd == "BOTTOM" then e:SetPoint(sd .. "LEFT"); e:SetPoint(sd .. "RIGHT"); e:SetHeight(1)
         else e:SetPoint("TOP" .. sd); e:SetPoint("BOTTOM" .. sd); e:SetWidth(1) end
@@ -2923,29 +2951,35 @@ local function BuildMenuRow()
         local ic = b:CreateTexture(nil, "ARTWORK"); ic:SetTexture(ns.MEDIA .. it.icon)
         if inPop then ic:SetSize(26, 26); ic:SetPoint("TOP", 0, -7) else ic:SetSize(SZ * 0.58, SZ * 0.58); ic:SetPoint("CENTER", 0, 2) end
         ic:SetAlpha(0.95)
+        local dia
+        local ice = gem and it.icon ~= "icon"
+        if ice then ns.GemIce(ic) end
+        if gem and not inPop then dia = ns.GemDia(b, SZ + 2); dia:SetPoint("CENTER", 0, 2); ic:SetSize(SZ * 0.42, SZ * 0.42) end
         if not inPop then   -- 바탕이 없으니 아이콘 뒤에 옅은 그림자
             local sh = b:CreateTexture(nil, "BORDER"); sh:SetTexture(ns.MEDIA .. it.icon); sh:SetVertexColor(0, 0, 0, 0.7)
-            sh:SetSize(SZ * 0.58, SZ * 0.58); sh:SetPoint("CENTER", ic, "CENTER", 1, -1)
+            sh:SetSize(ic:GetWidth(), ic:GetHeight()); sh:SetPoint("CENTER", ic, "CENTER", 1, -1)
         end
-        local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.1)
+        local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, dia and 0 or 0.1)
         if inPop then
             local nm = ns.Font(b, 10.5, { 1, 1, 1 }); nm:SetPoint("TOP", ic, "BOTTOM", 0, -3); nm:SetText(it.label); nm:SetWidth(72); nm:SetWordWrap(false)
             if it.key ~= "" then local kf = ns.Font(b, 8.5, { 0.75, 0.7, 0.68 }); kf:SetPoint("TOP", nm, "BOTTOM", 0, -1); kf:SetText(it.key) end
         elseif it.key ~= "" then
-            local kb = b:CreateTexture(nil, "OVERLAY"); kb:SetColorTexture(0, 0, 0, 0.35)
-            kb:SetSize(22, 12); kb:SetPoint("CENTER", b, "BOTTOM", 0, 0)
-            local kf = b:CreateFontString(nil, "OVERLAY"); kf:SetFont(ns.NUM or ns.FONT, 8.5, ""); kf:SetPoint("CENTER", kb, "CENTER", 0, 0)
+            local kb = b:CreateTexture(nil, "OVERLAY"); kb:SetColorTexture(0, 0, 0, dia and 0 or 0.35)
+            kb:SetSize(22, 12); kb:SetPoint("CENTER", b, "BOTTOM", 0, dia and -4 or 0)
+            local kf = b:CreateFontString(nil, "OVERLAY"); kf:SetFont(ns.NUM or ns.FONT, 8.5, dia and "OUTLINE" or ""); kf:SetPoint("CENTER", kb, "CENTER", 0, 0)
             kf:SetText(it.key); kf:SetTextColor(0.91, 0.89, 0.87)
             kb:SetWidth(math.max(14, kf:GetStringWidth() + 8))
         end
         b:SetScript("OnEnter", function(self)
+            if dia then dia:Hot(true) end
+            if ice then ns.GemIce(ic, true) end
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
             TT(it.label, 1, 1, 1)
             if it.key ~= "" then TT("단축키: " .. it.key, 0.85, 0.78, 0.76) end
             TT(inPop and "오른쪽 클릭: 위 줄에 늘 보이게" or "오른쪽 클릭: 더보기 판으로 넣기", 0.7, 0.66, 0.64)
             GameTooltip:Show()
         end)
-        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:SetScript("OnLeave", function() if dia then dia:Hot(false) end; if ice then ns.GemIce(ic) end; GameTooltip:Hide() end)
         b:HookScript("OnMouseUp", function(_, btn)
             if btn ~= "RightButton" then
                 if inPop then C_Timer.After(0.05, function() if not InCombatLockdown() then pop:Hide() end end) end
@@ -2975,11 +3009,15 @@ local function BuildMenuRow()
     more:SetSize(SZ, SZ); more:RegisterForClicks("AnyUp")
 
     local mi = more:CreateTexture(nil, "ARTWORK"); mi:SetTexture(ns.MEDIA .. "hb_apps"); mi:SetSize(SZ * 0.55, SZ * 0.55); mi:SetPoint("CENTER")
-    local mh = more:CreateTexture(nil, "HIGHLIGHT"); mh:SetAllPoints(); mh:SetColorTexture(1, 1, 1, 0.12)
+    local mh = more:CreateTexture(nil, "HIGHLIGHT"); mh:SetAllPoints(); mh:SetColorTexture(1, 1, 1, gem and 0 or 0.12)
+    local md
+    if gem then
+        md = ns.GemDia(more, SZ + 2); md:SetPoint("CENTER", 0, 2); mi:SetSize(SZ * 0.42, SZ * 0.42); mi:ClearAllPoints(); mi:SetPoint("CENTER", 0, 2); ns.GemIce(mi)
+    end
     more:SetFrameRef("pop", pop)
     more:SetAttribute("_onclick", [[ local f = self:GetFrameRef("pop"); if f:IsShown() then f:Hide() else f:Show() end ]])
-    more:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); TT("더보기", 1, 1, 1); TT("덜 쓰는 메뉴", 0.85, 0.78, 0.76); GameTooltip:Show() end)
-    more:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    more:SetScript("OnEnter", function(self) if md then md:Hot(true); ns.GemIce(mi, true) end; GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); TT("더보기", 1, 1, 1); TT("덜 쓰는 메뉴", 0.85, 0.78, 0.76); GameTooltip:Show() end)
+    more:SetScript("OnLeave", function() if md then md:Hot(false); ns.GemIce(mi) end; GameTooltip:Hide() end)
     function menuRow.Lay()
         if InCombatLockdown() then return end
         local x, n = 0, 0
@@ -3218,7 +3256,8 @@ local function TopUpdate()
     if showP then
         ns.SetBar(top.mp, p, pm)
         local col = okP and PowerBarColor and PowerBarColor[pt]
-        if col then top.mp:SetStatusBarColor(col.r, col.g, col.b, 1) end
+        if col and top.gem and okP and not (issecretvalue and issecretvalue(pt)) and pt == 0 then top.mp:SetStatusBarColor(0.27, 0.56, 1, 1)   -- 마나: 진한 파랑 대신 사파이어 색
+        elseif col then top.mp:SetStatusBarColor(col.r, col.g, col.b, 1) end
     end
     if TopExtra then TopExtra(h, hm) end
 end
@@ -3262,6 +3301,10 @@ end
 
 -- 대상 줄 더하기: 징 + 잡는 순서 · 어그로 · 기준선(35 · 20%) · 깎임 잔상 · 끊기 표시 · 대상 버프 · 대상의 대상 · 같이 치는 파티원 · 사거리
 --   아군: 직업 색 이름 · 직업 아이콘 · 길드 · 초록 줄 + 어두운 글자
+local function TopNameAt(x)
+    top.name:ClearAllPoints()
+    if top.gem then top.name:SetPoint("TOP", top, "TOP", 0, 1) else top.name:SetPoint("TOPLEFT", top, "TOPLEFT", x, -2) end
+end
 local RAIDICON = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_"
 local function ExBuild()
     local WH = ns.WHITE or "Interface\\Buttons\\WHITE8x8"
@@ -3312,34 +3355,8 @@ local function ExBuild()
     ex.tot.hp = CreateFrame("StatusBar", nil, ex.tot); ex.tot.hp:SetSize(36, 5); ex.tot.hp:SetPoint("BOTTOMRIGHT", -8, 10)
     ex.tot.hp:SetStatusBarTexture(WH); ex.tot.hp:SetStatusBarColor(0.37, 0.83, 0.54)
     local hb = ex.tot.hp:CreateTexture(nil, "BACKGROUND"); hb:SetAllPoints(); hb:SetColorTexture(0, 0, 0, 0.6)
-    -- 클릭 = 그 대상으로 바꾸기: 보안 단추를 따로 UIParent에 두고 상자 위에 겹쳐요
-    --   (상자 부모에 보안 단추를 넣으면 전투 중 대상 창을 켜고 끌 때 막혀요) · 전투 중에 처음 만들게 되면 전투 끝나고 만들어요
-    local function MakeToTClick()
-        if ex.totBtn then return end
-        if InCombatLockdown() then
-            local w = CreateFrame("Frame"); w:RegisterEvent("PLAYER_REGEN_ENABLED")
-            w:SetScript("OnEvent", function(self) self:UnregisterAllEvents(); MakeToTClick() end)
-            return
-        end
-        local b = CreateFrame("Button", "LeelUI_LATargetToT", UIParent, "SecureUnitButtonTemplate")
-        b:SetAllPoints(ex.tot)
-        b:SetFrameStrata(top:GetFrameStrata()); b:SetFrameLevel(top:GetFrameLevel() + 20)
-        b:SetAttribute("unit", "targettarget")
-        b:SetAttribute("*type1", "target")
-        b:RegisterForClicks("AnyUp")
-        b:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT"); GameTooltip:SetUnit("targettarget"); GameTooltip:Show()
-        end)
-        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        ex.totBtn = b
-        local function Sync()
-            if InCombatLockdown() then return end
-            if top:IsShown() then RegisterUnitWatch(b) else UnregisterUnitWatch(b); b:Hide() end
-        end
-        top:HookScript("OnShow", Sync); top:HookScript("OnHide", Sync)
-        Sync()
-    end
-    MakeToTClick()
+    -- 클릭 = 그 대상으로 바꾸기: 보안 단추는 TopClickPlace 가 만들어요
+    --   (보안 단추를 이 상자에 걸면 상자와 대상 창까지 보호돼서 전투 중에 창이 안 떠요 · 2027-01-03)
     -- 같이 치는 파티원 (직업 색 점)
     ex.pt = CreateFrame("Frame", nil, top); ex.pt:SetSize(124, 26); ex.pt:SetPoint("TOPLEFT", ex.tot, "BOTTOMLEFT", 0, -6)
     ex.pt.cap = ns.Font(ex.pt, 8.5, { 0.81, 0.78, 0.77 }); ex.pt.cap:SetPoint("TOPLEFT", 2, 0); ex.pt.cap:SetText("같이 치는 파티원")
@@ -3392,7 +3409,7 @@ end
 
 TopExtra = function(h, hm)
     if not top then return end
-    if not top.ex then ExBuild() end
+    if not top.ex then ExBuild(); if top.gem then ns.GemTopEx(top) end end
     local ex = top.ex
     local u = "target"
     if not UnitExists(u) then return end
@@ -3402,15 +3419,15 @@ TopExtra = function(h, hm)
     local okM, mi = pcall(GetRaidTargetIndex, u)
     if okM and type(mi) == "number" and not (issecretvalue and issecretvalue(mi)) then
         ex.mark:SetTexture(RAIDICON .. mi); ex.mark:Show()
-        top.name:ClearAllPoints(); top.name:SetPoint("TOPLEFT", top, "TOPLEFT", 92, -2)
+        TopNameAt(92)
         local api = _G.LeelMarkAPI
         local plan = api and api.Plan and select(2, pcall(api.Plan))
         local e = type(plan) == "table" and plan[mi]
         if e and e.kind == "kill" and e.n and not (api.OrderOn and not api.OrderOn()) then ex.ord.fs:SetText(e.n); ex.ord:Show() else ex.ord:Hide() end
-        if not ex.ord:IsShown() then top.name:ClearAllPoints(); top.name:SetPoint("TOPLEFT", top, "TOPLEFT", 76, -2) end
+        if not ex.ord:IsShown() then TopNameAt(76) end
     else
         ex.mark:Hide(); ex.ord:Hide()
-        top.name:ClearAllPoints(); top.name:SetPoint("TOPLEFT", top, "TOPLEFT", 56, -2)
+        TopNameAt(56)
     end
     -- 이름 색 · 직업 · 길드
     local okC, _, cls = pcall(UnitClass, u)
@@ -3438,20 +3455,25 @@ TopExtra = function(h, hm)
     local kind = top.kind:GetText() or ""
     local kindSecret = issecretvalue and issecretvalue(kind)
     if not kindSecret then kind = kind:gsub(" · .*$", "") end
+    local dist = top.gem and ns.GemDistText and ns.GemDistText()
+    if dist and not kindSecret then kind = kind .. (kind ~= "" and " · " or "") .. dist end
     if rng ~= nil then
         if not kindSecret then kind = kind .. (rng and (friend and " · 치유 가능" or " · 사거리 안") or " · 사거리 밖") end
-        top.hp:SetAlpha(rng and 1 or 0.55)
+        top.hp:SetAlpha(rng and 1 or (top.gem and 0.8 or 0.55))
     else top.hp:SetAlpha(1) end
     if not kindSecret then top.kind:SetText(kind) end
     -- 체력 글자 (아군 = 초록 줄 위 어두운 글자)
     -- 어두운 글자에 검은 테두리를 두르면 뭉개져 보여서, 아군일 땐 테두리 없이
-    if top.isFriend ~= friend then
+    if top.gem then
+        if friend then top.hp:SetStatusBarColor(0.37, 0.83, 0.54, 1) end
+    elseif top.isFriend ~= friend then
         top.isFriend = friend
         local fl = friend and "" or "OUTLINE"
         pcall(top.hp.t.SetFont, top.hp.t, ns.NUM or ns.FONT, friend and 12 or 11, fl)
         pcall(top.pct.SetFont, top.pct, ns.NUM or ns.FONT, friend and 12.5 or 11.5, fl)
     end
-    if friend then top.hp.t:SetTextColor(0.02, 0.1, 0.04); top.pct:SetTextColor(0.02, 0.1, 0.04); top.hp:SetStatusBarColor(0.37, 0.83, 0.54, 1)
+    if top.gem then top.hp.t:SetTextColor(1, 1, 1); top.pct:SetTextColor(1, 1, 1)
+    elseif friend then top.hp.t:SetTextColor(0.02, 0.1, 0.04); top.pct:SetTextColor(0.02, 0.1, 0.04); top.hp:SetStatusBarColor(0.37, 0.83, 0.54, 1)
     else top.hp.t:SetTextColor(1, 1, 1); top.pct:SetTextColor(1, 1, 1) end
     -- 기준선 (적만)
     local w = top.hp:GetWidth() or 0
@@ -3517,7 +3539,7 @@ local function BuildTop()
     top:SetMovable(true); top:SetClampedToScreen(true)
     local WH = ns.WHITE or "Interface\\Buttons\\WHITE8x8"
     -- 레벨 동그라미 (왼쪽 · 둘레 눈금)
-    local lvF = CreateFrame("Frame", nil, top); lvF:SetSize(40, 40); lvF:SetPoint("TOPLEFT", 2, -6)
+    local lvF = CreateFrame("Frame", nil, top); lvF:SetSize(40, 40); lvF:SetPoint("TOPLEFT", 2, -6); top.lvF = lvF
     local lvE = lvF:CreateTexture(nil, "BACKGROUND"); lvE:SetTexture(ns.MEDIA .. "circle"); lvE:SetPoint("TOPLEFT", -1, 1); lvE:SetPoint("BOTTOMRIGHT", 1, -1)
     lvE:SetVertexColor(1, 1, 1, 0.2)
     local lvB = lvF:CreateTexture(nil, "BORDER"); lvB:SetTexture(ns.MEDIA .. "circle"); lvB:SetAllPoints(); lvB:SetVertexColor(0.03, 0.03, 0.045, 0.88)
@@ -3572,6 +3594,7 @@ local function BuildTop()
     top.cast.r = top.cast:CreateFontString(nil, "OVERLAY"); top.cast.r:SetFont(ns.NUM or ns.FONT, 9, "OUTLINE"); top.cast.r:SetPoint("RIGHT", -5, 0)
     top.cast:Hide()
     top.debuffs = {}
+    if ns.GemOn and ns.GemOn() then ns.GemTop(top) end
     top:Hide()
     -- 이동 모드: 끌기 = 옮기기 · 누르면 크기 줄 · 휠 / 모서리 = 크기
     local mv = CreateFrame("Frame", nil, top)
@@ -3635,8 +3658,23 @@ local function TopClickPlace(on)
         for i = 1, top:GetNumPoints() do b:SetPoint(top:GetPoint(i)) end
         b:SetSize(top:GetSize())
         RegisterStateDriver(b, "visibility", "[@target,exists] show; hide")
+        -- 대상의 대상 상자: top 이 아니라 보안 단추(b)에 걸어요
+        local t = b.tot
+        if not t then
+            t = CreateFrame("Button", "LeelUI_LATargetToT", UIParent, "SecureUnitButtonTemplate")
+            t:SetFrameStrata(b:GetFrameStrata()); t:SetFrameLevel(b:GetFrameLevel() + 2); t:SetSize(124, 42)
+            t:SetAttribute("unit", "targettarget"); t:SetAttribute("*type1", "target"); t:RegisterForClicks("AnyUp")
+            t:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT"); GameTooltip:SetUnit("targettarget"); GameTooltip:Show()
+            end)
+            t:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            b.tot = t
+        end
+        t:SetScale(top:GetScale()); t:ClearAllPoints(); t:SetPoint("TOPLEFT", b, "TOPRIGHT", top.gem and 46 or 14, top.gem and -12 or -20)
+        RegisterStateDriver(t, "visibility", "[@targettarget,exists] show; hide")
     else
         UnregisterStateDriver(b, "visibility"); b:Hide()
+        if b.tot then UnregisterStateDriver(b.tot, "visibility"); b.tot:Hide() end
     end
 end
 
@@ -4213,6 +4251,15 @@ if ns.HUB_MODULES then
               get = function() return UIMode.Get() end,
               set = function(v) if v ~= "custom" then UIMode.Set(v) end end,
               more = "기본 = 게임 기본 액션바 + 둥근 미니맵 (지금까지 쓰던 르엘UI).\n모던 = 각진 액션바 · 위쪽 대상 바 · 네모 미니맵 · 투명 메뉴 줄 · 버프 / 디버프 줄.\n사용자 지정 = 아래에서 부분마다 따로 고른 상태." },
+            { t = "seg", label = "모던 모양", hint = "다시 불러오기 후 적용", options = { { "보석", "gem" }, { "각진 선", "line" } },
+              dimIf = tacDim, dimWhy = "액션바가 모던일 때",
+              get = function() return ns.db.modernLook == "line" and "line" or "gem" end,
+              set = function(v) if (ns.db.modernLook == "line" and "line" or "gem") ~= v then ns.db.modernLook = v; Reload() end end,
+              more = "보석 = 수정으로 된 생명력 · 마나 줄 · 가운데 황금 보석 · 수정 테 미니맵.\n각진 선 = 얇은 선과 레벨 고리 (예전 모던)." },
+            { t = "seg", label = "대상과 거리", hint = "보석 모양일 때", options = { { "위쪽 대상 바", "top" }, { "발밑", "foot" } },
+              dimIf = function() return tacDim() or ns.db.modernLook == "line" end, dimWhy = "모던 모양이 보석일 때",
+              get = function() return ns.db.gemDist == "foot" and "foot" or "top" end,
+              set = function(v) ns.db.gemDist = v; if ns.SetCtrShape and ns.CtrShape then ns.SetCtrShape(ns.CtrShape()) end end },
             { t = "header", label = "부분마다 고르기" },
             Part("ab", "액션바", "다시 불러오기 후 적용", { { "게임 기본", "base" }, { "모던", "tac" } },
                  "모던 = 가운데 레벨 링 + 양옆 생명력 · 마나 줄 + 날개 단추."),

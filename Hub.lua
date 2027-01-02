@@ -1631,8 +1631,17 @@ local MODULES = {
     },
     {
         key = "LeelMark", title = "Leel Mark", sub = "파티 징", icon = "hb_mark", slash = "LEELMARK",
-        desc = "자동 징 찍기 바. 단축키는 게임 메뉴 > 단축키 > 애드온.",
+        desc = "자동 징 찍기 바와 바닥 핑. 징 단축키는 게임 메뉴 > 단축키 > 애드온.",
         items = {
+            { sec = 2, t = "toggle", label = "핑 바퀴", hint = "마우스 자리에 열려요 · 고르고 바닥을 클릭 · 안쪽 = 핑 · 바깥 = 바닥 징표 · 토끼 = 모두 지우기",
+              get = function() return ns.db.pingWheel ~= false end,
+              set = function(v) ns.db.pingWheel = v and true or false; if ns.PingApply then ns.PingApply() end end },
+            { sec = 2, child = true, t = "bind", label = "핑 바퀴 단축키", hint = "기본 Alt + 휠 클릭 · 비우면 안 써요", dep = function() return ns.db.pingWheel ~= false end,
+              get = function() return ns.PingKey and ns.PingKey() or "" end,
+              set = function(v) if ns.PingSetKey then ns.PingSetKey(v) end end },
+            { sec = 2, t = "toggle", label = "Alt + 왼쪽 클릭 = 바로 핑", hint = "가리키는 곳에 바로 · 바닥은 가는 중 · 적은 공격 · 누르고 있으면 게임 핑 바퀴",
+              get = function() return ns.db.pingAlt ~= false end,
+              set = function(v) ns.db.pingAlt = v and true or false; if ns.PingApply then ns.PingApply() end end },
             { sec = 2, t = "seg", label = "징 바", hl = "bar", hint = "숨겨도 단축키는 동작 (게임 메뉴 > 단축키 > 애드온)",
               options = { { "파티일 때", "group" }, { "항상", "always" }, { "숨기기", "never" } },
               get = function() return MarkDB().show or "group" end,
@@ -2218,6 +2227,7 @@ local MOVE_SIZE = {
 }
 local CMP_W = 330         -- 크기 · 위치: 오른쪽 좁은 허브 너비
 local NEWS = {
+    { "1.3.134", "모던 모드 보석 모양 · 바닥 핑", "모던 모드가 수정과 황금 보석으로 새로 바뀌었어요 · 전투가 시작되면 벼락과 함께 보석이 열려요 · Alt + 가운데 단추로 바닥 핑" },
     { "1.3.133", "모던 파티 창 고침 · 던전 길", "모던 모드에서 파티 창이 안 나오던 문제를 고쳤어요 · 성난불길 협곡과 스칼로맨스 길을 바로잡았어요" },
     { "1.3.132", "공격대 지도: 지하 심굴 · 오닉시아", "지하 심굴 두 층 · 오닉시아의 둥지 입체 지도와 미리 가보기 · 스칼로맨스 선입에 암흑의 룬" },
     { "1.3.131", "공격대 지도: 하이잘 정상", "하이잘 정상 네 층 입체 지도 · 우두머리 13명 자리와 잡는 순서 · 던전 지도 창에 「던전 · 공격대」 단추" },

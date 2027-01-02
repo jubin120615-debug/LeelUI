@@ -154,10 +154,12 @@ end
 
 -- 마나 · 기력 · 분노: 원래 줄 위에 가는 빛 선을 얹고 원래 줄은 투명하게
 --   host = 원래 줄 (보이고 숨는 건 그대로 따라가요) · src = 값이 들어가는 상태 바
+--   host 는 투명하게 해 두니 그 부모에 붙여요: 창 전체가 투명해지면 (로아식 · 모던 화면 · 비전투 흐리게) 같이 사라져요
 local function PowerLight(f, host, src, colorObj, colorFn, th, k)
-    local p = CreateFrame("Frame", nil, host)
-    p:SetAllPoints(); p:SetFrameLevel(host:GetFrameLevel() + 3)
-    if p.SetIgnoreParentAlpha then p:SetIgnoreParentAlpha(true) end
+    local p = CreateFrame("Frame", nil, host:GetParent() or f)
+    p:SetAllPoints(host); p:SetFrameLevel(host:GetFrameLevel() + 3)
+    host:HookScript("OnShow", function() if f.powerShow then f.powerShow(f) end end)
+    host:HookScript("OnHide", function() p:Hide() end)
     local o = Light(p, th or 3, k or 0.55, f.mirrored)
     p.o = o
     o.track:SetVertexColor(1, 1, 1, 0.24)
@@ -197,7 +199,7 @@ local function PowerShow(f)
                     hide = ok and not ns.IsSecret(t) and t == 1
                 end
             else hide = (tonumber(v) or 0) <= 0 end
-            p:SetShown(not hide and ns.HudPow(f.unit, "showPow") and true or false)
+            p:SetShown(not hide and host:IsShown() and ns.HudPow(f.unit, "showPow") and true or false)
             if k == "tpower" and f.tpowerText then f.tpowerText:SetAlpha((not hide and ns.HudPow(f.unit, "showPowTx")) and 1 or 0) end
         end
     end
@@ -574,7 +576,7 @@ local function PetOn(f)
         f.powerShow = function()
             local p = f.focus.leelLight
             local v = p and p.val
-            if p then p:SetShown(f.lineOn and (ns.IsSecret(v) or (tonumber(v) or 0) > 0) and true or false) end
+            if p then p:SetShown(f.lineOn and f.focus:IsShown() and (ns.IsSecret(v) or (tonumber(v) or 0) > 0) and true or false) end
         end
         local r, g, b = f.focus:GetStatusBarColor(); f.focus:SetStatusBarColor(r, g, b)
     end
@@ -827,6 +829,9 @@ end
 local function CenterSync()
     local c = ns.hudCenter
     if not c then return end
+    -- 보석 모던: 거리는 위쪽 대상 줄에 같이 나와서 발밑 숫자는 안 보이게 (재는 일은 계속해요)
+    local up = ns.GemDistUp and ns.GemDistUp() or false
+    if up or c.gemUp then c:SetAlpha(up and 0 or 1); c.gemUp = up end
     if ns.CtrShape() ~= "line" then
         if c.lineOn then
             c.lineOn = false
@@ -840,7 +845,7 @@ local function CenterSync()
         end
         return
     end
-    if not c.lineL then c.lineL = CtrLine(c.text:GetParent(), c, Y + 12); c.top = c end
+    if not c.lineL then c.lineL = (ns.GemLook and ns.GemLook() and ns.GemDist or CtrLine)(c.text:GetParent(), c, Y + 12); c.top = c end
     c.lineOn = true
     c.flash:GetParent():SetAlpha(0)      -- 금빛 줄기 · 번개는 이 모양에서 안 써요
     CtrPaint(c, c.lineL, c.rN, c.rCol, not (ns.db.ctr and ns.db.ctr.dotsOff), 46, Y + 12)

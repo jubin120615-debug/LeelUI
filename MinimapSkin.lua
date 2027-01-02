@@ -485,11 +485,16 @@ end
 -- E. 네모 · 꺾쇠 (각진 전술형과 짝): 네모 지도 + 네 모서리 진영 색 꺾쇠 + 아래 안쪽 지역 띠(이름 · 좌표 · 시계)
 --    단추는 지도 오른쪽 바깥에 네모 칸으로 세로 줄
 styles.tac = function()
-    Common("tac_square")
-    pcall(Minimap.SetMaskTexture, Minimap, "Interface\\ChatFrame\\ChatFrameBackground")
-    GetMinimapShape = function() return "SQUARE" end
+    local gem = ns.GemOn and ns.GemOn()
+    Common(gem and "mm_round" or "tac_square")
+    if not gem then
+        pcall(Minimap.SetMaskTexture, Minimap, "Interface\\ChatFrame\\ChatFrameBackground")
+        GetMinimapShape = function() return "SQUARE" end
+    end
     local fac = UnitFactionGroup and UnitFactionGroup("player")
     local acc = (fac == "Horde" and { 1, 0.29, 0.24 }) or (fac == "Alliance" and { 0.29, 0.55, 1 }) or C.acc
+    local out = gem and ns.GemMap(skin) or 0
+    if not gem then
     local back = BackFrame()
     local bd = back:CreateTexture(nil, "BACKGROUND", nil, 0); bd:SetColorTexture(0, 0, 0, 0.55)
     bd:SetPoint("TOPLEFT", Minimap, "TOPLEFT", -1, 1); bd:SetPoint("BOTTOMRIGHT", Minimap, "BOTTOMRIGHT", 1, -1)
@@ -504,11 +509,13 @@ styles.tac = function()
         local h = skin:CreateTexture(nil, "OVERLAY", nil, 3); h:SetColorTexture(acc[1], acc[2], acc[3], 1); h:SetSize(c, 2); h:SetPoint(pt)
         local v = skin:CreateTexture(nil, "OVERLAY", nil, 3); v:SetColorTexture(acc[1], acc[2], acc[3], 1); v:SetSize(2, c); v:SetPoint(pt)
     end
-    -- 아래 안쪽 지역 띠
+    end
+    -- 아래 안쪽 지역 띠 (보석: 테 바로 아래)
     local band = CreateFrame("Frame", nil, skin); band:SetHeight(24)
-    band:SetPoint("BOTTOMLEFT", Minimap, "BOTTOMLEFT", 0, 0); band:SetPoint("BOTTOMRIGHT", Minimap, "BOTTOMRIGHT", 0, 0)
+    local by = gem and -(out + 24) or 0
+    band:SetPoint("BOTTOMLEFT", Minimap, "BOTTOMLEFT", 0, by); band:SetPoint("BOTTOMRIGHT", Minimap, "BOTTOMRIGHT", 0, by)
     band:SetFrameLevel(skin:GetFrameLevel() + 2)
-    local bb = band:CreateTexture(nil, "BACKGROUND"); bb:SetAllPoints(); bb:SetColorTexture(0, 0, 0, 0.62)
+    local bb = band:CreateTexture(nil, "BACKGROUND"); bb:SetAllPoints(); bb:SetColorTexture(0, 0, 0, gem and 0 or 0.62)
     cardHead = Font(band, 12.5); cardHead:SetPoint("LEFT", 8, 0); cardHead:SetWordWrap(false); cardHead:SetJustifyH("LEFT")
     coordPill = { fs = ns.Num(band, 12, { 0.81, 0.78, 0.77 }), Set = function(self, t) self.fs:SetText(t) end }
     clockPill = ClockButton(band, true)
@@ -516,7 +523,7 @@ styles.tac = function()
     coordPill.fs:SetPoint("RIGHT", clockPill, "LEFT", -2, 0)
     cardHead:SetPoint("RIGHT", coordPill.fs, "LEFT", -6, 0)
     -- 단추: 지도 오른쪽 바깥 네모 칸 세로 줄 (보이는 것만 위에서부터)
-    local col = CreateFrame("Frame", nil, skin); col:SetSize(32, 10); col:SetPoint("TOPLEFT", Minimap, "TOPRIGHT", 6, 0)
+    local col = CreateFrame("Frame", nil, skin); col:SetSize(32, 10); col:SetPoint("TOPLEFT", Minimap, "TOPRIGHT", 6 + out, 0)
     local list, plates = {}, {}
     for _, k in ipairs({ "mail", "track", "cal", "sun", "bis", "comp", "lfg", "pvp" }) do
         if B[k] then Orb(B[k], 22, true); list[#list + 1] = B[k] end
@@ -526,6 +533,11 @@ styles.tac = function()
         local p = plates[i]
         if not p then
             p = CreateFrame("Frame", nil, col); p:SetSize(30, 30); p:SetFrameLevel(Minimap:GetFrameLevel() + 6)
+            if gem then
+                p.dia = ns.GemDia(p, 38); p.dia:SetPoint("CENTER")
+                plates[i] = p
+                return p
+            end
             local t = p:CreateTexture(nil, "BACKGROUND"); t:SetAllPoints(); t:SetColorTexture(0.04, 0.05, 0.07, 0.75)
             for _, sd in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
                 local e = p:CreateTexture(nil, "BORDER"); e:SetColorTexture(1, 1, 1, 0.14)
@@ -536,17 +548,33 @@ styles.tac = function()
         end
         return p
     end
+    -- 보석: 미니맵 테를 따라 오른쪽에 둥글게 · 가운데에서 위아래로 고르게
+    local total = 1
+    local function At(p, n)
+        p:ClearAllPoints(); p:Show()
+        if not gem then p:SetPoint("TOPLEFT", col, "TOPLEFT", 0, -(n - 1) * 36); return end
+        local r = (Minimap:GetWidth() or 170) / 2 + out + 27
+        local a = ((total + 1) / 2 - n) * 2 * math.asin(math.min(1, 18 / r))
+        p:SetPoint("CENTER", Minimap, "CENTER", r * math.cos(a), r * math.sin(a))
+    end
+    local function Hot(btn, v) if btn.gemP then btn.gemP.dia:Hot(v) end end
     local function Lay()
         local n = 0
+        total = 1
+        for _, btn in ipairs(list) do if btn:IsShown() then total = total + 1 end end
         for _, btn in ipairs(list) do
             if btn:IsShown() then
                 n = n + 1
-                local p = Plate(n); p:ClearAllPoints(); p:SetPoint("TOPLEFT", col, "TOPLEFT", 0, -(n - 1) * 36); p:Show()
+                local p = Plate(n); At(p, n)
+                btn.gemP = gem and p or nil
+                if gem then p.dia:Hot(false) end
                 Put(btn, "CENTER", p, "CENTER", 0, 0)
             end
         end
         n = n + 1
-        local p = Plate(n); p:ClearAllPoints(); p:SetPoint("TOPLEFT", col, "TOPLEFT", 0, -(n - 1) * 36); p:Show()
+        local p = Plate(n); At(p, n)
+        bun.gemP = gem and p or nil
+        if gem then p.dia:Hot(false) end
         bun:ClearAllPoints(); bun:SetPoint("CENTER", p, "CENTER", 0, 0); bun:SetFrameLevel(p:GetFrameLevel() + 2)
         for i = n + 1, #plates do plates[i]:Hide() end
     end
@@ -554,8 +582,25 @@ styles.tac = function()
         btn:HookScript("OnShow", function() C_Timer.After(0, Lay) end)
         btn:HookScript("OnHide", function() C_Timer.After(0, Lay) end)
     end
+    if gem then
+        bun:SetSize(18, 18)
+        local all = { bun }
+        for _, btn in ipairs(list) do all[#all + 1] = btn end
+        for _, btn in ipairs(all) do
+            btn:HookScript("OnEnter", function(self) Hot(self, true) end)
+            btn:HookScript("OnLeave", function(self) Hot(self, false) end)
+        end
+        -- 던전 단추: 분홍일 때만 얼음빛으로 (가방에 더 좋은 템이 있으면 나오는 색은 그대로)
+        local bi = B.bis and B.bis.icon
+        if bi then
+            bi:SetSize(15, 15)
+            local function Tint() local r, g, b2 = bi:GetVertexColor(); if r and g and g < 0.92 and b2 and b2 > 0.6 and r > 0.9 then ns.GemIce(bi) end end
+            hooksecurefunc(bi, "SetVertexColor", function(_, r, g, b2) if not bi.busy and r and g and b2 and r > 0.9 and g < 0.92 and b2 > 0.6 then bi.busy = true; ns.GemIce(bi, B.bis:IsMouseOver()); bi.busy = nil end end)
+            Tint()
+        end
+    end
     Lay()
-    ns.MinimapFoot = Minimap
+    ns.MinimapFoot = gem and band or Minimap
 end
 
 ----------------------------------------------------------------------
@@ -630,10 +675,17 @@ local function LeelIcon(btn, file, size)
     -- B안(알약 줄): 알록달록 토끼 아이콘 대신 분홍 선 아이콘
     if ns.mmLine and file:find("^mmi_") then
         file = file:gsub("^mmi_", "li_")
+        local gem = Style() == "tac" and ns.GemOn and ns.GemOn()
+        size = gem and 15 or 17
+        if gem then
+            ns.GemIce(t)
+            btn:HookScript("OnEnter", function() ns.GemIce(t, true) end)
+            btn:HookScript("OnLeave", function() ns.GemIce(t) end)
+        else
         t:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1)
-        size = 17
         btn:HookScript("OnEnter", function() t:SetVertexColor(C.accHi[1], C.accHi[2], C.accHi[3], 1) end)
         btn:HookScript("OnLeave", function() t:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 1) end)
+        end
     end
     t:SetTexture(ns.MEDIA .. file)
     local sc = btn:GetScale() or 1
@@ -651,6 +703,7 @@ local function CalendarIcon(btn)
     local sc = btn:GetScale() or 1
     btn.leelDay = ns.Num(btn.leelIconHolder, (ns.mmLine and 8 or 10) / sc, ns.mmLine and C.acc or C.ink, true)
     btn.leelDay:SetShadowColor(0, 0, 0, 0)
+    if Style() == "tac" and ns.GemOn and ns.GemOn() then btn.leelDay:SetTextColor(0.86, 0.93, 1) end
     btn.leelDay:SetPoint("CENTER", t, "CENTER", 0, (ns.mmLine and -2 or -3) / sc)
     btn.leelDay:SetText((date("%d"):gsub("^0", "")))
 end
