@@ -36,6 +36,37 @@ local function Btn(p, w, h) local b = CreateFrame("Button", nil, p); b:SetSize(w
 local function Go() if M.DungeonWayTouch then pcall(M.DungeonWayTouch) end; if _G.LeelMap_DungeonOverRefresh then pcall(_G.LeelMap_DungeonOverRefresh) end end
 local function Preview() return M.DungeonPreview and M.DungeonPreview() or nil end
 local Paint, PaintModel
+-- 미리 가보기: 표시가 고른 길을 저절로 걸어요 (pv = 지금 보는 중)
+local pv
+local BIG, SPD = 2.3, { 1, 2, 4 }
+local PaintWalk, WalkMove
+local function WalkStop() if not pv then return end; pv = nil; if f then f.born = 0.35 end; Paint() end
+local function WalkStart()
+    local pts, todo, total = nil, nil, nil
+    if M.WalkPlan then pts, todo, total = M.WalkPlan(cur) end
+    if not pts then pv = nil; return end
+    pv = { pts = pts, todo = todo, total = math.max(1, total), at = 0, i = 1, no = 1, play = true, hold = 0.8, big = pv and pv.big, spd = pv and pv.spd or 1 }
+    floor = pts[1][1]; f.born = 0.35; Paint()
+end
+local function WalkSpot()
+    local p = pv.pts
+    local i = pv.i
+    if p[i][4] > pv.at then i = 1 end
+    while i < #p - 1 and p[i + 1][4] < pv.at do i = i + 1 end
+    pv.i = i
+    local a, b = p[i], p[i + 1]
+    if a[1] ~= b[1] or b[4] <= a[4] then return b[1], b[2], b[3] end
+    local k = math.max(0, math.min(1, (pv.at - a[4]) / (b[4] - a[4])))
+    return a[1], a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k
+end
+local function WalkTo(at, no)          -- 그 자리로 (막대 · 할 일 · 화살표)
+    pv.at = math.max(0, math.min(pv.total, at)); pv.hold = no and 1 or 0
+    pv.no = no or #pv.todo
+    if not no then for i, q in ipairs(pv.todo) do if q[1] >= pv.at - 0.5 then pv.no = i break end end end
+    local fl = WalkSpot()
+    if fl ~= floor then floor = fl; f.born = 0.35; Paint() else WalkMove(true) end
+end
+local function WalkStep(n) local i = math.max(1, math.min(#pv.todo, pv.no + n)); WalkTo(i > 1 and pv.todo[i - 1][1] + 0.6 or 0, i) end
 -- 모형마다 번진 그림자 (ldm_rim 한 장에 16 x 8 칸 · tools/stage/bake.py)
 local SIL, sn = {}, 0
 for w in ("213_big 2353_big 238_stack 242_stack 243_stack 306_stack 307_stack 308_stack 309_stack 317_big 318_big a1_stack a2_stack b1_stack b2_stack b3_stack b4_stack b5_stack b6_stack bfd1_stack bfd2_stack bfd3_stack dal1_stack dal2_stack dmn1_stack dmn2_stack drc1_stack drc2_stack e1_stack e2_stack exc1_big gno1_stack gno2_stack gno3_stack gno4_stack hot1_big kr1_big l250_stack l251_stack l252_stack l253_stack l254_stack l255_stack m1_stack m2_stack rfd1_big rfk1_big rul1_big s1_big sfk1_stack sfk2_stack sfk3_stack sfk4_stack sfk5_stack sfk6_stack sfk7_stack sma1_big smc1_big smg1_big sml1_big stk1_big t1_stack t2_stack t3_stack u1_stack u2_stack u3_stack ul1_stack ul2_stack w1_stack w2_stack wac1_big z1_big"):gmatch("%S+") do SIL["dmb_" .. w] = sn; sn = sn + 1 end
@@ -43,6 +74,7 @@ local function Sil(t, name) local i = SIL[name]; if not i then t:SetTexture(nil)
 
 local function Choose(key, fl)
     if key == cur and not fl then return end
+    pv = nil
     cur, floor, boff = key, fl, 0
     DB().panelLast = key
     if f then f.born = 0 end
@@ -98,8 +130,46 @@ local function Build()
     local m = CreateFrame("Frame", nil, f); m:SetSize(10, 10); m:EnableMouse(false); f.m = m; At(m, f, 640, 345)
     m.rim = m:CreateTexture(nil, "BACKGROUND", nil, 1); m.rim:SetVertexColor(1, 0.43, 0.65, 0.8); m.rim:SetPoint("CENTER")
     m.art = m:CreateTexture(nil, "BACKGROUND", nil, 2); m.art:SetPoint("CENTER")
-    m.line = CreateFrame("Frame", nil, m); m.line:SetAllPoints(); m.line:SetFrameLevel(m:GetFrameLevel() + 2); m.line:EnableMouse(false); m.ln = {}
-    m.pin = CreateFrame("Frame", nil, m); m.pin:SetAllPoints(); m.pin:SetFrameLevel(m:GetFrameLevel() + 4); m.pin:EnableMouse(false); m.pn = {}; m.tg = {}
+    m.line = CreateFrame("Frame", nil, m); m.line:SetSize(10, 10); m.line:SetPoint("CENTER"); m.line:SetFrameLevel(m:GetFrameLevel() + 2); m.line:EnableMouse(false); m.ln = {}
+    m.pin = CreateFrame("Frame", nil, m); m.pin:SetSize(10, 10); m.pin:SetPoint("CENTER"); m.pin:SetFrameLevel(m:GetFrameLevel() + 4); m.pin:EnableMouse(false); m.pn = {}; m.tg = {}
+    -- 미리 가보기: 내 표시 · 지금 할 일 · 막대 · 단추
+    m.ws = {}
+    m.me = CreateFrame("Frame", nil, m); m.me:SetSize(34, 34); m.me:SetFrameLevel(m:GetFrameLevel() + 6); m.me:EnableMouse(false); m.me:Hide()
+    m.me.g = Tex(m.me, "glow_soft", "BACKGROUND", 0, { 1, 0.55, 0.2 }, 0.8, true); m.me.g:SetPoint("CENTER"); m.me.g:SetSize(76, 76)
+    m.me.a = Tex(m.me, "circle", "BACKGROUND", 1, { 1, 0.94, 0.91 }, 1); m.me.a:SetAllPoints()
+    m.me.b = Tex(m.me, "circle", "BACKGROUND", 2, { 1, 0.48, 0.1 }, 1); m.me.b:SetPoint("TOPLEFT", 2, -2); m.me.b:SetPoint("BOTTOMRIGHT", -2, 2)
+    m.me.t = FS(m.me, 18, { 1, 1, 1 }, "CENTER"); m.me.t:SetPoint("CENTER"); m.me.t:SetText(KO() and "나" or "Me")
+    if m.CreateMaskTexture and m.art.AddMaskTexture then
+        m.mask = m:CreateMaskTexture(); m.mask:SetTexture(MEDIA .. "easy_mask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE"); m.mask:SetSize(660, 440); m.mask:SetPoint("CENTER", m, "CENTER"); m.masked = false
+    end
+    m.dk = Tex(m, "glow_soft", "BACKGROUND", 0, { 0.05, 0.02, 0.03 }, 0.95); m.dk:SetSize(900, 640); m.dk:SetPoint("CENTER"); m.dk:Hide()
+    f.go = Btn(f, 240, 40); At(f.go, f, 640, 604); f.go.t = FS(f.go, 24, MINT, "CENTER"); f.go.t:SetPoint("CENTER"); f.go.t:SetText("▶  " .. L("미리 가보기"))
+    f.go:SetScript("OnClick", function() WalkStart() end)
+    f.go:SetScript("OnEnter", function(s) s.t:SetTextColor(1, 1, 1); GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText(L("미리 가보기"), 1, 0.84, 0.88); GameTooltip:AddLine(L("고른 길을 표시가 처음부터 끝까지 걸어가며 할 일을 보여줘요"), 1, 1, 1, true); GameTooltip:Show() end)
+    f.go:SetScript("OnLeave", function(s) GameTooltip:Hide(); s.t:SetTextColor(MINT[1], MINT[2], MINT[3]) end)
+    local w = CreateFrame("Frame", nil, f); w:SetAllPoints(); w:EnableMouse(false); w:SetFrameLevel(f:GetFrameLevel() + 12); w:Hide(); f.w = w
+    w.now = FS(w, 32, MINT, "CENTER"); At(w.now, f, 640, 616)
+    w.nx = FS(w, 18, TX, "CENTER"); At(w.nx, f, 640, 652); w.nx:SetWidth(900); w.nx:SetWordWrap(false)
+    w.hit = Btn(w, 560, 400); At(w.hit, f, 640, 345); w.hit:SetScript("OnClick", function() if pv then pv.big = not pv.big or nil; f.born = 0.35; Paint() end end)
+    local bar = Btn(w, 880, 34); At(bar, f, 640, 700); w.bar = bar; w.dot = {}
+    bar.a = bar:CreateTexture(nil, "BACKGROUND"); bar.a:SetColorTexture(0.35, 0.29, 0.3, 1); bar.a:SetPoint("LEFT"); bar.a:SetSize(880, 4)
+    bar.b = bar:CreateTexture(nil, "BORDER"); bar.b:SetColorTexture(MINT[1], MINT[2], MINT[3], 1); bar.b:SetPoint("LEFT"); bar.b:SetSize(1, 4)
+    bar.k = Tex(bar, "circle", "OVERLAY", 2, { 1, 0.48, 0.1 }, 1); bar.k:SetSize(18, 18)
+    bar:RegisterForClicks("LeftButtonUp")
+    bar:SetScript("OnMouseDown", function(s) s.drag = true end); bar:SetScript("OnMouseUp", function(s) s.drag = nil end); bar:SetScript("OnHide", function(s) s.drag = nil end)
+    w.bt = {}
+    for i, q in ipairs({
+        { "처음부터", DIM, function() pv.play = true; WalkTo(0, 1) end },
+        { "멈추기", TX, function() if pv.at >= pv.total then pv.play = true; WalkTo(0, 1) else pv.play = not pv.play; WalkMove(true) end end },
+        { "크게 보기", TX, function() pv.big = not pv.big or nil; f.born = 0.35; Paint() end },
+        { "빠르기 x%d", DIM, function() pv.spd = pv.spd % #SPD + 1; WalkMove(true) end },
+        { "그만 보기", PINK, function() WalkStop() end },
+    }) do
+        local b = Btn(w, 140, 34); At(b, f, 640 + (i - 3) * 156, 744); b.t = FS(b, 19, q[2], "CENTER"); b.t:SetPoint("CENTER"); b.t:SetText(L(q[1])); b.c = q[2]
+        b:SetScript("OnClick", function() if pv then q[3]() end end)
+        b:SetScript("OnEnter", function(s) s.t:SetTextColor(1, 1, 1) end); b:SetScript("OnLeave", function(s) s.t:SetTextColor(s.c[1], s.c[2], s.c[3]) end)
+        w.bt[i] = b
+    end
     -- 제목
     f.title = FS(f, 50, { 1, 0.95, 0.93 }, "CENTER"); At(f.title, f, 640, 50)
     f.sub = FS(f, 19, PINK, "CENTER"); At(f.sub, f, 640, 90)
@@ -124,7 +194,7 @@ local function Build()
     f.pv:SetScript("OnClick", function() if _G.LeelMap_OverPreview then _G.LeelMap_OverPreview(Preview() == nil and cur or nil) end; Paint() end)
     -- 설정 · 닫기
     f.gear = Btn(f, 120, 34); At(f.gear, f, 72, 30, "TOPLEFT"); f.gear.t = FS(f.gear, 19, DIM); f.gear.t:SetPoint("LEFT", 12, 0)
-    f.gear:SetScript("OnClick", function() mode = mode == "set" and "way" or "set"; Paint() end)
+    f.gear:SetScript("OnClick", function() mode = mode == "set" and "way" or "set"; pv = nil; Paint() end)
     f.gear:SetScript("OnEnter", function(s) s.t:SetTextColor(1, 1, 1) end); f.gear:SetScript("OnLeave", function(s) s.t:SetTextColor(DIM[1], DIM[2], DIM[3]) end)
     local x = Btn(f, 40, 40); At(x, f, 1196, 48); x.t = FS(x, 24, DIM, "CENTER"); x.t:SetPoint("CENTER"); x.t:SetText("X"); x:SetScript("OnClick", function() f:Hide() end)
     x:SetScript("OnEnter", function(s) s.t:SetTextColor(1, 1, 1) end); x:SetScript("OnLeave", function(s) s.t:SetTextColor(DIM[1], DIM[2], DIM[3]) end)
@@ -134,9 +204,10 @@ local function Build()
     for i = 1, NB do
         local b = Btn(f, 300, 27); At(b, f, 1222, 206 + (i - 1) * 27, "TOPRIGHT"); b.n = FS(b, 18, GOLD, "RIGHT"); b.n:SetPoint("RIGHT"); b.t = FS(b, 18, TX, "RIGHT"); b.t:SetPoint("RIGHT", -32, 0); b.t:SetWidth(262); b.t:SetWordWrap(false)
         b.cut = b:CreateTexture(nil, "OVERLAY"); b.cut:SetColorTexture(0.7, 0.6, 0.6, 0.9); b.cut:SetHeight(1.5); b.cut:SetPoint("RIGHT", -32, 0)
-        b:SetScript("OnEnter", function(s) if not s.skip then s.t:SetTextColor(1, 1, 1) end; if s.s then GameTooltip:SetOwner(s, "ANCHOR_LEFT"); GameTooltip:SetText(KO() and s.s[5] or s.s[6], 1, 0.84, 0.88); local n = KO() and s.s[7] or s.s[8]; if n and n ~= "" then GameTooltip:AddLine(n, 1, 1, 1, true) end; GameTooltip:AddLine(s.skip and L("누르면 다시 넣기") or L("누르면 건너뛰기"), 0.55, 1, 0.83); GameTooltip:Show() end end)
+        b:SetScript("OnEnter", function(s) if pv then s.t:SetTextColor(1, 1, 1) return end; if not s.skip then s.t:SetTextColor(1, 1, 1) end; if s.s then GameTooltip:SetOwner(s, "ANCHOR_LEFT"); GameTooltip:SetText(KO() and s.s[5] or s.s[6], 1, 0.84, 0.88); local n = KO() and s.s[7] or s.s[8]; if n and n ~= "" then GameTooltip:AddLine(n, 1, 1, 1, true) end; GameTooltip:AddLine(s.skip and L("누르면 다시 넣기") or L("누르면 건너뛰기"), 0.55, 1, 0.83); GameTooltip:Show() end end)
         b:SetScript("OnLeave", function() GameTooltip:Hide(); if f:IsShown() then Paint(true) end end)
         b:SetScript("OnClick", function(s)
+            if pv then if s.no then WalkStep(s.no - pv.no) end return end
             local bs = M.DX.Bosses(M.RouteOf(cur)); local db = DB(); db.skip = db.skip or {}; local a = db.skip[cur] or {}
             a[s.s[6]] = not a[s.s[6]] or nil; local n = 0; for _ in pairs(a) do n = n + 1 end
             if n >= #bs then a[s.s[6]] = nil return end
@@ -147,7 +218,7 @@ local function Build()
     end
     f.pg = FS(f, 15, DIM, "RIGHT"); At(f.pg, f, 1222, 214 + NB * 27, "RIGHT")
     local bw = CreateFrame("Frame", nil, f); bw:SetSize(320, NB * 27 + 20); At(bw, f, 1232, 196, "TOPRIGHT"); bw:EnableMouseWheel(true)
-    bw:SetScript("OnMouseWheel", function(_, d) local n = #M.DX.Bosses(M.RouteOf(cur)); boff = math.max(0, math.min(math.max(0, n - NB), boff - d * 4)); Paint(true) end)
+    bw:SetScript("OnMouseWheel", function(_, d) if pv then WalkStep(-d) return end; local n = #M.DX.Bosses(M.RouteOf(cur)); boff = math.max(0, math.min(math.max(0, n - NB), boff - d * 4)); Paint(true) end)
     -- 아래 모형 줄
     f.car = {}
     for i = -3, 3 do
@@ -161,10 +232,10 @@ local function Build()
         f.car[#f.car + 1] = c
     end
     for _, s in ipairs({ -1, 1 }) do
-        local b = Btn(f, 60, 80); At(b, f, 640 + s * 566, 704); b.t = FS(b, 40, PINK, "CENTER"); b.t:SetPoint("CENTER"); b.t:SetText(s < 0 and "<" or ">"); b:SetScript("OnClick", function() Step(s) end)
+        local b = Btn(f, 60, 80); At(b, f, 640 + s * 566, 704); b.t = FS(b, 40, PINK, "CENTER"); b.t:SetPoint("CENTER"); b.t:SetText(s < 0 and "<" or ">"); b:SetScript("OnClick", function() if pv then WalkStep(s) else Step(s) end end)
         b:SetScript("OnEnter", function(q) q.t:SetTextColor(1, 1, 1) end); b:SetScript("OnLeave", function(q) q.t:SetTextColor(PINK[1], PINK[2], PINK[3]) end)
     end
-    local cw = CreateFrame("Frame", nil, f); cw:SetSize(1100, 140); At(cw, f, 640, 718); cw:EnableMouseWheel(true); cw:SetFrameLevel(f:GetFrameLevel()); cw:SetScript("OnMouseWheel", function(_, d) Step(-d) end)
+    local cw = CreateFrame("Frame", nil, f); cw:SetSize(1100, 140); At(cw, f, 640, 718); cw:EnableMouseWheel(true); cw:SetFrameLevel(f:GetFrameLevel()); cw:SetScript("OnMouseWheel", function(_, d) if pv then WalkStep(-d) else Step(-d) end end)
     -- 움직임: 모형은 천천히 떠다니고 · 탁자 빛은 숨 쉬고 · 횃불은 일렁여요
     local t = 0; f.born = 0
     f:SetScript("OnUpdate", function(_, el)
@@ -174,6 +245,26 @@ local function Build()
         f.beam:SetAlpha(0.78 + math.sin(t * 1.7) * 0.16); f.shadow:SetAlpha(0.5 * e + math.sin(t * 1.1) * 0.04)
         for i, q in ipairs(f.gem) do q:SetAlpha(0.42 + math.sin(t * 1.6 + i * 0.8) * 0.16) end
         for i, q in ipairs(f.fire) do q:SetAlpha(0.42 + math.sin(t * 9 + i * 2) * 0.05 + math.sin(t * 5.3 + i) * 0.08) end
+        if not pv then return end
+        f.m.me.g:SetAlpha(0.6 + math.sin(t * 4) * 0.25)
+        local bar = f.w.bar
+        if bar.drag then
+            local x, l = GetCursorPosition(), bar:GetLeft()
+            if x and l then WalkTo((x / bar:GetEffectiveScale() - l) / 880 * pv.total) end
+            return
+        end
+        if not pv.play then return end
+        if pv.hold > 0 then pv.hold = pv.hold - el return end
+        local q = pv.todo[pv.no]
+        local to = pv.at + math.min(el, 0.1) * 55 * SPD[pv.spd] * (pv.big and 0.6 or 1)
+        if q and to >= q[1] then          -- 할 일 자리: 잠깐 서요 (우두머리는 조금 더)
+            to = q[1]
+            if pv.at >= q[1] - 0.01 or not q[3] then pv.no = math.min(#pv.todo, pv.no + 1); pv.hold = q[3] and 0 or 0.25 else pv.hold = 1.4 / SPD[pv.spd] end
+        end
+        pv.at = math.min(pv.total, to)
+        if pv.at >= pv.total then pv.play = false end
+        local fl = WalkSpot()
+        if fl ~= floor then floor = fl; f.born = 0.35; Paint() else WalkMove() end
     end)
 end
 
@@ -186,11 +277,17 @@ PaintModel = function(d)
     for _, p in ipairs(m.tg) do p:Hide() end
     m.art:SetShown(g ~= nil); m.rim:SetShown(g ~= nil); f.shadow:SetShown(g ~= nil)
     if not g then return end
-    local S = math.min(540 / g[2], 400 / g[3])
+    local S = math.min(540 / g[2], 400 / g[3]) * (pv and pv.big and BIG or 1)
     local w, h = g[2] * S, g[3] * S
     m.art:SetTexture(MEDIA .. g[1]); m.art:SetSize(w, h)
+    local big = pv and pv.big or false
+    if m.mask and m.masked ~= big then m.masked = big; if big then m.art:AddMaskTexture(m.mask) else m.art:RemoveMaskTexture(m.mask) end end
+    m.rim:SetShown(not big); m.dk:SetShown(big)
+    for _, o in ipairs({ m.art, m.rim, m.line, m.pin }) do o:ClearAllPoints(); o:SetPoint("CENTER", m, "CENTER", 0, 0) end
+    m.me:SetShown(pv ~= nil)
+    for _, q in ipairs(m.ws) do for _, l in ipairs(q) do l:Hide() end end
     Sil(m.rim, g[1]); m.rim:SetSize(w * 128 / 104, h * 128 / 104)
-    f.shadow:SetTexture(MEDIA .. "glow_soft"); f.shadow:SetSize(math.max(300, w * 1.05), 150); At(f.shadow, f, 640, 566)
+    f.shadow:SetTexture(MEDIA .. "glow_soft"); f.shadow:SetSize(math.max(300, math.min(570, w * 1.05)), 150); At(f.shadow, f, 640, 566)
     local function P(x, y) local X, Y = M.ModelXY(fl, g, x, y); return (X - g[2] / 2) * S, (g[3] / 2 - Y) * S end
     local n, route = 0, M.RouteOf(cur)
     local function Line(x1, y1, x2, y2)
@@ -202,8 +299,9 @@ PaintModel = function(d)
             l:SetStartPoint("CENTER", m.line, x1, y1); l:SetEndPoint("CENTER", m.line, x2, y2); l:Show()
         end
     end
+    if pv then PaintWalk(P) end
     local seen = {}
-    for _, lg in ipairs(M.OverLegs(cur, route) or {}) do if lg.floor == fl then
+    for _, lg in ipairs(not pv and M.OverLegs(cur, route) or {}) do if lg.floor == fl then
         local px, py
         for j = 1, #lg.pts - 1, 2 do
             local x, y = P(lg.pts[j] * 1002, lg.pts[j + 1] * 668)
@@ -215,7 +313,7 @@ PaintModel = function(d)
     end end
     -- 다른 층으로 넘어가는 자리 (누르면 그 층)
     do
-        local legs, k, no, put = M.OverLegs(cur, route) or {}, 0, {}, {}
+        local legs, k, no, put = not pv and M.OverLegs(cur, route) or {}, 0, {}, {}
         for i, id in ipairs(d.floors) do no[id] = i end
         for i, lg in ipairs(legs) do
             local nx = legs[i + 1]
@@ -256,8 +354,107 @@ PaintModel = function(d)
                 p.c = Tex(p, "circle", "BACKGROUND", 2, { 0.48, 0.1, 0.23 }, 1); p.c:SetPoint("CENTER"); p.c:SetSize(24, 24)
                 p.t = p:CreateFontString(nil, "OVERLAY"); p.t:SetPoint("CENTER", -1, 0); p.t:SetFont(NUM, 19, "")
             end
-            p.t:SetText(i); local x, y = P(s[3] * 1002, s[4] * 668); p:ClearAllPoints(); p:SetPoint("CENTER", m.pin, "CENTER", x, y); p:Show()
+            p.t:SetText(i); local x, y = P(s[3] * 1002, s[4] * 668); p.x, p.y, p.en = x, y, s[6]; p.far = nil; p:SetAlpha(1); p.b:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 1); p:ClearAllPoints(); p:SetPoint("CENTER", m.pin, "CENTER", x, y); p:Show()
         end
+    end
+    if pv then WalkMove(true) end
+end
+
+-- 미리 가보기: 이 층의 길 (우두머리마다 나눠서 · 지금 갈 길만 밝게)
+PaintWalk = function(P)
+    local m, n, fl = f.m, 0, floor
+    pv.P, pv.seg = P, {}
+    local px, py, pd, pb
+    local last = 0
+    for i, q in ipairs(pv.pts) do
+        if q[1] ~= fl then px = nil
+        else
+            local x, y = P(q[2], q[3])
+            if px and pb == q[5] and last == i - 1 then
+                if (x - px) ^ 2 + (y - py) ^ 2 > 9 or (pv.pts[i + 1] and (pv.pts[i + 1][1] ~= fl or pv.pts[i + 1][5] ~= q[5])) then
+                    if n < 900 then n = n + 1; pv.seg[n] = { px, py, x, y, pd, q[4], q[5] } end
+                    px, py, pd = x, y, q[4]
+                end
+            else px, py, pd, pb = x, y, q[4], q[5] end
+            last = i
+        end
+    end
+    for i, g in ipairs(pv.seg) do
+        local w = m.ws[i]
+        if not w then w = {}; m.ws[i] = w end
+        g.w = w
+    end
+end
+local function SegLine(w, k)
+    local l = w[k]
+    if not l then l = f.m.line:CreateLine(nil, "ARTWORK"); w[k] = l end
+    return l
+end
+-- 한 토막 모양: 1 = 지나온 길 · 2 = 지금 갈 길 · 3 = 나중 길
+local function SegPaint(g, st, a)
+    if g.st == st and g.al == a then return end
+    g.st, g.al = st, a
+    local z = pv.big and 1.7 or 1
+    for k = 1, 3 do if g.w[k] then g.w[k]:SetShown(a > 0 and (k == 1 or st == 2)) end end
+    if a <= 0 then return end
+    for k = 1, st == 2 and 3 or 1 do
+        local l = SegLine(g.w, k)
+        l:SetDrawLayer("ARTWORK", st == 2 and 3 - k + 2 or st == 1 and 1 or 0)
+        if k == 1 then
+            l:SetThickness((st == 2 and 2.8 or 1.8) * z)
+            if st == 2 then l:SetColorTexture(MINT[1], MINT[2], MINT[3], a) elseif st == 1 then l:SetColorTexture(0.9, 0.86, 0.84, 0.75 * a) else l:SetColorTexture(MINT[1] * 0.8, MINT[2] * 0.8, MINT[3] * 0.8, 0.28 * a) end
+        elseif k == 2 then l:SetThickness(5.8 * z); l:SetColorTexture(0.03, 0.2, 0.15, a)
+        else l:SetThickness(15 * z); l:SetTexture(MEDIA .. "glowline"); l:SetVertexColor(0.24, 1, 0.72, 0.55 * a); l:SetBlendMode("ADD") end
+        l:SetStartPoint("CENTER", f.m.line, g[1], g[2]); l:SetEndPoint("CENTER", f.m.line, g[3], g[4]); l:Show()
+    end
+end
+WalkMove = function(all)
+    local m, w = f.m, f.w
+    local fl, x, y = WalkSpot()
+    if fl ~= floor or not pv.P then return end
+    x, y = pv.P(x, y)
+    local ox, oy = 0, 0
+    if pv.big then ox, oy = -x, -y end
+    for _, o in ipairs({ m.art, m.line, m.pin }) do o:SetPoint("CENTER", m, "CENTER", ox, oy) end
+    m.me:ClearAllPoints(); m.me:SetPoint("CENTER", m, "CENTER", x + ox, y + oy); local z = pv.big and 40 or 32; m.me:SetSize(z, z)
+    local leg = pv.pts[pv.i + 1][5]; if pv.at <= pv.pts[pv.i][4] then leg = pv.pts[pv.i][5] end
+    local function Fade(X, Y)          -- 크게 볼 때: 그림이 흐려지는 가장자리에서 길도 같이 사라져요
+        if not pv.big then return 1 end
+        local k = math.min((300 - math.abs(X + ox)) / 50, (196 - math.abs(Y + oy)) / 40)
+        return math.floor(math.max(0, math.min(1, k)) * 5 + 0.5) / 5
+    end
+    for _, g in ipairs(pv.seg) do
+        local st = g[6] <= pv.at + 0.01 and 1 or g[7] <= leg and 2 or 3
+        SegPaint(g, st, math.min(Fade(g[1], g[2]), Fade(g[3], g[4])))
+    end
+    local killed = {}
+    for i, q in ipairs(pv.todo) do if q[3] and (i < pv.no or pv.at >= pv.total) then killed[q[3][6]] = true end end
+    for _, p in ipairs(m.pn) do if p.en and (p:IsShown() or p.far) then
+        local a = Fade(p.x, p.y); p.far = a <= 0 or nil; p:SetAlpha((killed[p.en] and 0.45 or 1) * a)
+        local c = killed[p.en] and { 0.5, 0.45, 0.45 } or GOLD; p.b:SetVertexColor(c[1], c[2], c[3], 1)
+    end end
+    -- 글 · 막대
+    local q, nx = pv.todo[pv.no], pv.todo[pv.no + 1]
+    local left = math.max(0, q[1] - pv.at)
+    local ended = pv.at >= pv.total
+    if all or pv.shown ~= pv.no or pv.end0 ~= ended then
+        pv.shown, pv.end0 = pv.no, ended
+        w.now:SetText(ended and L("끝까지 왔어요") or q[3] and (L("%s 잡기")):format(q[2]) or q[2])
+        w.bt[2].t:SetText(ended and L("다시 보기") or pv.play and L("멈추기") or L("이어 가기"))
+        w.bt[3].t:SetText(pv.big and L("전체 보기") or L("크게 보기")); w.bt[4].t:SetText((L("빠르기 x%d")):format(SPD[pv.spd]))
+        Paint(true)
+    end
+    local near
+    if q[3] and left < 30 then local sh = D.short and D.short[q[3][6]]; near = sh and (KO() and sh[1] or sh[2]) or nil end
+    w.nx:SetText(ended and "" or near or (left > 7 and (L("%dm 앞")):format(math.floor(left / 5 + 0.5) * 5) .. (nx and "  ·  " or "") or "") .. (nx and L("다음") .. "  " .. (nx[3] and (L("%s 잡기")):format(nx[2]) or nx[2]) or ""))
+    local k = 880 * pv.at / pv.total
+    w.bar.b:SetWidth(math.max(1, k)); w.bar.k:ClearAllPoints(); w.bar.k:SetPoint("CENTER", w.bar, "LEFT", k, 0)
+    if all then for i, d in ipairs(w.dot) do d:Hide() end end
+    for i, s in ipairs(pv.todo) do
+        local d = w.dot[i]
+        if not d then d = Tex(w.bar, "circle", "ARTWORK", 1); w.dot[i] = d end
+        if all then local z = s[3] and 15 or 9; d:SetSize(z, z); d:ClearAllPoints(); d:SetPoint("CENTER", w.bar, "LEFT", 880 * s[1] / pv.total, 0); d:Show() end
+        local c = (i < pv.no or ended) and MINT or s[3] and GOLD or { 0.8, 0.74, 0.73 }; d:SetVertexColor(c[1], c[2], c[3], 1)
     end
 end
 
@@ -266,16 +463,32 @@ Paint = function(light)
     local i0, d = Index(cur); cur = d.key
     if not floor then local r = M.RouteOf(cur); floor = r and r.main and r.main[1] and r.main[1][1] or d.floors[1]; if not M.ModelArt(floor) then floor = d.floors[1] end end
     local bs = M.DX.Bosses(M.RouteOf(cur)); local skip = DB().skip and DB().skip[cur] or {}
+    f.w:SetShown(pv ~= nil); f.go:SetShown(not pv and mode == "way" and M.WalkPlan ~= nil)
+    for _, c in ipairs(f.car) do c:SetShown(not pv) end
+    f.rh:SetText(pv and L("할 일") or L("우두머리"))
+    if pv then
+        local lo = math.max(0, math.min(pv.no - 4, #pv.todo - NB))
+        for i, b in ipairs(f.boss) do
+            local q = pv.todo[i + lo]; b.s, b.no, b.skip = nil, q and i + lo, nil; b:SetShown(q ~= nil); b.cut:Hide()
+            if q then
+                local past, on = i + lo < pv.no or pv.at >= pv.total, i + lo == pv.no
+                local c = past and { 0.5, 0.45, 0.45 } or on and MINT or q[3] and GOLD or TX
+                b.t:SetText(q[3] and (L("%s 잡기")):format(q[2]) or q[2]); b.n:SetText(i + lo); b.t:SetTextColor(c[1], c[2], c[3]); b.n:SetTextColor(c[1], c[2], c[3])
+            end
+        end
+        f.pg:SetText(#pv.todo > NB and ("%d / %d"):format(pv.no, #pv.todo) or "")
+        if light then return end
+    end
     -- 우두머리
-    for i, b in ipairs(f.boss) do
+    if not pv then for i, b in ipairs(f.boss) do
         local s = bs[i + boff]; b.s = s; b:SetShown(s ~= nil)
         if s then
             local sk = skip[s[6]] and true or false; b.skip = sk; b.t:SetText(KO() and s[5] or s[6]); b.n:SetText(i + boff)
             local c, g = sk and { 0.47, 0.42, 0.42 } or TX, sk and { 0.47, 0.42, 0.42 } or GOLD; b.t:SetTextColor(c[1], c[2], c[3]); b.n:SetTextColor(g[1], g[2], g[3])
             b.cut:SetShown(sk); b.cut:SetWidth(math.min(262, b.t:GetStringWidth() or 100))
         end
-    end
-    f.pg:SetText(#bs > NB and ("%d-%d / %d  %s"):format(boff + 1, math.min(#bs, boff + NB), #bs, L("휠")) or "")
+    end end
+    if not pv then f.pg:SetText(#bs > NB and ("%d-%d / %d  %s"):format(boff + 1, math.min(#bs, boff + NB), #bs, L("휠")) or "") end
     if light then return end
     f.title:SetText(Name(d))
     f.sub:SetText((d.lv and (d.lv[1] .. "-" .. d.lv[2] .. "  ·  ") or "") .. L("우두머리") .. " " .. #bs .. (#d.floors > 1 and "  ·  " .. (L("%d개 층")):format(#d.floors) or ""))
@@ -303,13 +516,19 @@ Paint = function(light)
             local on = w.trib and by == "trib" or w.id and (def or by) == w.id or not w.id and not w.trib and not def and (by == nil or by == "all") or false
             SetRow(Row(n), y, L(w.ko), not two and w.tip and L(w.tip) or nil, on, function()
                 if w.trib then M.DungeonTribSet(cur, true) elseif w.id then if by == "trib" then M.DungeonTribSet(cur, false) end; M.DungeonWaySet(cur, w) else if M.TRIB and M.TRIB[cur] then M.DungeonTribSet(cur, false) end; M.DungeonWaySet(cur, nil); M.DungeonWayAll(cur) end
-                floor = nil; Go(); Paint()
+                floor = nil; Go(); if pv then WalkStart() else Paint() end
             end)
             y = y + (two and 36 or 58)
         end
         if #d.floors > 1 then
             f.lh2:SetText(L("층")); At(f.lh2, f, 58, y + 20, "LEFT"); f.lh2:Show(); y = y + 38
-            for i, fl in ipairs(d.floors) do local info = D.floors[fl]; n = n + 1; SetRow(Row(n), y, i .. "  " .. (info and (KO() and info.ko or info.en) or ""), nil, fl == floor, function() floor = fl; f.born = 0.35; Paint() end, true); y = y + 30 end
+            for i, fl in ipairs(d.floors) do local info = D.floors[fl]; n = n + 1; SetRow(Row(n), y, i .. "  " .. (info and (KO() and info.ko or info.en) or ""), nil, fl == floor, function()
+                if pv then          -- 보는 중: 그 층을 지나는 자리로
+                    local to; for _, q in ipairs(pv.pts) do if q[1] == fl then if not to or q[4] >= pv.at and to < pv.at then to = q[4] end end end
+                    if to then WalkTo(to + 0.5) end return
+                end
+                floor = fl; f.born = 0.35; Paint()
+            end, true); y = y + 30 end
         end
     end
     -- 아래 줄
@@ -329,6 +548,7 @@ function ns.PanelToggle()
     if not ns.db then return end
     if not f then Build() end
     if f:IsShown() then f:Hide() return end
+    pv = nil
     local k = In() and M.DX.CurrentKey() or Preview() or cur or DB().panelLast or "blackrockdepths"
     if k ~= cur then cur, floor, boff = k, nil, 0 end
     mode = "way"; f.born = 0; f:Show(); Paint()

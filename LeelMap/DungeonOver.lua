@@ -77,7 +77,7 @@ local CUTS = {
 --   겹쳐 지나가는 두 길을 이어 버리면 계단을 건너뛰고 질러가요 (서쪽: 텐드리스를 빼면 길이 아래로 그려지던 일 · 2026-12-30)
 local UPPER = { diremaul_west = { [3] = { 0.262, 0.445 } } }
 -- 뛰어내리는 자리 = 거꾸로는 못 올라가요 · [던전] = { { 층, u, v, 다음 층, u, v } }
-ns.ONEWAY = { scholomance = { { 306, 0.5950, 0.6000, 307, 0.5630, 0.5090 } }, lowerblackrock = { { 253, 0.419, 0.468, 253, 0.417, 0.4845 }, { 253, 0.417, 0.4845, 253, 0.416, 0.503 }, { 253, 0.479, 0.5165, 250, 0.4985, 0.512 }, { 251, 0.5386, 0.6695, 251, 0.5255, 0.669 }, { 251, 0.5255, 0.669, 250, 0.526, 0.692 },
+ns.ONEWAY = { blackrockdepths = { { 243, 0.4528, 0.8665, 242, 0.4645, 0.5731 }, { 242, 0.5477, 0.3332, 243, 0.5419, 0.6033 } }, scholomance = { { 306, 0.5950, 0.6000, 307, 0.5630, 0.5090 } }, lowerblackrock = { { 253, 0.419, 0.468, 253, 0.417, 0.4845 }, { 253, 0.417, 0.4845, 253, 0.416, 0.503 }, { 253, 0.479, 0.5165, 250, 0.4985, 0.512 }, { 251, 0.5386, 0.6695, 251, 0.5255, 0.669 }, { 251, 0.5255, 0.669, 250, 0.526, 0.692 },
     { 255, 0.5604, 0.5665, 255, 0.5607, 0.5876 }, { 254, 0.386, 0.61, 252, 0.3785, 0.625 } } }
 function ns.OneWay(key, f, u, v, f2, u2, v2)
     for _, q in ipairs(ns.ONEWAY[key] or {}) do
@@ -1125,7 +1125,13 @@ ns.DungeonSpots = {
         { 309, 0.6820, 0.4260, "아래층 남쪽 · 초록색 방", "Lower floor, south: green room", step = "go", easy = true, tgt = "The Ravenian" },
         { 309, 0.7400, 0.2970, "아래층 동쪽 방", "Lower floor, east room", step = "go", easy = true, tgt = "Lord Alexei Barov" },
         { 309, 0.6720, 0.2250, "아래층 북쪽 · 촛불 방", "Lower floor, north: candle room", step = "go", easy = true, tgt = "Lady Illucia Barov" } },
-    blackrockdepths = {
+    blackrockdepths = {          -- 나락 직팟: 호드를 위야호 영상 미니맵으로 잰 길 (2027-01-02)
+        { 243, 0.4310, 0.8920, "주둔지 북동쪽 창문으로", "To the window in the north-east corner", step = "go", easy = true, tgt = "Magmus", only = "lava" },
+        { 242, 0.4794, 0.4608, "몹 무시하고 다 같이 쭉 달리기", "Ignore the mobs, run together", step = "go", easy = true, tgt = "Magmus", only = "lava" },
+        { 243, 0.5210, 0.4894, "벽에 붙어 용암 가장자리로", "Hug the wall along the lava", step = "go", easy = true, tgt = "Magmus", only = "lava" },
+        { 243, 0.5192, 0.4134, "용암 헤엄쳐 작은 섬으로", "Swim the lava to the small island", step = "go", easy = true, tgt = "Magmus", only = "lava" },
+        { 243, 0.5716, 0.3361, "섬에서 체력 채우고 다리로", "Heal on the island, then the bridge", step = "go", easy = true, tgt = "Magmus", only = "lava" },
+        { 243, 0.5934, 0.2366, "다리 지나 훈련강당으로", "Past the bridge, into the Lyceum", step = "go", easy = true, tgt = "Magmus", only = "lava" },
         { 242, 0.4386, 0.7461, "감금 구역 오른쪽 아래로 내려가기", "Down the lower right of the cells", step = "go", easy = true, tgt = "High Interrogator Gerstahn" },
         { 242, 0.5178, 0.8541, "되돌아 나와 오른쪽 벽 따라 쭉", "Back out, keep to the right wall", step = "go", easy = true, tgt = "Houndmaster Grebmar" },
         { 242, 0.4814, 0.5748, "원형 경기장은 지나쳐서 계속", "Pass the round arena, keep going", step = "go", easy = true, tgt = "Houndmaster Grebmar" },
@@ -1169,28 +1175,292 @@ ns.DungeonSpots = {
         { 254, 0.3947, 0.7978, "갈림길 서쪽 끝 굴로 들어가기", "Into the den at the west end", step = "go", easy = true, tgt = "Halycon" },
         { 255, 0.513, 0.5985, "긴 복도 끝 큰 방으로", "Large chamber at the end of the corridor", step = "go", easy = true, tgt = "Overlord Wyrmthalak" },
         { 255, 0.44, 0.6, "들어온 복도로 되돌아 나가기", "Back out the way you came in", step = "go", easy = true, tgt = "Highlord Omokk" } },
-    shadowfang = { { 310, 0.5567, 0.6558, "안마당 문", "Courtyard door", below = true, door = true }, { 310, 0.5964, 0.6004, "내리막", "Downhill", left = true }, { 313, 0.6245, 0.1910, "펜루스 뒤 문", "Door behind Fenrus", door = true }, { 315, 0.5906, 0.5121, "난도스 뒤 문", "Door behind Nandos", door = true } },
-    wailingcaverns = { { 279, 0.4230, 0.5167, "나랄렉스의 신도", "Disciple of Naralex", below = true }, { 279, 0.2835, 0.3350, "1번 다른 자리", "1 may be here", above = true }, { 279, 0.3870, 0.3100, "1번 다른 자리", "1 may be here" }, { 279, 0.1595, 0.5196, "뛰어내리기", "Jump down" }, { 279, 0.6088, 0.8147, "틈 뛰어넘기", "Jump the gap", below = true }, { 279, 0.5358, 0.4188, "구멍 뛰어내리기", "Jump into the hole", left = true } },
-    ruinsoflordaeron = { { 1029991, 0.6317, 0.2560, "계단", "Stairs", above = true }, { 1029991, 0.6992, 0.2832, "벽 틈", "Gap in the wall" }, { 1029991, 0.5613, 0.7286, "낮은 담", "Low wall (jump)", below = true }, { 1029991, 0.4242, 0.5858, "건물 통로", "Passage", below = true }, { 1029991, 0.3815, 0.4966, "탑 통로", "Tower passage", above = true }, { 1029991, 0.3815, 0.2805, "탑 통로", "Tower passage", above = true }, { 1029991, 0.3883, 0.4481, "창문 (지름길)", "Window (shortcut)" } },
-    hallofthanes = { { 1030651, 0.4850, 0.7821, "계단 (옆 복도)", "Stairs to the side passage", below = true }, { 1030651, 0.4596, 0.6320, "계단", "Stairs", above = true }, { 1030651, 0.5698, 0.6281, "계단", "Stairs", below = true }, { 1030651, 0.5149, 0.7463, "정면 문 (잠김)", "Front door (locked)", door = true }, { 1030651, 0.5149, 0.6023, "3번 뒤 문", "Door behind Plunder", door = true }, { 1030651, 0.6934, 0.6119, "무너진 벽", "Broken wall" }, { 1030651, 0.5149, 0.4074, "다리", "Bridge" } },
-    deadmines = { { 291, 0.4267, 0.6017, "라크조르 뒤 문", "Door behind Rhahk'Zor", door = true }, { 291, 0.5483, 0.8699, "스니드 뒤 문", "Door behind Sneed", door = true }, { 292, 0.2757, 0.5087, "철문 (대포)", "Iron door (cannon)", door = true }, { 292, 0.5461, 0.5628, "경사로", "Ramp", below = true } },
-    excavationsite = { { 1029981, 0.6930, 0.2203, "호수로 내려가는 비탈", "Slope down to the lake" }, { 1029981, 0.0811, 0.3734, "고원 공포 (선택)", "Highland Horror (optional)" }, { 1029981, 0.0794, 0.4966, "잃어버린 발굴 현장", "Lost Dig Site", below = true } },
-    blackfathom = { { 221, 0.2046, 0.7458, "은빛경비병 타엘리드 (퀘스트)", "Argent Guard Thaelrid (quest)", below = true }, { 222, 0.3268, 0.6588, "계단", "Stairs", below = true }, { 222, 0.5575, 0.8131, "닫힌 문 (화로 넷에 불 붙이기)", "Door: light the four braziers", door = true } },
-    gnomeregan = { { 228, 0.3460, 0.4302, "오르막", "Uphill" }, { 228, 0.5596, 0.6281, "잠긴 문 (작업장 열쇠)", "Locked door (Workshop Key)", door = true }, { 228, 0.8621, 0.4801, "뒤쪽 입구", "Back entrance" } },
-    dalaran = { { 1029592, 0.5914, 0.3648, "갈림길", "Fork", below = true }, { 1029591, 0.5006, 0.5913, "장벽", "Barrier", door = true }, { 1029591, 0.5106, 0.3643, "성채 계단", "Citadel steps" }, { 1029591, 0.5165, 0.2438, "차원문 (모데라에게 말 걸기)", "Portal (talk to Modera)", door = true } },
-    stockade = { { 225, 0.4999, 0.6090, "내려가는 계단", "Stairs down" }, { 225, 0.4392, 0.3630, "서쪽 계단", "West stairs, down", below = true }, { 225, 0.5594, 0.3630, "동쪽 계단", "East stairs, down", below = true }, { 225, 0.4283, 0.4354, "타고르가 있을 수 있는 방", "Targorr can be here", below = true }, { 225, 0.5745, 0.5557, "타고르가 있을 수 있는 방", "Targorr can be here", below = true } },
-    razorfenkraul = { { 301, 0.6071, 0.7276, "닫힌 문 (옛 루구그 길)", "Closed gate (old Roogug path)", door = true }, { 301, 0.7113, 0.6750, "오르막", "Uphill" }, { 301, 0.4542, 0.4969, "작은 다리", "Small bridge" }, { 301, 0.2836, 0.4822, "긴 다리", "Long bridge" }, { 301, 0.0536, 0.6140, "아가테로스 봉인", "Agathelos seal", door = true }, { 301, 0.2448, 0.3146, "뛰어내리는 곳", "Jump down here" }, { 301, 0.0848, 0.2926, "희귀 박쥐", "Rare bat", below = true }, { 301, 0.3513, 0.3205, "윌릭스 (호위 퀘스트)", "Willix (escort quest)" } },
-    sm_graveyard = { { 302, 0.2758, 0.5631, "지하 무덤 계단", "Crypt stairs, down", door = true } },
-    sm_library = { { 303, 0.4184, 0.6215, "계단", "Stairs" }, { 303, 0.8326, 0.8284, "붉은십자군 열쇠 상자", "Scarlet Key strongbox" }, { 303, 0.8326, 0.5541, "폭발 때 숨는 기둥", "Pillars to hide behind" } },
-    drownedcity = { { 1029701, 0.5916, 0.6682, "계단", "Stairs" }, { 1029701, 0.6205, 0.6153, "계단", "Stairs" }, { 1029701, 0.3930, 0.5171, "장벽 (진주 두 개)", "Barrier (two pearls)", door = true }, { 1029702, 0.6719, 0.5578, "물속 · 숨 물약", "Underwater · water breathing", below = true } },
-    kroldok = { { 1030391, 0.4625, 0.7569, "자르모크를 잡으면 열리는 문", "Opens when Zarmok dies", door = true }, { 1030391, 0.6707, 0.4640, "지름길 문 (열쇠)", "Shortcut door (Compound Key)", door = true }, { 1030391, 0.5359, 0.5423, "나무다리", "Wooden bridge" }, { 1030391, 0.6438, 0.3750, "오르막", "Uphill" } },
-    sm_armory = { { 304, 0.7863, 0.1784, "헤로드의 방 문", "Door to Herod", door = true } },
-    razorfendowns = { { 300, 0.5996, 0.3513, "징 세 번 치기", "Ring the gong three times", below = true }, { 300, 0.7764, 0.1567, "벨니스트라즈 (호위 퀘스트)", "Belnistrasz (escort quest)" }, { 300, 0.4801, 0.2007, "우상 (호위 퀘스트 끝)", "Idol (escort ends here)" }, { 300, 0.6394, 0.5075, "가시 굴 오르막", "Thorn tunnel, uphill" }, { 300, 0.4350, 0.7585, "소용돌이 오르막", "Spiral ramp up" } },
-    sm_cathedral = { { 305, 0.5178, 0.6418, "계단", "Stairs" }, { 305, 0.4901, 0.4705, "계단", "Stairs" }, { 305, 0.4901, 0.4442, "대성당 문", "Cathedral door", door = true }, { 305, 0.5655, 0.2571, "횃불을 돌리면 열리는 문", "Turn the torch to open", door = true }, { 305, 0.4113, 0.2970, "이 방도 비우기", "Clear this wing too" } },
-    uldaman = { { 230, 0.2982, 0.7015, "뒷문 입구", "Back entrance", door = true }, { 230, 0.3921, 0.7338, "지팡이로 여는 문", "Staff opens this door", door = true }, { 230, 0.4169, 0.1673, "제단 · 골렘 넷", "Altar · four golems" }, { 230, 0.4032, 0.1144, "골렘을 잡으면 열리는 문", "Opens after the golems", door = true }, { 230, 0.4960, 0.7249, "계단", "Stairs" }, { 230, 0.3056, 0.2530, "계단", "Stairs" }, { 230, 0.4511, 0.2902, "계단", "Stairs" }, { 231, 0.6795, 0.5234, "내리막길", "Ramp down" }, { 231, 0.5041, 0.3219, "노르간논의 원반", "Discs of Norgannon", below = true } },
-    alcazprison = { { 1029941, 0.3045, 0.3372, "계단", "Stairs" }, { 1029941, 0.4075, 0.3363, "계단", "Stairs" } },
-    zulfarrak = { { 219, 0.2295, 0.1750, "계단 전투 시작", "Stairs event", below = true }, { 219, 0.3550, 0.2195, "폭파되는 문", "Door Weegli blows up", door = true } },
-    maraudon = { { 280, 0.6213, 0.2769, "주황색 입구", "Orange entrance", door = true }, { 280, 0.7859, 0.6872, "보라색 입구", "Purple entrance", door = true }, { 281, 0.2804, 0.3697, "뛰어내리는 폭포", "Jump down the falls" }, { 281, 0.2921, 0.4150, "차원문 도착", "Scepter portal", door = true }, { 281, 0.3794, 0.8034, "뛰어내리는 곳", "Jump down" } },
+    ragefire = {          -- 길 안내 (2027-01-02 영어 영상 공략과 맞춰)
+        { 213, 0.6806, 0.1000, "첫 갈림길에서 오른쪽", "Right at the first fork", step = "go", easy = true, tgt = "Oggleflint" },
+        { 213, 0.6613, 0.5148, "길 끝까지 · 트로그 둘 먼저", "To the end, pull the two troggs first", step = "go", easy = true, tgt = "Oggleflint" },
+        { 213, 0.6089, 0.6860, "돌아 나와 위쪽 길로 쭉", "Back, then up the other path", step = "go", easy = true, tgt = "Taragaman the Hungerer" },
+        { 213, 0.5896, 0.3187, "왼쪽 · 오크들 있는 굴로", "Left, to the orc cave", step = "go", easy = true, tgt = "Taragaman the Hungerer" },
+        { 213, 0.4879, 0.5178, "다리 위에서 싸우기 · 순찰 조심", "Fight on the bridge, mind the patrols", step = "go", easy = true, tgt = "Taragaman the Hungerer" },
+        { 213, 0.3429, 0.5502, "가운데는 지나쳐 바깥길로", "Skip the middle, take the outer path", step = "go", easy = true, tgt = "Bazzalan" },
+        { 213, 0.2688, 0.8127, "비탈길로 꼭대기까지", "Up the ramp to the top", step = "go", easy = true, tgt = "Bazzalan" },
+        { 213, 0.3874, 0.8328, "턱 아래로 뛰어내리기", "Drop off the ledge", step = "go", easy = true, tgt = "Jergosh the Invoker" },
+    },
+    shadowfang = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 310, 0.6164, 0.4565, "왼쪽으로 꺾어 감방으로", "Left, to the cells", step = "go", easy = true, tgt = "Rethilgore" },
+        { 310, 0.5612, 0.6599, "죄수를 풀어주면 문을 열어줘요", "Free the prisoner, he opens the gate", step = "go", easy = true, tgt = "Razorclaw the Butcher" },
+        { 310, 0.4306, 0.5822, "안마당 지나 부엌 문으로", "Across the yard to the kitchen", step = "go", easy = true, tgt = "Razorclaw the Butcher" },
+        { 311, 0.4203, 0.4738, "식당 · 한 무리씩 뒤로 당기기", "Dining hall, pull the packs back", step = "go", easy = true, tgt = "Baron Silverlaine" },
+        { 310, 0.2269, 0.8361, "복도 따라 쭉 · 침묵 조심", "Along the hall, mind the silence", step = "go", easy = true, tgt = "Commander Springvale" },
+        { 316, 0.3706, 0.7846, "성벽 위 길 · 떨어지지 않게", "Along the wall top, don't fall", step = "go", easy = true, tgt = "Odo the Blindwatcher" },
+        { 316, 0.6859, 0.7938, "성벽 길 따라 계속", "Keep to the wall top", step = "go", easy = true, tgt = "Deathsworn Captain" },
+        { 312, 0.4551, 0.5923, "안쪽 벽은 멀리 · 이쪽 벽 붙기", "Stay off the far wall, hug this one", step = "go", easy = true, tgt = "Fenrus the Devourer" },
+        { 313, 0.5933, 0.3463, "펜루스 뒤 문으로", "Through the door behind Fenrus", step = "go", easy = true, tgt = "Wolf Master Nandos" },
+        { 315, 0.6073, 0.5023, "난도스 뒤 문으로", "Through the door behind Nandos", step = "go", easy = true, tgt = "Archmage Arugal" },
+        { 310, 0.5567, 0.6558, "안마당 문", "Courtyard door", below = true, door = true }, { 310, 0.5964, 0.6004, "내리막", "Downhill", left = true }, { 313, 0.6245, 0.1910, "펜루스 뒤 문", "Door behind Fenrus", door = true }, { 315, 0.5906, 0.5121, "난도스 뒤 문", "Door behind Nandos", door = true } },
+    wailingcaverns = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 279, 0.3686, 0.4118, "갈림길에서 왼쪽", "Left at the fork", step = "go", easy = true, tgt = "Lady Anacondra" },
+        { 279, 0.2755, 0.4289, "앞쪽 턱에서 뛰어내리기", "Drop off the ledge", step = "go", easy = true, tgt = "Lord Cobrahn" },
+        { 279, 0.1444, 0.4553, "언덕길 빙 돌아 꼭대기까지", "Around the hill path to the top", step = "go", easy = true, tgt = "Lord Cobrahn" },
+        { 279, 0.1589, 0.5417, "아래 물길로 뛰어내리기", "Jump down to the water", step = "go", easy = true, tgt = "Kresh" },
+        { 279, 0.3379, 0.3606, "물길 따라 동쪽으로 쭉", "East along the water", step = "go", easy = true, tgt = "Deviate Faerie Dragon" },
+        { 279, 0.5743, 0.6322, "물길 끝에서 언덕길로", "Uphill where the water ends", step = "go", easy = true, tgt = "Deviate Faerie Dragon" },
+        { 279, 0.5406, 0.8595, "빙 돌아 위로 올라가기", "Loop around and up", step = "go", easy = true, tgt = "Deviate Faerie Dragon" },
+        { 279, 0.6861, 0.6219, "왼쪽 · 위쪽 굴로", "Left, the upper tunnel", step = "go", easy = true, tgt = "Deviate Faerie Dragon" },
+        { 279, 0.7579, 0.3199, "횃불 있는 쪽으로", "Toward the torches", step = "go", easy = true, tgt = "Lord Pythas" },
+        { 279, 0.8556, 0.3615, "돌아서 남쪽 길로", "Turn round, the south path", step = "go", easy = true, tgt = "Skum" },
+        { 279, 0.8245, 0.5954, "왼쪽 벽 따라 쭉", "Follow the left wall", step = "go", easy = true, tgt = "Skum" },
+        { 279, 0.8488, 0.7922, "서쪽 언덕길로", "West, up the path", step = "go", easy = true, tgt = "Lord Serpentis" },
+        { 279, 0.6126, 0.8155, "틈 뛰어넘기 · 떨어지지 않게", "Jump the gap, don't fall", step = "go", easy = true, tgt = "Lord Serpentis" },
+        { 279, 0.5393, 0.6499, "긴 굴 지나 서펜티스까지", "Through the long tunnel", step = "go", easy = true, tgt = "Lord Serpentis" },
+        { 279, 0.5522, 0.4464, "뒤쪽 구멍으로 뛰어내리기", "Jump into the hole behind", step = "go", easy = true, tgt = "Mutanus the Devourer" },
+        { 279, 0.4511, 0.3752, "물길 따라 처음 자리로", "Follow the water back to the start", step = "go", easy = true, tgt = "Mutanus the Devourer" },
+        { 279, 0.4556, 0.5313, "나랄렉스의 신도에게 말 걸기", "Talk to the Disciple of Naralex", step = "go", easy = true, tgt = "Mutanus the Devourer" },
+        { 279, 0.3134, 0.4043, "신도 따라가며 지키기", "Follow and guard the Disciple", step = "go", easy = true, tgt = "Mutanus the Devourer" },
+        { 279, 0.4230, 0.5167, "나랄렉스의 신도", "Disciple of Naralex", below = true }, { 279, 0.2835, 0.3350, "1번 다른 자리", "1 may be here", above = true }, { 279, 0.3870, 0.3100, "1번 다른 자리", "1 may be here" }, { 279, 0.1595, 0.5196, "뛰어내리기", "Jump down" }, { 279, 0.6088, 0.8147, "틈 뛰어넘기", "Jump the gap", below = true }, { 279, 0.5358, 0.4188, "구멍 뛰어내리기", "Jump into the hole", left = true } },
+    ruinsoflordaeron = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 1029991, 0.6305, 0.2560, "계단 내려가기", "Down the stairs", step = "go", easy = true, tgt = "Witherfang" },
+        { 1029991, 0.6992, 0.2780, "벽 틈으로 지나가기", "Through the gap in the wall", step = "go", easy = true, tgt = "Witherfang" },
+        { 1029991, 0.6858, 0.5466, "분수에서 오른쪽 건물로", "Right at the fountain, into the building", step = "go", easy = true, tgt = "The Butcher" },
+        { 1029991, 0.5574, 0.7309, "낮은 담 넘어 지름길", "Jump the low wall, a shortcut", step = "go", easy = true, tgt = "Viktor the Vile" },
+        { 1029991, 0.4193, 0.6730, "무덤가 집 · 벽난로 누르면 시작", "The graveyard house. Click the fireplace", step = "go", easy = true, tgt = "Viktor the Vile" },
+        { 1029991, 0.4197, 0.6203, "건물 통로로 지나가기", "Through the building", step = "go", easy = true, tgt = "The Abandoned" },
+        { 1029991, 0.4185, 0.5452, "동상 앞에 서면 시작", "Stand by the statue to start", step = "go", easy = true, tgt = "The Abandoned" },
+        { 1029991, 0.3848, 0.4988, "울타리 넘어 탑 통로로", "Over the fence, to the tower passage", step = "go", easy = true, tgt = "Bjork" },
+        { 1029991, 0.3796, 0.2829, "오른쪽 · 비요크는 돌아다녀요", "Right. Bjork walks around", step = "go", easy = true, tgt = "Bjork" },
+        { 1029991, 0.4248, 0.4096, "남동쪽 길 따라 끝까지", "South-east path to the end", step = "go", easy = true, tgt = "Rath'mael" },
+        { 1029991, 0.6317, 0.2560, "계단", "Stairs", above = true }, { 1029991, 0.6992, 0.2832, "벽 틈", "Gap in the wall" }, { 1029991, 0.5613, 0.7286, "낮은 담", "Low wall (jump)", below = true }, { 1029991, 0.4242, 0.5858, "건물 통로", "Passage", below = true }, { 1029991, 0.3815, 0.4966, "탑 통로", "Tower passage", above = true }, { 1029991, 0.3815, 0.2805, "탑 통로", "Tower passage", above = true }, { 1029991, 0.3883, 0.4481, "창문 (지름길)", "Window (shortcut)" } },
+    hallofthanes = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 1030651, 0.4953, 0.7903, "왼쪽 계단으로 옆 복도", "Left, stairs to the side passage", step = "go", easy = true, tgt = "Faldrim Anvilmar" },
+        { 1030651, 0.4383, 0.7772, "오른쪽으로 꺾어 복도 끝까지", "Right, to the end of the passage", step = "go", easy = true, tgt = "Faldrim Anvilmar" },
+        { 1030651, 0.4375, 0.6345, "오른쪽 계단으로 큰 방에", "Right, stairs to the big hall", step = "go", easy = true, tgt = "Faldrim Anvilmar" },
+        { 1030651, 0.5170, 0.6299, "동쪽 계단으로 나가기", "Out by the east stairs", step = "go", easy = true, tgt = "Infurnus" },
+        { 1030651, 0.5964, 0.6710, "왼쪽 · 무덤방으로", "Left, into the tombs", step = "go", easy = true, tgt = "Infurnus" },
+        { 1030651, 0.6932, 0.6178, "무너진 벽 틈으로", "Through the broken wall", step = "go", easy = true, tgt = "Infurnus" },
+        { 1030651, 0.6771, 0.4946, "굴 따라 쭉 · 마지막 무리 조심", "Through the tunnel, the last pack is rough", step = "go", easy = true, tgt = "Plunder" },
+        { 1030651, 0.5149, 0.4669, "다리 건너 북쪽 끝까지", "Over the bridge, north to the end", step = "go", easy = true, tgt = "Durgen Dirgehammer" },
+        { 1030651, 0.4850, 0.7821, "계단 (옆 복도)", "Stairs to the side passage", below = true }, { 1030651, 0.4596, 0.6320, "계단", "Stairs", above = true }, { 1030651, 0.5698, 0.6281, "계단", "Stairs", below = true }, { 1030651, 0.5149, 0.7463, "정면 문 (잠김)", "Front door (locked)", door = true }, { 1030651, 0.5149, 0.6023, "3번 뒤 문", "Door behind Plunder", door = true }, { 1030651, 0.6934, 0.6119, "무너진 벽", "Broken wall" }, { 1030651, 0.5149, 0.4074, "다리", "Bridge" } },
+    deadmines = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 291, 0.3011, 0.4364, "첫 갈림길에서 오른쪽", "Right at the first fork", step = "go", easy = true, tgt = "Rhahk'Zor" },
+        { 291, 0.4138, 0.6021, "라크조르 뒤 문으로", "Through the door behind Rhahk'Zor", step = "go", easy = true, tgt = "Miner Johnson" },
+        { 291, 0.4660, 0.5923, "오른쪽 굴 · 고블린은 한 마리씩", "Right. Pull the goblins one by one", step = "go", easy = true, tgt = "Sneed's Shredder" },
+        { 291, 0.5552, 0.8729, "스니드 뒤 문으로", "Through the door behind Sneed", step = "go", easy = true, tgt = "Gilnid" },
+        { 291, 0.6500, 0.9046, "왼쪽으로 꺾어 제련소로", "Left, to the foundry", step = "go", easy = true, tgt = "Gilnid" },
+        { 291, 0.6140, 0.7715, "왼쪽 벽 붙어 비탈 내려가기", "Hug the left side down the ramp", step = "go", easy = true, tgt = "Gilnid" },
+        { 292, 0.2407, 0.5491, "화약으로 대포 쏴 철문 열기", "Gunpowder in the cannon, open the door", step = "go", easy = true, tgt = "Mr. Smite" },
+        { 292, 0.3764, 0.4871, "부두 다리 건너 배로", "Along the dock to the ship", step = "go", easy = true, tgt = "Mr. Smite" },
+        { 292, 0.5456, 0.5271, "경사로 타고 배 위층으로", "Up the ramps to the top deck", step = "go", easy = true, tgt = "Captain Greenskin" },
+        { 291, 0.4267, 0.6017, "라크조르 뒤 문", "Door behind Rhahk'Zor", door = true }, { 291, 0.5483, 0.8699, "스니드 뒤 문", "Door behind Sneed", door = true }, { 292, 0.2757, 0.5087, "철문 (대포)", "Iron door (cannon)", door = true }, { 292, 0.5461, 0.5628, "경사로", "Ramp", below = true } },
+    excavationsite = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 1029981, 0.7278, 0.1980, "비탈 따라 호수로 내려가기", "Down the slope to the lake", step = "go", easy = true, tgt = "Saltspine" },
+        { 1029981, 0.5991, 0.2984, "악어는 마른 땅으로 끌기", "Drag the crocs onto dry land", step = "go", easy = true, tgt = "Saltspine" },
+        { 1029981, 0.4040, 0.4666, "풀숲에 숨은 랩터 조심", "Raptors hide in the tall grass", step = "go", easy = true, tgt = "Shadetooth" },
+        { 1029981, 0.2205, 0.4879, "길 따라 서쪽으로 쭉", "West along the path", step = "go", easy = true, tgt = "Relic Guardian" },
+        { 1029981, 0.0937, 0.5075, "왼쪽으로 돌아 남쪽 길로", "Left, onto the south path", step = "go", easy = true, tgt = "Relic Guardian" },
+        { 1029981, 0.3076, 0.6801, "기둥 등지고 · 판 누르면 깨어나요", "Back to a pillar. The panel wakes him", step = "go", easy = true, tgt = "Relic Guardian" },
+        { 1029981, 0.6930, 0.2203, "호수로 내려가는 비탈", "Slope down to the lake" }, { 1029981, 0.0811, 0.3734, "고원 공포 (선택)", "Highland Horror (optional)" }, { 1029981, 0.0794, 0.4966, "잃어버린 발굴 현장", "Lost Dig Site", below = true } },
+    blackfathom = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 221, 0.4807, 0.4374, "굴 끝 물가로 · 큰 섬에 거북", "Out to the water, turtle on the big island", step = "go", easy = true, tgt = "Ghamoo-ra" },
+        { 221, 0.2759, 0.5144, "물속 굴 밑으로 헤엄치기", "Swim under the cave", step = "go", easy = true, tgt = "Lady Sarevess" },
+        { 221, 0.1701, 0.4421, "왔던 물길로 되돌아가기", "Back the way you swam", step = "go", easy = true, tgt = "Gelihast" },
+        { 221, 0.2880, 0.7044, "물 건너 남쪽 굴로", "Across the water, the south tunnel", step = "go", easy = true, tgt = "Gelihast" },
+        { 221, 0.3830, 0.9174, "굴 따라 쭉 · 숨은 적 조심", "Follow the tunnel, mind the hidden mobs", step = "go", easy = true, tgt = "Gelihast" },
+        { 221, 0.5729, 0.7026, "멀록 방 · 밖으로 당기기", "Murloc room, pull them out", step = "go", easy = true, tgt = "Gelihast" },
+        { 221, 0.5696, 0.6750, "나와서 동쪽 복도로", "Out, then the east hallway", step = "go", easy = true, tgt = "Lorgus Jett" },
+        { 222, 0.3920, 0.3513, "로구스는 자리가 여러 곳이에요", "Lorgus can be in several spots", step = "go", easy = true, tgt = "Lorgus Jett" },
+        { 222, 0.3024, 0.6322, "계단 위에서 아래 적 당기기", "Pull the maze mobs from the stairs", step = "go", easy = true, tgt = "Old Serra'kis" },
+        { 222, 0.4097, 0.7168, "단상 비우고 물로 뛰어들기", "Clear the platform, then dive", step = "go", easy = true, tgt = "Old Serra'kis" },
+        { 222, 0.4749, 0.8111, "입구에서 한 무리씩 당기기", "Pull from the doorway", step = "go", easy = true, tgt = "Twilight Lord Kelris" },
+        { 222, 0.5406, 0.8041, "화로 넷을 하나씩 켜면 문 열림", "Light the four braziers one at a time", step = "go", easy = true, tgt = "Aku'mai" },
+        { 222, 0.6808, 0.8621, "물길 따라 · 거북은 둘씩", "Along the water, turtles in pairs", step = "go", easy = true, tgt = "Aku'mai" },
+        { 221, 0.2046, 0.7458, "은빛경비병 타엘리드 (퀘스트)", "Argent Guard Thaelrid (quest)", below = true }, { 222, 0.3268, 0.6588, "계단", "Stairs", below = true }, { 222, 0.5575, 0.8131, "닫힌 문 (화로 넷에 불 붙이기)", "Door: light the four braziers", door = true } },
+    gnomeregan = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 228, 0.5472, 0.6459, "작업장 열쇠로 문 열기", "Open the door with the Workshop Key", step = "go", easy = true, tgt = "Crowd Pummeler 9-60", only = "back" },
+        { 226, 0.5901, 0.4007, "뛰지 말고 위층 길로", "Stay on the upper walkway", step = "go", easy = true, tgt = "Grubbis" },
+        { 226, 0.5767, 0.6230, "왼쪽 통로 끝 굴까지", "Left passage to the caves", step = "go", easy = true, tgt = "Grubbis" },
+        { 226, 0.7308, 0.6957, "에미에게 말 걸면 시작 · 굴 입구 조심", "Talk to Emi. Keep off the cave mouths", step = "go", easy = true, tgt = "Grubbis" },
+        { 226, 0.6343, 0.6983, "왔던 길로 되돌아가기", "Back the way you came", step = "go", easy = true, tgt = "Viscous Fallout" },
+        { 226, 0.5765, 0.5502, "아래 톱니바퀴 위로 내려앉기", "Land on the cogwheel below", step = "go", easy = true, tgt = "Viscous Fallout" },
+        { 227, 0.5709, 0.4783, "갈라지면 왼쪽 높은 길로", "Keep to the high left path", step = "go", easy = true, tgt = "Electrocutioner 6000" },
+        { 227, 0.4909, 0.6866, "경보 로봇이 보이면 먼저", "Kill the alarm bots first", step = "go", easy = true, tgt = "Electrocutioner 6000" },
+        { 227, 0.4286, 0.6882, "왼쪽 · 고리 남쪽으로 돌기", "Left, around the south side of the ring", step = "go", easy = true, tgt = "Electrocutioner 6000" },
+        { 227, 0.1429, 0.6430, "비탈 올라 가운데 단상으로", "Up the ramp to the platform", step = "go", easy = true, tgt = "Electrocutioner 6000" },
+        { 228, 0.3607, 0.8528, "왼쪽으로 돌아 압축기에게", "Left, around to the pummeler", step = "go", easy = true, tgt = "Crowd Pummeler 9-60" },
+        { 228, 0.5132, 0.8561, "북쪽 승강기로", "North to the elevator", step = "go", easy = true, tgt = "Mekgineer Thermaplugg" },
+        { 229, 0.6283, 0.8643, "남서쪽 통로로", "The south-west passage", step = "go", easy = true, tgt = "Mekgineer Thermaplugg" },
+        { 229, 0.4550, 0.7347, "갈림길에서 왼쪽", "Left at the fork", step = "go", easy = true, tgt = "Mekgineer Thermaplugg" },
+        { 229, 0.3101, 0.6475, "왼쪽 벽 붙어 쭉 · 지뢰 조심", "Hug the left wall, mind the mines", step = "go", easy = true, tgt = "Mekgineer Thermaplugg" },
+        { 229, 0.2819, 0.5152, "문 밖으로 끌어와서 잡기", "Pull them out of the door", step = "go", easy = true, tgt = "Mekgineer Thermaplugg" },
+        { 227, 0.1298, 0.6609, "고리 남쪽으로 되돌아가기", "Back around the south side", step = "go", easy = true, tgt = "Crowd Pummeler 9-60" },
+        { 227, 0.3364, 0.8753, "5시 쪽 문으로 나가기", "Out by the south-east door", step = "go", easy = true, tgt = "Crowd Pummeler 9-60" },
+        { 228, 0.3655, 0.5700, "내려와서 왼쪽 통로로", "Down, then the left passage", step = "go", easy = true, tgt = "Crowd Pummeler 9-60" },
+        { 228, 0.3460, 0.4302, "오르막", "Uphill" }, { 228, 0.5596, 0.6281, "잠긴 문 (작업장 열쇠)", "Locked door (Workshop Key)", door = true }, { 228, 0.8621, 0.4801, "뒤쪽 입구", "Back entrance" } },
+    dalaran = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 1029592, 0.5963, 0.3549, "갈림길에서 곧장 끝 방으로", "Straight on at the fork, the last room", step = "go", easy = true, tgt = "Lyn the Ignored", only = "lyn" },
+        { 1029592, 0.5918, 0.3640, "되돌아와 왼쪽 · 지상으로", "Back, then left to the surface", step = "go", easy = true, tgt = "Arcane Anomaly", only = "lyn" },
+        { 1029592, 0.5696, 0.6026, "왼쪽 하수관으로", "Left, into the pipe", step = "go", easy = true, tgt = "Atrexis the Grave Knight" },
+        { 1029592, 0.6201, 0.5409, "해골 부르는 강령술사 먼저", "Kill the necromancers first", step = "go", easy = true, tgt = "Atrexis the Grave Knight" },
+        { 1029592, 0.5767, 0.4395, "방 뒤쪽 하수관으로", "The pipe at the back of the room", step = "go", easy = true, tgt = "Arcane Anomaly" },
+        { 1029592, 0.5899, 0.3661, "갈림길에서 오른쪽 · 지상으로", "Right at the fork, to the surface", step = "go", easy = true, tgt = "Arcane Anomaly", no = "lyn" },
+        { 1029591, 0.5453, 0.7130, "동쪽 둥근 광장으로", "East to the round plaza", step = "go", easy = true, tgt = "Arcane Anomaly" },
+        { 1029591, 0.4816, 0.6374, "왼쪽 · 보라색 요새 앞뜰로", "Left, the yard of the Violet Hold", step = "go", easy = true, tgt = "Mana Devourer" },
+        { 1029591, 0.4824, 0.6184, "가운데 사람에게 말 걸어 장벽 열기", "Talk to the guard to open the barrier", step = "go", easy = true, tgt = "Fel Ancient" },
+        { 1029591, 0.5570, 0.4815, "북쪽 상점가로", "North to the trainers", step = "go", easy = true, tgt = "Unstable Sentinel" },
+        { 1029591, 0.6107, 0.4986, "돌아서 은행 앞 나무로", "Around to the tree by the bank", step = "go", easy = true, tgt = "Mana Elemental" },
+        { 1029591, 0.5917, 0.5158, "길 따라 서쪽 성채로", "West along the road to the citadel", step = "go", easy = true, tgt = "Shade of the Archmage" },
+        { 1029591, 0.5096, 0.3476, "성채 계단 · 모데라에게 말 걸기", "Citadel steps, talk to Modera", step = "go", easy = true, tgt = "Shade of the Archmage" },
+        { 1029591, 0.5158, 0.2556, "차원문 열리면 바로 들어가기", "Go in as soon as the portal opens", step = "go", easy = true, tgt = "Shade of the Archmage" },
+        { 1029592, 0.5914, 0.3648, "갈림길", "Fork", below = true }, { 1029591, 0.5006, 0.5913, "장벽", "Barrier", door = true }, { 1029591, 0.5106, 0.3643, "성채 계단", "Citadel steps" }, { 1029591, 0.5165, 0.2438, "차원문 (모데라에게 말 걸기)", "Portal (talk to Modera)", door = true } },
+    stockade = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 225, 0.4999, 0.6205, "계단 내려가 복도로", "Down the stairs to the hall", step = "go", easy = true, tgt = "Targorr the Dread" },
+        { 225, 0.4999, 0.3547, "타고르는 방이 바뀌어요", "Targorr can be in other cells", step = "go", easy = true, tgt = "Targorr the Dread" },
+        { 225, 0.4898, 0.3621, "오른쪽(서쪽) 계단으로", "Right, the west stairs", step = "go", easy = true, tgt = "Dextren Ward" },
+        { 225, 0.3177, 0.3283, "동쪽으로 되돌아 쭉", "Back, straight east", step = "go", easy = true, tgt = "Kam Deepfury" },
+        { 225, 0.6789, 0.3675, "왼쪽 방 안으로", "Into the cell on the left", step = "go", easy = true, tgt = "Kam Deepfury" },
+        { 225, 0.6839, 0.3732, "나와서 동쪽 끝 방으로", "Out, to the far east room", step = "go", easy = true, tgt = "Hamhock" },
+        { 225, 0.4999, 0.6090, "내려가는 계단", "Stairs down" }, { 225, 0.4392, 0.3630, "서쪽 계단", "West stairs, down", below = true }, { 225, 0.5594, 0.3630, "동쪽 계단", "East stairs, down", below = true }, { 225, 0.4283, 0.4354, "타고르가 있을 수 있는 방", "Targorr can be here", below = true }, { 225, 0.5745, 0.5557, "타고르가 있을 수 있는 방", "Targorr can be here", below = true } },
+    razorfenkraul = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 301, 0.6245, 0.7223, "오른쪽 오르막길로", "Right, uphill", step = "go", easy = true, tgt = "Death Speaker Jargba" },
+        { 301, 0.8220, 0.5814, "오르막 끝까지 쭉", "Up to the top", step = "go", easy = true, tgt = "Death Speaker Jargba" },
+        { 301, 0.7215, 0.3361, "왼쪽으로 돌아 반대쪽 언덕", "Left, around to the other hill", step = "go", easy = true, tgt = "Aggem Thorncurse" },
+        { 301, 0.7173, 0.4031, "북서쪽 길 따라 쭉", "North-west along the path", step = "go", easy = true, tgt = "Overlord Ramtusk" },
+        { 301, 0.4821, 0.4495, "왼쪽 · 작은 다리 건너기", "Left, over the small bridge", step = "go", easy = true, tgt = "Roogug" },
+        { 301, 0.3495, 0.5047, "서쪽 긴 다리 건너기", "West, over the long bridge", step = "go", easy = true, tgt = "Agathelos the Raging" },
+        { 301, 0.0714, 0.5817, "봉인 지키는 적부터 잡기", "Kill the ones holding the seal", step = "go", easy = true, tgt = "Agathelos the Raging" },
+        { 301, 0.0981, 0.4771, "박쥐 굴 · 희귀 몹만 보고 나오기", "Bat cave: check for the rare, then back out", step = "go", easy = true, tgt = "Charlga Razorflank" },
+        { 301, 0.1026, 0.2860, "오른쪽으로 돌아 차를가에게", "Right, back to Charlga", step = "go", easy = true, tgt = "Charlga Razorflank" },
+        { 301, 0.6071, 0.7276, "닫힌 문 (옛 루구그 길)", "Closed gate (old Roogug path)", door = true }, { 301, 0.7113, 0.6750, "오르막", "Uphill" }, { 301, 0.4542, 0.4969, "작은 다리", "Small bridge" }, { 301, 0.2836, 0.4822, "긴 다리", "Long bridge" }, { 301, 0.0536, 0.6140, "아가테로스 봉인", "Agathelos seal", door = true }, { 301, 0.2448, 0.3146, "뛰어내리는 곳", "Jump down here" }, { 301, 0.0848, 0.2926, "희귀 박쥐", "Rare bat", below = true }, { 301, 0.3513, 0.3205, "윌릭스 (호위 퀘스트)", "Willix (escort quest)" } },
+    sm_graveyard = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 302, 0.7580, 0.7516, "복도 따라 쭉", "Along the corridor", step = "go", easy = true, tgt = "Interrogator Vishas" },
+        { 302, 0.6397, 0.5689, "왼쪽으로 나가 묘지로", "Left, out to the graveyard", step = "go", easy = true, tgt = "Bloodmage Thalnos" },
+        { 302, 0.4304, 0.5629, "묘지 길 따라 지하 무덤으로", "Down the path into the crypt", step = "go", easy = true, tgt = "Bloodmage Thalnos" },
+        { 302, 0.2758, 0.5631, "지하 무덤 계단", "Crypt stairs, down", door = true } },
+    sm_library = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 303, 0.2211, 0.4963, "안뜰로 나가기", "Out to the courtyard", step = "go", easy = true, tgt = "Houndmaster Loksey" },
+        { 303, 0.3071, 0.7233, "오른쪽 작은 방으로", "Right, into the small room", step = "go", easy = true, tgt = "Houndmaster Loksey" },
+        { 303, 0.3161, 0.7063, "나와서 오른쪽 계단으로", "Out, right, to the stairs", step = "go", easy = true, tgt = "Arcanist Doan" },
+        { 303, 0.5177, 0.3960, "왼쪽 · 책장 있는 방으로", "Left, the book rooms", step = "go", easy = true, tgt = "Arcanist Doan" },
+        { 303, 0.5262, 0.2021, "오른쪽 · 긴 책방 끝까지", "Right, to the end of the long hall", step = "go", easy = true, tgt = "Arcanist Doan" },
+        { 303, 0.8305, 0.2182, "오른쪽 · 양탄자 따라 끝 방", "Right, along the carpet to the last room", step = "go", easy = true, tgt = "Arcanist Doan" },
+        { 303, 0.4184, 0.6215, "계단", "Stairs" }, { 303, 0.8326, 0.8284, "붉은십자군 열쇠 상자", "Scarlet Key strongbox" }, { 303, 0.8326, 0.5541, "폭발 때 숨는 기둥", "Pillars to hide behind" } },
+    drownedcity = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 1029701, 0.7831, 0.4603, "바위 굴 따라 쭉", "Follow the rocky tunnel", step = "go", easy = true, tgt = "Zul'Alai" },
+        { 1029701, 0.2924, 0.5420, "서쪽 끝까지 쭉", "West to the very end", step = "go", easy = true, tgt = "Min'loth the Serpent" },
+        { 1029701, 0.6660, 0.5240, "오른쪽 · 북쪽 길로", "Right, take the north path", step = "go", easy = true, tgt = "Captain Dreadrise" },
+        { 1029701, 0.6212, 0.4294, "왼쪽 길로 쭉", "Left, then straight on", step = "go", easy = true, tgt = "Captain Dreadrise" },
+        { 1029701, 0.5677, 0.3789, "구슬 켜고 남쪽으로", "Use the orb, then go south", step = "go", easy = true, tgt = "Var'Taka" },
+        { 1029701, 0.6153, 0.5078, "큰 웅덩이 옆길로 쭉", "Along the big pool", step = "go", easy = true, tgt = "Var'Taka" },
+        { 1029701, 0.5668, 0.6374, "왼쪽 통로로", "Left, into the passage", step = "go", easy = true, tgt = "Var'Taka" },
+        { 1029701, 0.5502, 0.7279, "오른쪽 안쪽 방으로", "Right, into the inner room", step = "go", easy = true, tgt = "Var'Taka" },
+        { 1029701, 0.5225, 0.7288, "두 번째 구슬을 켜면 장벽이 사라져요", "The second orb drops the barrier", step = "go", easy = true, tgt = "Deathless Guardians", no = "deep" },
+        { 1029701, 0.5601, 0.6468, "통로 나와 왼쪽으로", "Out of the passage, then left", step = "go", easy = true, tgt = "Deathless Guardians" },
+        { 1029701, 0.5225, 0.7288, "두 번째 구슬 켜고 웅덩이로", "Use the second orb, go to the pool", step = "go", easy = true, tgt = "Primeval Elemental" },
+        { 1029701, 0.4219, 0.5161, "왼쪽 · 장벽 지나 안쪽으로", "Left, past the barrier", step = "go", easy = true, tgt = "Deathless Guardians" },
+        { 1029701, 0.3685, 0.5151, "제단 옆 적을 잡으면 시작", "Kill the mobs by the altar to start", step = "go", easy = true, tgt = "Deathless Guardians" },
+        { 1029701, 0.5916, 0.6682, "계단", "Stairs" }, { 1029701, 0.6205, 0.6153, "계단", "Stairs" }, { 1029701, 0.3930, 0.5171, "장벽 (진주 두 개)", "Barrier (two pearls)", door = true }, { 1029702, 0.6719, 0.5578, "물속 · 숨 물약", "Underwater · water breathing", below = true } },
+    kroldok = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 1030391, 0.2144, 0.7315, "갈림길에서 오른쪽", "Right at the fork", step = "go", easy = true, tgt = "Slavecrusher Grox" },
+        { 1030391, 0.2955, 0.6966, "되돌아와 곧장 앞으로", "Back, then straight on", step = "go", easy = true, tgt = "Twilight Commander Zarmok" },
+        { 1030391, 0.3007, 0.6116, "두 무리 중 하나만 당기기", "Two packs, pull only one", step = "go", easy = true, tgt = "Twilight Commander Zarmok" },
+        { 1030391, 0.4361, 0.7444, "일꾼이 경보를 울리기 전에 잡기", "Kill the peons before they raise the alarm", step = "go", easy = true, tgt = "Handler Ashka" },
+        { 1030391, 0.5899, 0.5843, "갈림길에서 오른쪽 우리로", "Right at the crossroads, to the pen", step = "go", easy = true, tgt = "Handler Ashka" },
+        { 1030391, 0.6443, 0.5592, "우리 지나 대장간 쪽으로", "Through the pen toward the forge", step = "go", easy = true, tgt = "Nar'gurk" },
+        { 1030391, 0.6768, 0.4955, "잠긴 문 · 열쇠 있으면 지름길", "Locked gate, a shortcut with the key", step = "go", easy = true, tgt = "Nar'gurk" },
+        { 1030391, 0.4745, 0.5103, "길 따라 나르구르크까지", "Along the road to Nargurk", step = "go", easy = true, tgt = "Nar'gurk" },
+        { 1030391, 0.4078, 0.5413, "되돌아 나와 동쪽 길로", "Back, then the east road", step = "go", easy = true, tgt = "Bossman Toof" },
+        { 1030391, 0.5326, 0.5439, "나무다리 건너기", "Over the wooden bridge", step = "go", easy = true, tgt = "Bossman Toof" },
+        { 1030391, 0.6297, 0.4015, "오르막 따라 끝까지", "Uphill to the end", step = "go", easy = true, tgt = "Overseer Mugg" },
+        { 1030391, 0.6817, 0.2235, "경비 둘은 묶고 머그부터", "Hold the two guards, kill Mug", step = "go", easy = true, tgt = "Overseer Mugg" },
+        { 1030391, 0.6041, 0.4198, "다리 앞을 지나 곧장", "Straight on past the bridge", step = "go", easy = true, tgt = "Nar'gurk" },
+        { 1030391, 0.5683, 0.3968, "왼쪽 아랫길로", "Left, down the lower road", step = "go", easy = true, tgt = "Nar'gurk" },
+        { 1030391, 0.4625, 0.7569, "자르모크를 잡으면 열리는 문", "Opens when Zarmok dies", door = true }, { 1030391, 0.6707, 0.4640, "지름길 문 (열쇠)", "Shortcut door (Compound Key)", door = true }, { 1030391, 0.5359, 0.5423, "나무다리", "Wooden bridge" }, { 1030391, 0.6438, 0.3750, "오르막", "Uphill" } },
+    sm_armory = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 304, 0.6439, 0.8546, "안뜰 지나 맞은편 문으로", "Across the yard to the far door", step = "go", easy = true, tgt = "Herod" },
+        { 304, 0.7167, 0.5721, "방을 지나 쭉 · 한 무리씩", "Through the rooms, one pack at a time", step = "go", easy = true, tgt = "Herod" },
+        { 304, 0.7777, 0.3937, "왼쪽 방으로", "Left, into the next room", step = "go", easy = true, tgt = "Herod" },
+        { 304, 0.6750, 0.2412, "오른쪽 · 긴 복도로", "Right, the long corridor", step = "go", easy = true, tgt = "Herod" },
+        { 304, 0.7773, 0.1994, "왼쪽 문이 헤로드 방", "Herod is behind the left door", step = "go", easy = true, tgt = "Herod" },
+        { 304, 0.7863, 0.1784, "헤로드의 방 문", "Door to Herod", door = true } },
+    razorfendowns = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 300, 0.3284, 0.1892, "길 따라 안쪽으로 쭉", "Follow the path in", step = "go", easy = true, tgt = "Tuten'kash" },
+        { 300, 0.4731, 0.2087, "오른쪽으로 돌아 아래로", "Right, around and down", step = "go", easy = true, tgt = "Tuten'kash" },
+        { 300, 0.5560, 0.2966, "방 비우고 징 세 번 치기", "Clear the room, ring the gong three times", step = "go", easy = true, tgt = "Tuten'kash" },
+        { 300, 0.6892, 0.4010, "갈림길에서 왼쪽", "Left at the fork", step = "go", easy = true, tgt = "Mordresh Fire Eye" },
+        { 300, 0.7804, 0.2502, "오른쪽 비탈 위로", "Right, up the ramp", step = "go", easy = true, tgt = "Mordresh Fire Eye" },
+        { 300, 0.8192, 0.3730, "해골 무리는 광역으로", "Skeletons, AoE them down", step = "go", easy = true, tgt = "Mordresh Fire Eye" },
+        { 300, 0.7501, 0.4401, "다리 왼쪽 아래 틈으로 뛰어내리기", "Off the left of the bridge, into the gap", step = "go", easy = true, tgt = "Glutton" },
+        { 300, 0.6232, 0.4999, "가시 굴 따라 쭉", "Through the thorn tunnel", step = "go", easy = true, tgt = "Glutton" },
+        { 300, 0.3786, 0.4767, "넓은 곳에서 왼쪽으로 돌기", "In the open, circle left", step = "go", easy = true, tgt = "Glutton" },
+        { 300, 0.4371, 0.7597, "나선길로 꼭대기까지", "Up the spiral to the top", step = "go", easy = true, tgt = "Amnennar the Coldbringer" },
+        { 300, 0.5066, 0.5415, "소환사 먼저 잡기", "Kill the summoners first", step = "go", easy = true, tgt = "Amnennar the Coldbringer" },
+        { 300, 0.5996, 0.3513, "징 세 번 치기", "Ring the gong three times", below = true }, { 300, 0.7764, 0.1567, "벨니스트라즈 (호위 퀘스트)", "Belnistrasz (escort quest)" }, { 300, 0.4801, 0.2007, "우상 (호위 퀘스트 끝)", "Idol (escort ends here)" }, { 300, 0.6394, 0.5075, "가시 굴 오르막", "Thorn tunnel, uphill" }, { 300, 0.4350, 0.7585, "소용돌이 오르막", "Spiral ramp up" } },
+    sm_cathedral = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 305, 0.4927, 0.8644, "오른쪽 문으로 안뜰에", "Right, out to the garden", step = "go", easy = true, tgt = "High Inquisitor Fairbanks" },
+        { 305, 0.5179, 0.6415, "분수 오른쪽 계단으로", "Stairs on the right of the fountain", step = "go", easy = true, tgt = "High Inquisitor Fairbanks" },
+        { 305, 0.4901, 0.4626, "가운데 계단으로 대성당에", "Up the steps into the cathedral", step = "go", easy = true, tgt = "High Inquisitor Fairbanks" },
+        { 305, 0.4865, 0.3139, "안쪽 무리부터 모두 비우기", "Clear the whole hall first", step = "go", easy = true, tgt = "High Inquisitor Fairbanks" },
+        { 305, 0.5722, 0.2662, "오른쪽 벽 횃불을 당기면 문 열림", "Turn the torch on the right wall", step = "go", easy = true, tgt = "High Inquisitor Fairbanks" },
+        { 305, 0.5662, 0.2937, "왔던 문으로 나가 제단으로", "Back out to the altar", step = "go", easy = true, tgt = "Scarlet Commander Mograine" },
+        { 305, 0.5178, 0.6418, "계단", "Stairs" }, { 305, 0.4901, 0.4705, "계단", "Stairs" }, { 305, 0.4901, 0.4442, "대성당 문", "Cathedral door", door = true }, { 305, 0.5655, 0.2571, "횃불을 돌리면 열리는 문", "Turn the torch to open", door = true }, { 305, 0.4113, 0.2970, "이 방도 비우기", "Clear this wing too" } },
+    uldaman = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 230, 0.5896, 0.7434, "길 따라 아래쪽으로", "Follow the path south", step = "go", easy = true, tgt = "The Lost Dwarves" },
+        { 230, 0.5872, 0.8693, "흙굴로 들어가기", "Into the dirt tunnel", step = "go", easy = true, tgt = "The Lost Dwarves" },
+        { 230, 0.5644, 0.8193, "왼쪽 레벨로쉬 방으로", "Left, into Revelosh's room", step = "go", easy = true, tgt = "Revelosh" },
+        { 230, 0.4955, 0.7254, "왼쪽 계단으로", "Left, to the stairs", step = "go", easy = true, tgt = "Ironaya" },
+        { 230, 0.3949, 0.7337, "지팡이를 모형에 꽂아 문 열기", "Use the staff on the model", step = "go", easy = true, tgt = "Ironaya" },
+        { 230, 0.3969, 0.6464, "서쪽 흙굴로 쭉", "West through the dirt tunnel", step = "go", easy = true, tgt = "Obsidian Sentinel" },
+        { 230, 0.3602, 0.5510, "북쪽 초록 바닥 방으로", "North, to the green hall", step = "go", easy = true, tgt = "Ancient Stone Keeper" },
+        { 230, 0.4043, 0.3642, "왼쪽 흙굴로", "Left, the dirt tunnel", step = "go", easy = true, tgt = "Galgann Firehammer" },
+        { 230, 0.3126, 0.3282, "왼쪽 · 북쪽 방으로", "Left, the north rooms", step = "go", easy = true, tgt = "Grimlok" },
+        { 230, 0.3068, 0.2528, "되돌아 나와 동쪽 굴로", "Back out, the east tunnel", step = "go", easy = true, tgt = "Archaedas" },
+        { 230, 0.4518, 0.2961, "왼쪽 계단으로 둥근 방에", "Left, stairs to the round hall", step = "go", easy = true, tgt = "Archaedas" },
+        { 230, 0.4204, 0.1794, "제단 누르면 골렘 넷 · 폭발 조심", "The altar wakes four golems, they explode", step = "go", easy = true, tgt = "Archaedas" },
+        { 231, 0.6961, 0.5799, "오른쪽 · 순찰 골렘 조심", "Right. Mind the patrols", step = "go", easy = true, tgt = "Archaedas" },
+        { 230, 0.2982, 0.7015, "뒷문 입구", "Back entrance", door = true }, { 230, 0.3921, 0.7338, "지팡이로 여는 문", "Staff opens this door", door = true }, { 230, 0.4169, 0.1673, "제단 · 골렘 넷", "Altar · four golems" }, { 230, 0.4032, 0.1144, "골렘을 잡으면 열리는 문", "Opens after the golems", door = true }, { 230, 0.4960, 0.7249, "계단", "Stairs" }, { 230, 0.3056, 0.2530, "계단", "Stairs" }, { 230, 0.4511, 0.2902, "계단", "Stairs" }, { 231, 0.6795, 0.5234, "내리막길", "Ramp down" }, { 231, 0.5041, 0.3219, "노르간논의 원반", "Discs of Norgannon", below = true } },
+    alcazprison = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 1029941, 0.3542, 0.3224, "들어가서 곧장 앞으로", "Straight ahead", step = "go", easy = true, tgt = "Tidemistress Ca'zass" },
+        { 1029941, 0.3550, 0.3436, "갈림길에서 오른쪽", "Right at the crossing", step = "go", easy = true, tgt = "Overseer Wrex" },
+        { 1029941, 0.6006, 0.3372, "옆방 적 먼저 비우기", "Clear the side rooms first", step = "go", easy = true, tgt = "Overseer Wrex" },
+        { 1029941, 0.4460, 0.3363, "되돌아 북쪽으로 쭉", "Back, straight north", step = "go", easy = true, tgt = "Katerina the Cleaner" },
+        { 1029941, 0.2436, 0.3514, "왼쪽 계단 · 심문관은 나중에", "Left stairs. Leave the Questioner for now", step = "go", easy = true, tgt = "Katerina the Cleaner" },
+        { 1029942, 0.4980, 0.7020, "남쪽 큰 방으로", "South to the big room", step = "go", easy = true, tgt = "Blazeroar" },
+        { 1029942, 0.4113, 0.7013, "되돌아 위층으로", "Back upstairs", step = "go", easy = true, tgt = "The Questioner" },
+        { 1029941, 0.2445, 0.3069, "둥근 방 심문관 · 족쇄 열쇠", "The round room, he has the shackle key", step = "go", easy = true, tgt = "The Questioner" },
+        { 1029941, 0.3045, 0.3372, "계단", "Stairs" }, { 1029941, 0.4075, 0.3363, "계단", "Stairs" } },
+    zulfarrak = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 219, 0.5682, 0.5679, "바깥길 따라 북쪽으로", "North along the road", step = "go", easy = true, tgt = "Theka the Martyr" },
+        { 219, 0.5921, 0.3970, "왼쪽 · 딱정벌레 있는 곳", "Left, to the scarabs", step = "go", easy = true, tgt = "Theka the Martyr" },
+        { 219, 0.5860, 0.2605, "뒤쪽 오르막 구멍으로", "Up through the hole behind", step = "go", easy = true, tgt = "Antu'sul" },
+        { 219, 0.5935, 0.2613, "되돌아 나와 서쪽으로", "Back out, then west", step = "go", easy = true, tgt = "Witch Doctor Zum'rah" },
+        { 219, 0.4591, 0.1923, "무덤은 건드리지 않기", "Don't touch the graves", step = "go", easy = true, tgt = "Witch Doctor Zum'rah" },
+        { 219, 0.4006, 0.2081, "왼쪽 벽 따라 피라미드까지", "Left wall to the pyramid", step = "go", easy = true, tgt = "Nekrum Gutchewer" },
+        { 219, 0.3086, 0.1799, "계단 위 집행인을 잡으면 전투 시작", "Kill the executioner up top, the waves begin", step = "go", easy = true, tgt = "Nekrum Gutchewer" },
+        { 219, 0.3333, 0.2440, "남쪽 연못으로", "South to the pool", step = "go", easy = true, tgt = "Hydromancer Velratha" },
+        { 219, 0.3080, 0.4002, "징을 치면 나와요 (나무망치)", "Strike the gong (needs the mallet)", step = "go", easy = true, tgt = "Gahz'rilla" },
+        { 219, 0.3424, 0.3434, "북쪽으로 되돌아가기", "Back north", step = "go", easy = true, tgt = "Chief Ukorz Sandscalp" },
+        { 219, 0.3335, 0.2140, "오른쪽 · 위글리가 문을 폭파해요", "Right. Weegli blows the door", step = "go", easy = true, tgt = "Chief Ukorz Sandscalp" },
+        { 219, 0.2295, 0.1750, "계단 전투 시작", "Stairs event", below = true }, { 219, 0.3550, 0.2195, "폭파되는 문", "Door Weegli blows up", door = true } },
+    maraudon = {          -- 길 안내 (2027-01-02 한국어 · 영어 영상 공략과 맞춰)
+        { 280, 0.5153, 0.5000, "왼쪽 · 못 옆길로 내려가기", "Left, down by the pool", step = "go", easy = true, tgt = "Lord Vyletongue", only = "purple" },
+        { 280, 0.4750, 0.8420, "오른쪽 · 서쪽 길로", "Right, the west path", step = "go", easy = true, tgt = "Lord Vyletongue", only = "purple" },
+        { 280, 0.3920, 0.7957, "북쪽 위 · 바일텅에게", "North, up to Vyletongue", step = "go", easy = true, tgt = "Lord Vyletongue", only = "purple" },
+        { 280, 0.4316, 0.3826, "못 둘레로 빙 돌아가기", "Around the pools", step = "go", easy = true, tgt = "Noxxion" },
+        { 280, 0.5060, 0.3308, "왼쪽 · 주황 굴로", "Left, to the orange caves", step = "go", easy = true, tgt = "Noxxion" },
+        { 280, 0.3624, 0.2063, "남쪽 굴로 내려가기", "Down the south tunnel", step = "go", easy = true, tgt = "Razorlash" },
+        { 280, 0.3191, 0.3925, "오른쪽 · 식물 지대 끝까지", "Right, through the plants", step = "go", easy = true, tgt = "Razorlash" },
+        { 280, 0.2103, 0.3813, "되돌아 동쪽으로", "Back east", step = "go", easy = true, tgt = "Lord Vyletongue" },
+        { 280, 0.3673, 0.6551, "호숫가 따라 남쪽으로", "South along the lake", step = "go", easy = true, tgt = "Lord Vyletongue" },
+        { 280, 0.3002, 0.8859, "왼쪽 · 바일텅에게", "Left, to Vyletongue", step = "go", easy = true, tgt = "Lord Vyletongue" },
+        { 280, 0.3323, 0.7685, "왔던 길로 물가까지", "Back to the water", step = "go", easy = true, tgt = "Celebras the Cursed" },
+        { 280, 0.2365, 0.7026, "물 건너 서쪽 끝으로", "Across the water, west", step = "go", easy = true, tgt = "Celebras the Cursed" },
+        { 281, 0.2801, 0.3546, "폭포에서 뛰어내리기 · 소환수는 넣기", "Jump the falls, dismiss pets", step = "go", easy = true, tgt = "Landslide" },
+        { 281, 0.3113, 0.5863, "남동쪽 굴로", "The south-east tunnel", step = "go", easy = true, tgt = "Landslide" },
+        { 281, 0.3687, 0.5766, "오르막 길 따라 끝까지", "Up the path to the end", step = "go", easy = true, tgt = "Landslide" },
+        { 281, 0.3692, 0.5550, "되돌아 내려가기", "Back down", step = "go", easy = true, tgt = "Tinkerer Gizlock" },
+        { 281, 0.4031, 0.6357, "왼쪽 · 북동쪽 굴로", "Left, the north-east tunnel", step = "go", easy = true, tgt = "Tinkerer Gizlock", no = "princess" },
+        { 281, 0.4695, 0.6407, "왼쪽 · 남쪽 굴로", "Left, the south tunnel", step = "go", easy = true, tgt = "Princess Theradras" },
+        { 281, 0.3665, 0.7951, "아래로 뛰어내려 공주에게", "Jump down to the Princess", step = "go", easy = true, tgt = "Princess Theradras" },
+        { 281, 0.3246, 0.7859, "돌다리 가운데 물속으로", "Into the water by the stone bridge", step = "go", easy = true, tgt = "Rotgrip" },
+        { 280, 0.6213, 0.2769, "주황색 입구", "Orange entrance", door = true }, { 280, 0.7859, 0.6872, "보라색 입구", "Purple entrance", door = true }, { 281, 0.2804, 0.3697, "뛰어내리는 폭포", "Jump down the falls" }, { 281, 0.2921, 0.4150, "차원문 도착", "Scepter portal", door = true }, { 281, 0.3794, 0.8034, "뛰어내리는 곳", "Jump down" } },
     sunkentemple = { { 220001, 0.5562, 0.0835, "용이 있는 층으로 가는 계단", "Stairs to the dragon level" }, { 220001, 0.4103, 0.0931, "구덩이로 가는 계단", "Stairs to the pit" }, { 220003, 0.5007, 0.5921, "석상 1", "Statue 1" }, { 220003, 0.5029, 0.3330, "석상 2", "Statue 2" }, { 220003, 0.4304, 0.5185, "석상 3", "Statue 3", below = true }, { 220003, 0.5732, 0.5185, "석상 4", "Statue 4" }, { 220003, 0.4304, 0.4002, "석상 5", "Statue 5" }, { 220003, 0.5732, 0.3970, "석상 6", "Statue 6" } },
     diremaul_east = {
         { 239, 0.1140, 0.3720, "푸실린에게 말 걸고 따라가기", "Talk to Pusillin and follow him", step = "go", easy = true, tgt = "Pusillin" },
@@ -1317,12 +1587,12 @@ ns.GATEKIND = {
     [314] = { { 0.3818, 0.6929, "ramp" } },
     [291] = { { 0.6019, 0.4863, "door", "길니드 뒤 문", "Door behind Gilnid" } },
     [221] = { { 0.6174, 0.7385, "ramp", "굴", "Tunnel" } }, [222] = { { 0.4263, 0.7589, "water", "잠수", "Dive" }, { 0.4263, 0.8030, "water", "물 위로", "Surface" } },
-    [226] = { { 0.5791, 0.4934, "jump" } }, [227] = { { 0.2852, 0.7262, "jump" } }, [228] = { { 0.4941, 0.7130, "lift" }, { 0.2471, 0.5320, "ramp", "통로", "Tunnel" } },
+    [226] = { { 0.5791, 0.4934, "jump" } }, [227] = { { 0.2852, 0.7262, "jump" }, { 0.4416, 0.8382, "ramp" } }, [228] = { { 0.4941, 0.7130, "lift" }, { 0.2471, 0.5320, "ramp", "통로", "Tunnel" } },
     [1029592] = { { 0.6711, 0.4768, "ramp" } }, [1029701] = { { 0.5919, 0.8036, "water" } }, [230] = { { 0.4633, 0.1099, "ramp" } },
     [280] = { { 0.1539, 0.5934, "water" } }, [220] = { { 0.4240, 0.4577, "jump" } },
     -- 그림에 층계 줄무늬가 없는 곳 = 경사로 (2026-12-31 확인 · 첨탑 하층 251 > 250 은 옆에 층계가 있어 계단)
     [252] = { { 0.477, 0.452, "jump" }, { 0.6153, 0.557, "jump", "깨진 바닥", "Broken floor" }, { 0.4980, 0.7379, "ramp" }, { 0.4590, 0.6413, "ramp" } }, [250] = { { 0.645, 0.7045, "ramp" } }, [251] = { { 0.5255, 0.669, "jump" } }, [253] = { { 0.479, 0.5165, "jump" } },
-    [254] = { { 0.4268, 0.7438, "ramp" }, { 0.4062, 0.6032, "ramp" }, { 0.386, 0.61, "jump" } }, [243] = { { 0.5443, 0.6735, "ramp" } }, [1029744] = { { 0.5240, 0.8641, "ramp" } },
+    [254] = { { 0.4268, 0.7438, "ramp" }, { 0.4062, 0.6032, "ramp" }, { 0.386, 0.61, "jump" } }, [243] = { { 0.5443, 0.6735, "ramp" }, { 0.4528, 0.8665, "jump", "창문", "Window" } }, [242] = { { 0.5477, 0.3332, "jump", "용암", "Lava" } }, [1029744] = { { 0.5240, 0.8641, "ramp" } },
     [1029743] = { { 0.2886, 0.7531, "jump" } }, [1029745] = { { 0.6475, 0.3158, "jump" } },
 }
 local KINDKO = { stair = { "계단", "Stairs" }, ramp = { "경사로", "Ramp" }, jump = { "뛰어내리기", "Jump down" }, lift = { "승강기", "Elevator" }, door = { "문", "Door" }, water = { "물길", "Water" }, portal = { "차원문", "Portal" } }
@@ -1527,13 +1797,6 @@ local MODEL = {
               stack = { "dmb_gno3_stack", 991, 409, 1.23305, 0.46389, -284.06460, -0.27826, 0.73962, 48.68082, 14.811 } },
     [229] = { top = { "dmb_gno4_top", 1112, 975, 2.01132, 0.00000, -409.35081, 0.00000, 1.74989, -139.67074, 13.933 },
               stack = { "dmb_gno4_stack", 1119, 451, 1.59406, 0.59971, -426.37068, -0.35972, 0.95617, 56.07677, 19.147 } },
-    -- 검은심연 모형
-    [221] = { top = { "dmb_bfd1_top", 909, 1007, 1.61363, 0.00000, -121.76801, 0.00000, 1.40390, 39.62429, 11.269 },
-              stack = { "dmb_bfd1_stack", 845, 619, 1.27887, 0.48113, -213.58687, -0.28860, 0.76711, 163.74788, 15.486 } },
-    [222] = { top = { "dmb_bfd2_top", 1116, 880, 1.79932, 0.00000, -496.50743, 0.00000, 1.56545, -163.21822, 12.566 },
-              stack = { "dmb_bfd2_stack", 1048, 504, 1.42604, 0.53650, -578.04053, -0.32181, 0.85538, 63.95035, 17.268 } },
-    [223] = { top = { "dmb_bfd3_top", 1036, 777, 1.74763, 0.00000, -377.44745, 0.00000, 1.52043, -89.92015, 37.968 },
-              stack = { "dmb_bfd3_stack", 860, 603, 1.38507, 0.52107, -464.68925, -0.31256, 0.83078, 214.77844, 52.178 } },
     -- 발굴 모형
     [1029981] = { top = { "dmb_exc1_top", 1125, 504, 1.14589, 0.00142, 26.16576, -0.00123, 0.99695, -49.36012, 9.668 },
               big = { "dmb_exc1_big", 1057, 584, 1.10842, 0.29062, -55.50544, -0.22155, 0.84500, 156.86483, 12.691 } },
@@ -1566,6 +1829,13 @@ local MODEL = {
               stack = { "dmb_sfk6_stack", 492, 623, 1.44074, 0.54204, -834.75053, -0.32512, 0.86422, 188.18786, 25.914 } },
     [316] = { top = { "dmb_sfk7_top", 1101, 963, 1.79266, 0.00000, -356.63739, 0.00000, 1.55965, -104.15751, 16.930 },
               stack = { "dmb_sfk7_stack", 831, 523, 1.42076, 0.53451, -543.30057, -0.32062, 0.85222, 105.19005, 23.267 } },
+    -- 검은심연 모형
+    [221] = { top = { "dmb_bfd1_top", 1020, 1004, 1.63721, 0.00000, -110.90909, 0.00000, 1.42441, 52.13619, 11.434 },
+              stack = { "dmb_bfd1_stack", 1005, 643, 1.41138, 0.53098, -217.14333, -0.31850, 0.84659, 181.22567, 17.091 } },
+    [222] = { top = { "dmb_bfd2_top", 1117, 719, 1.70646, 0.00000, -459.94120, 0.00000, 1.48466, -249.36277, 11.917 },
+              stack = { "dmb_bfd2_stack", 1077, 432, 1.47108, 0.55344, -615.47466, -0.33197, 0.88240, 10.38296, 17.814 } },
+    [223] = { top = { "dmb_bfd3_top", 1022, 801, 1.93544, 0.00000, -408.92538, 0.00000, 1.68382, -118.12768, 42.048 },
+              stack = { "dmb_bfd3_stack", 930, 673, 1.66847, 0.62768, -520.86702, -0.37652, 1.00077, 194.24947, 62.854 } },
     [1002295] = { top = { "dmb_u1_top", 974, 1035, 7.28781, 0.00000, -2103.72351, 0.00000, 6.34056, -432.33239, 21.087 },
               stack = { "dmb_u1_stack", 1031, 711, 6.28256, 2.36358, -2058.56859, -1.41775, 3.76848, 300.32536, 31.521 } },
     [1002296] = { top = { "dmb_u2_top", 714, 1003, 5.43227, 0.00000, -1446.10249, 0.00000, 4.72619, -617.83507, 15.179 },
@@ -1590,6 +1860,53 @@ local MODEL = {
 -- 높낮이 (지도 픽셀 네모 · 위쪽 끝 높이 · 아래쪽 끝 높이): 모형에서 올린 만큼 길 · 번호 · 내 자리도 같이 올려요 · 뒤에 적은 네모가 이겨요
 --   높이는 자료에 없어서 지도 그림의 계단 자리를 보고 어림했어요 · up = 올라가는 화살표 (자리 두 점)
 local HILL = {
+    -- 검은심연 (2026-12-31 · 높이는 어림): 모형 높이를 길이 지나는 칸마다 옮겨 적음
+    [221] = {
+        { 190, 200, 290, 300, -0.29, -0.02 }, { 200, 210, 300, 310, -0.30, -0.03 }, { 210, 220, 300, 310, -0.30, -0.30 }, { 220, 230, 300, 310, -0.30, -0.30 }, { 230, 240, 300, 310, -0.30, -0.30 }, { 230, 240, 310, 320, -0.30, -0.30 },
+        { 240, 250, 310, 320, -0.30, -0.30 }, { 240, 250, 320, 330, -0.30, -0.30 }, { 240, 250, 330, 340, -0.30, -0.30 }, { 250, 260, 320, 330, -0.30, -0.30 }, { 250, 260, 330, 340, -0.30, -0.30 }, { 250, 260, 340, 350, -0.30, -0.30 },
+        { 250, 260, 350, 360, -0.30, -0.30 }, { 250, 260, 360, 370, -0.30, -0.30 }, { 250, 260, 370, 380, -0.30, -0.30 }, { 260, 270, 330, 340, -0.30, -0.30 }, { 260, 270, 380, 390, -0.30, -0.30 }, { 260, 270, 390, 400, -0.30, -0.30 },
+        { 260, 270, 400, 410, -0.30, -0.30 }, { 260, 270, 410, 420, -0.30, -0.04 }, { 270, 280, 340, 350, -0.30, -0.30 }, { 270, 280, 410, 420, -0.30, -0.29 }, { 270, 280, 420, 430, -0.26, -0.26 }, { 270, 280, 430, 440, -0.29, -0.30 },
+        { 270, 280, 440, 450, -0.30, -0.30 }, { 280, 290, 340, 350, -0.30, -0.30 }, { 280, 290, 440, 450, -0.30, -0.30 }, { 280, 290, 450, 460, -0.30, -0.30 }, { 280, 290, 460, 470, -0.30, -0.30 }, { 280, 290, 470, 480, -0.30, -0.30 },
+        { 290, 300, 350, 360, -0.30, -0.30 }, { 290, 300, 470, 480, -0.30, -0.30 }, { 290, 300, 480, 490, -0.30, -0.30 }, { 290, 300, 490, 500, -0.30, -0.30 }, { 300, 310, 350, 360, -0.30, -0.25 }, { 300, 310, 360, 370, -0.09, -0.00 },
+        { 300, 310, 490, 500, -0.30, -0.30 }, { 300, 310, 500, 510, -0.30, -0.30 }, { 300, 310, 510, 520, -0.30, -0.30 }, { 300, 310, 520, 530, -0.30, -0.30 }, { 310, 320, 460, 470, -0.29, -0.30 }, { 310, 320, 470, 480, -0.30, -0.30 },
+        { 310, 320, 480, 490, -0.30, -0.30 }, { 310, 320, 490, 500, -0.30, -0.30 }, { 310, 320, 500, 510, -0.30, -0.30 }, { 310, 320, 510, 520, -0.30, -0.30 }, { 310, 320, 520, 530, -0.30, -0.30 }, { 310, 320, 530, 540, -0.30, -0.11 },
+        { 310, 320, 540, 550, -0.19, -0.26 }, { 310, 320, 550, 560, -0.15, -0.00 }, { 320, 330, 450, 460, 0.00, -0.14 }, { 340, 350, 250, 260, -0.30, -0.30 }, { 360, 370, 360, 370, -0.30, -0.30 }, { 360, 370, 370, 380, -0.27, -0.00 },
+        { 370, 380, 350, 360, -0.30, -0.30 }, { 380, 390, 340, 350, -0.30, -0.30 }, { 380, 390, 350, 360, -0.30, -0.30 }, { 390, 400, 340, 350, -0.08, -0.30 }, { 390, 400, 610, 620, -0.10, -0.17 }, { 400, 410, 610, 620, -0.02, -0.30 },
+        { 410, 420, 610, 620, -0.00, -0.13 }, { 420, 430, 610, 620, 0.00, -0.09 }, { 420, 430, 620, 630, -0.26, -0.30 }, { 430, 440, 620, 630, -0.16, -0.30 }, { 450, 460, 70, 80, 0.95, 0.95 }, { 460, 470, 70, 80, 0.95, 0.95 },
+        { 460, 470, 80, 90, 0.95, 0.92 }, { 470, 480, 80, 90, 0.94, 0.63 }, { 470, 480, 290, 300, -0.27, -0.17 }, { 480, 490, 80, 90, 0.84, 0.77 }, { 480, 490, 90, 100, 0.81, 0.87 }, { 480, 490, 270, 280, -0.13, -0.22 },
+        { 480, 490, 280, 290, -0.23, -0.26 }, { 480, 490, 290, 300, -0.27, -0.30 }, { 490, 500, 90, 100, 0.91, 0.88 }, { 490, 500, 100, 110, 0.87, 0.83 }, { 490, 500, 250, 260, 0.03, 0.17 }, { 490, 500, 260, 270, 0.16, -0.15 },
+        { 500, 510, 100, 110, 0.87, 0.83 }, { 500, 510, 110, 120, 0.82, 0.79 }, { 500, 510, 230, 240, -0.01, -0.04 }, { 500, 510, 240, 250, -0.05, 0.20 }, { 500, 510, 590, 600, -0.00, -0.26 }, { 510, 520, 120, 130, 0.78, 0.74 },
+        { 510, 520, 130, 140, 0.74, 0.70 }, { 510, 520, 200, 210, 0.42, 0.13 }, { 510, 520, 210, 220, 0.09, 0.05 }, { 510, 520, 220, 230, 0.04, 0.00 }, { 520, 530, 130, 140, 0.74, 0.70 }, { 520, 530, 140, 150, 0.69, 0.65 },
+        { 520, 530, 150, 160, 0.65, 0.61 }, { 520, 530, 160, 170, 0.60, 0.57 }, { 520, 530, 170, 180, 0.56, 0.52 }, { 520, 530, 180, 190, 0.51, 0.48 }, { 520, 530, 190, 200, 0.47, 0.44 }, { 520, 530, 200, 210, 0.43, 0.38 },
+        { 530, 540, 350, 360, -0.05, -0.30 }, { 540, 550, 380, 390, -0.30, -0.30 }, { 540, 550, 390, 400, -0.30, -0.30 }, { 540, 550, 400, 410, -0.30, -0.27 }, { 550, 560, 400, 410, -0.30, -0.30 }, { 550, 560, 410, 420, -0.30, -0.30 },
+        { 550, 560, 420, 430, -0.30, -0.30 }, { 550, 560, 550, 560, -0.00, -0.27 }, { 560, 570, 420, 430, -0.10, -0.30 }, { 560, 570, 430, 440, -0.30, -0.30 }, { 560, 570, 440, 450, -0.26, -0.00 },
+        slope = true, up = {  },
+    },
+    [222] = {
+        { 320, 330, 430, 440, 0.30, 0.30 }, { 330, 340, 430, 440, 0.30, 0.30 }, { 340, 350, 430, 440, -0.01, 0.30 }, { 350, 360, 430, 440, 0.04, 0.30 }, { 360, 370, 430, 440, 0.08, 0.30 }, { 370, 380, 430, 440, 0.30, 0.30 },
+        { 380, 390, 430, 440, 0.26, 0.30 }, { 390, 400, 430, 440, 0.15, 0.30 }, { 400, 410, 430, 440, 0.16, 0.30 }, { 400, 410, 440, 450, 0.30, 0.30 }, { 400, 410, 450, 460, 0.30, 0.30 }, { 400, 410, 460, 470, 0.30, 0.30 },
+        { 400, 410, 480, 490, 0.30, 0.30 }, { 400, 410, 490, 500, 0.30, 0.30 }, { 400, 410, 500, 510, 0.29, 0.00 }, { 410, 420, 460, 470, 0.22, 0.28 }, { 410, 420, 470, 480, 0.29, 0.30 }, { 410, 420, 480, 490, 0.30, 0.30 },
+        { 410, 420, 500, 510, 0.29, 0.00 }, { 420, 430, 500, 510, -0.25, -0.30 }, { 420, 430, 530, 540, -0.30, -0.03 }, { 430, 440, 530, 540, -0.30, -0.03 }, { 460, 470, 470, 480, -0.30, -0.30 }, { 460, 470, 540, 550, 0.26, 0.26 },
+        { 470, 480, 540, 550, 0.21, 0.17 }, { 480, 490, 530, 540, 0.35, 0.35 }, { 480, 490, 540, 550, 0.35, 0.35 }, { 490, 500, 530, 540, 0.35, 0.35 }, { 500, 510, 520, 530, 0.35, 0.35 }, { 500, 510, 530, 540, 0.35, 0.35 },
+        { 510, 520, 520, 530, 0.35, 0.35 }, { 520, 530, 520, 530, 0.35, 0.35 }, { 520, 530, 560, 570, 0.35, 0.35 }, { 530, 540, 520, 530, 0.35, 0.35 }, { 530, 540, 530, 540, 0.35, 0.35 }, { 540, 550, 530, 540, 0.35, 0.35 },
+        { 540, 550, 540, 550, 0.35, 0.35 }, { 710, 720, 570, 580, -0.20, -0.00 }, { 730, 740, 570, 580, -0.00, -0.29 }, { 740, 750, 570, 580, -0.25, -0.30 }, { 750, 760, 570, 580, -0.30, -0.30 }, { 760, 770, 570, 580, -0.30, -0.30 },
+        { 770, 780, 570, 580, -0.30, -0.30 }, { 780, 790, 570, 580, -0.30, -0.30 }, { 790, 800, 570, 580, -0.30, -0.30 }, { 800, 810, 560, 570, -0.30, -0.30 }, { 800, 810, 570, 580, -0.30, -0.30 }, { 810, 820, 560, 570, -0.07, -0.30 },
+        { 820, 830, 560, 570, -0.00, -0.30 }, { 830, 840, 560, 570, -0.01, -0.30 }, { 830, 840, 570, 580, -0.30, -0.30 }, { 840, 850, 570, 580, -0.30, -0.30 }, { 850, 860, 570, 580, -0.30, -0.30 }, { 860, 870, 570, 580, -0.30, -0.30 },
+        { 870, 880, 610, 620, -0.30, -0.18 },
+        slope = true, up = { { 316.1, 440.1, 334.2, 440.1 }, { 445.3, 540.9, 463.4, 543.2 } },
+    },
+    [223] = {
+        { 270, 280, 340, 350, -0.30, -0.30 }, { 270, 280, 430, 440, -0.29, -0.13 }, { 280, 290, 340, 350, -0.30, -0.30 }, { 280, 290, 430, 440, -0.29, -0.13 }, { 290, 300, 350, 360, -0.30, -0.30 }, { 290, 300, 430, 440, -0.29, -0.13 },
+        { 310, 320, 360, 370, -0.30, -0.30 }, { 310, 320, 430, 440, -0.30, -0.17 }, { 320, 330, 360, 370, -0.30, -0.30 }, { 320, 330, 420, 430, -0.30, -0.30 }, { 340, 350, 370, 380, -0.30, -0.30 }, { 340, 350, 420, 430, -0.30, -0.30 },
+        { 350, 360, 370, 380, -0.30, -0.30 }, { 350, 360, 420, 430, -0.30, -0.29 }, { 360, 370, 380, 390, -0.30, -0.30 }, { 360, 370, 420, 430, -0.28, -0.19 }, { 380, 390, 390, 400, -0.30, -0.30 }, { 380, 390, 420, 430, -0.22, -0.13 },
+        { 390, 400, 390, 400, -0.30, -0.30 }, { 390, 400, 420, 430, -0.12, -0.19 }, { 400, 410, 400, 410, -0.30, -0.29 }, { 410, 420, 420, 430, -0.30, -0.30 }, { 420, 430, 410, 420, -0.30, -0.30 }, { 430, 440, 410, 420, -0.30, -0.30 },
+        { 440, 450, 410, 420, -0.30, -0.30 }, { 450, 460, 410, 420, -0.30, -0.30 }, { 460, 470, 400, 410, -0.30, -0.30 }, { 460, 470, 410, 420, -0.30, -0.30 }, { 470, 480, 400, 410, -0.30, -0.30 }, { 480, 490, 390, 400, -0.30, -0.30 },
+        { 480, 490, 400, 410, -0.30, -0.30 }, { 490, 500, 390, 400, -0.30, -0.30 }, { 500, 510, 380, 390, -0.30, -0.30 }, { 510, 520, 360, 370, -0.01, -0.13 }, { 510, 520, 370, 380, -0.17, -0.30 }, { 520, 530, 350, 360, -0.12, -0.02 },
+        { 520, 530, 360, 370, -0.02, -0.13 }, { 530, 540, 330, 340, -0.30, -0.30 }, { 530, 540, 340, 350, -0.30, -0.29 }, { 540, 550, 300, 310, -0.30, -0.30 }, { 540, 550, 310, 320, -0.30, -0.30 }, { 540, 550, 320, 330, -0.30, -0.30 },
+        { 540, 550, 330, 340, -0.30, -0.30 }, { 550, 560, 280, 290, -0.30, -0.30 }, { 550, 560, 290, 300, -0.30, -0.30 }, { 550, 560, 300, 310, -0.30, -0.30 }, { 560, 570, 260, 270, -0.30, -0.30 }, { 560, 570, 270, 280, -0.30, -0.30 },
+        { 570, 580, 230, 240, -0.30, -0.30 }, { 570, 580, 240, 250, -0.30, -0.30 }, { 570, 580, 250, 260, -0.30, -0.30 }, { 580, 590, 200, 210, -0.30, -0.30 }, { 580, 590, 210, 220, -0.30, -0.30 }, { 580, 590, 220, 230, -0.30, -0.30 },
+        slope = true, up = {  },
+    },
     -- 송곳니성채 (2026-12-31 · 높이는 어림): 모형 높이를 길이 지나는 칸마다 옮겨 적음
     [310] = {
         { 140, 150, 580, 590, 0.80, 0.80 }, { 150, 160, 580, 590, 0.80, 0.80 }, { 150, 160, 590, 600, 0.80, 0.80 }, { 160, 170, 590, 600, 0.80, 0.80 }, { 160, 170, 600, 610, 0.80, 0.80 }, { 170, 180, 600, 610, 0.80, 0.80 },
@@ -1917,47 +2234,6 @@ local HILL = {
         { 864, 872, 152, 160, 0.99, 0.99, x = 1 }, { 872, 880, 152, 160, 0.99, 0.99, x = 1 }, { 880, 888, 152, 160, 0.99, 1.00, x = 1 }, { 888, 896, 152, 160, 1.00, 1.00, x = 1 }, { 896, 904, 152, 160, 1.00, 1.00, x = 1 },
         { 896, 904, 160, 168, 1.00, 1.00, x = 1 }, { 896, 904, 168, 176, 1.00, 1.00, x = 1 },
         slope = true, up = { { 661.4, 171.3, 694.4, 147.2 } },
-    },
-    -- 검은심연 (2026-12-31 · 높이는 어림): 모형 높이를 길이 지나는 칸마다 옮겨 적음
-    [221] = {
-        { 160, 170, 290, 300, -0.30, -0.01 }, { 170, 180, 290, 300, -0.30, -0.03 }, { 180, 190, 290, 300, -0.27, -0.21 }, { 190, 200, 290, 300, -0.08, 0.00 }, { 210, 220, 300, 310, -0.30, -0.30 }, { 220, 230, 300, 310, -0.30, -0.30 },
-        { 230, 240, 300, 310, -0.30, -0.30 }, { 230, 240, 310, 320, -0.30, -0.26 }, { 240, 250, 310, 320, -0.30, -0.19 }, { 240, 250, 320, 330, -0.12, -0.30 }, { 240, 250, 330, 340, -0.30, -0.30 }, { 250, 260, 320, 330, -0.30, -0.30 },
-        { 250, 260, 330, 340, -0.30, -0.30 }, { 250, 260, 340, 350, -0.30, -0.30 }, { 250, 260, 350, 360, -0.29, -0.00 }, { 260, 270, 330, 340, -0.30, -0.30 }, { 270, 280, 340, 350, -0.30, -0.30 }, { 280, 290, 340, 350, -0.30, -0.30 },
-        { 300, 310, 350, 360, -0.30, -0.02 }, { 310, 320, 460, 470, -0.26, -0.26 }, { 310, 320, 470, 480, -0.26, -0.26 }, { 310, 320, 480, 490, -0.26, -0.26 }, { 310, 320, 490, 500, -0.26, -0.26 }, { 310, 320, 500, 510, -0.26, -0.26 },
-        { 310, 320, 510, 520, -0.26, -0.26 }, { 310, 320, 520, 530, -0.26, -0.26 }, { 310, 320, 530, 540, -0.25, -0.26 }, { 310, 320, 540, 550, -0.26, -0.09 }, { 320, 330, 450, 460, -0.02, -0.30 }, { 340, 350, 250, 260, -0.30, -0.30 },
-        { 360, 370, 360, 370, -0.30, -0.01 }, { 370, 380, 350, 360, -0.30, -0.30 }, { 380, 390, 340, 350, -0.30, -0.30 }, { 380, 390, 350, 360, -0.30, -0.30 }, { 390, 400, 330, 340, -0.03, -0.30 }, { 390, 400, 340, 350, -0.30, -0.30 },
-        { 420, 430, 610, 620, -0.00, -0.29 }, { 420, 430, 620, 630, -0.19, -0.00 }, { 430, 440, 610, 620, -0.00, -0.27 }, { 430, 440, 620, 630, -0.11, 0.00 }, { 440, 450, 610, 620, -0.00, -0.03 }, { 450, 460, 70, 80, 0.95, 0.95 },
-        { 460, 470, 70, 80, 0.95, 0.95 }, { 460, 470, 80, 90, 0.95, 0.92 }, { 460, 470, 290, 300, 0.03, 0.00 }, { 470, 480, 80, 90, 0.71, 0.78 }, { 470, 480, 290, 300, 0.03, 0.00 }, { 480, 490, 80, 90, 0.65, 0.74 },
-        { 480, 490, 90, 100, 0.85, 0.88 }, { 480, 490, 270, 280, 0.12, 0.08 }, { 480, 490, 280, 290, 0.07, 0.04 }, { 480, 490, 290, 300, 0.03, 0.00 }, { 490, 500, 90, 100, 0.91, 0.88 }, { 490, 500, 100, 110, 0.87, 0.83 },
-        { 490, 500, 250, 260, 0.20, 0.17 }, { 490, 500, 260, 270, 0.16, 0.12 }, { 500, 510, 100, 110, 0.87, 0.83 }, { 500, 510, 110, 120, 0.82, 0.79 }, { 500, 510, 230, 240, 0.29, 0.26 }, { 500, 510, 240, 250, 0.25, 0.22 },
-        { 510, 520, 120, 130, 0.78, 0.74 }, { 510, 520, 130, 140, 0.74, 0.70 }, { 510, 520, 200, 210, 0.43, 0.39 }, { 510, 520, 210, 220, 0.38, 0.35 }, { 510, 520, 220, 230, 0.34, 0.30 }, { 510, 520, 580, 590, -0.20, -0.00 },
-        { 520, 530, 130, 140, 0.74, 0.70 }, { 520, 530, 140, 150, 0.69, 0.65 }, { 520, 530, 150, 160, 0.65, 0.61 }, { 520, 530, 160, 170, 0.60, 0.57 }, { 520, 530, 170, 180, 0.56, 0.52 }, { 520, 530, 180, 190, 0.51, 0.48 },
-        { 520, 530, 190, 200, 0.47, 0.44 }, { 520, 530, 200, 210, 0.43, 0.39 }, { 520, 530, 580, 590, -0.30, -0.30 }, { 550, 560, 550, 560, -0.00, -0.05 },
-        slope = true, up = {  },
-    },
-    [222] = {
-        { 310, 320, 380, 390, -0.30, -0.30 }, { 310, 320, 390, 400, -0.30, -0.30 }, { 310, 320, 400, 410, -0.30, -0.23 }, { 320, 330, 430, 440, 0.29, 0.30 }, { 330, 340, 430, 440, -0.30, 0.27 }, { 340, 350, 360, 370, -0.17, -0.10 },
-        { 340, 350, 370, 380, -0.26, -0.29 }, { 340, 350, 430, 440, -0.28, 0.29 }, { 350, 360, 350, 360, -0.28, -0.30 }, { 350, 360, 360, 370, -0.30, -0.30 }, { 350, 360, 430, 440, -0.11, 0.30 }, { 360, 370, 340, 350, -0.21, -0.22 },
-        { 360, 370, 350, 360, -0.29, -0.30 }, { 360, 370, 430, 440, -0.29, 0.20 }, { 370, 380, 320, 330, -0.24, -0.30 }, { 370, 380, 330, 340, -0.30, -0.30 }, { 370, 380, 340, 350, -0.30, -0.30 }, { 370, 380, 430, 440, -0.30, -0.02 },
-        { 380, 390, 280, 290, 0.00, -0.08 }, { 380, 390, 290, 300, -0.21, -0.05 }, { 380, 390, 300, 310, -0.07, -0.29 }, { 380, 390, 310, 320, -0.17, -0.15 }, { 380, 390, 320, 330, -0.22, -0.27 }, { 380, 390, 430, 440, -0.30, 0.02 },
-        { 390, 400, 430, 440, 0.11, 0.29 }, { 400, 410, 430, 440, 0.30, 0.30 }, { 400, 410, 440, 450, 0.30, 0.30 }, { 400, 410, 450, 460, 0.30, 0.30 }, { 400, 410, 460, 470, 0.30, 0.30 }, { 400, 410, 480, 490, 0.30, 0.30 },
-        { 400, 410, 490, 500, 0.30, 0.26 }, { 400, 410, 500, 510, 0.09, -0.30 }, { 400, 410, 510, 520, -0.30, -0.30 }, { 400, 410, 520, 530, -0.30, -0.30 }, { 400, 410, 530, 540, -0.30, -0.30 }, { 410, 420, 460, 470, 0.30, 0.30 },
-        { 410, 420, 470, 480, 0.30, 0.30 }, { 410, 420, 480, 490, 0.30, 0.30 }, { 410, 420, 500, 510, -0.01, -0.30 }, { 410, 420, 530, 540, -0.30, -0.30 }, { 410, 420, 540, 550, -0.30, -0.29 }, { 420, 430, 500, 510, 0.01, -0.29 },
-        { 420, 430, 530, 540, -0.30, -0.30 }, { 420, 430, 540, 550, -0.30, -0.30 }, { 430, 440, 530, 540, -0.11, -0.23 }, { 430, 440, 540, 550, -0.26, -0.30 }, { 460, 470, 470, 480, -0.29, -0.29 }, { 460, 470, 540, 550, 0.16, 0.26 },
-        { 470, 480, 540, 550, 0.35, 0.35 }, { 480, 490, 530, 540, 0.05, 0.05 }, { 480, 490, 540, 550, 0.06, 0.13 }, { 490, 500, 530, 540, 0.07, 0.14 }, { 500, 510, 520, 530, 0.05, 0.05 }, { 500, 510, 530, 540, 0.06, 0.07 },
-        { 510, 520, 520, 530, 0.12, 0.34 }, { 520, 530, 520, 530, 0.35, 0.35 }, { 520, 530, 560, 570, 0.35, 0.35 }, { 530, 540, 520, 530, 0.35, 0.35 }, { 530, 540, 530, 540, 0.35, 0.35 }, { 540, 550, 530, 540, 0.35, 0.35 },
-        { 540, 550, 540, 550, 0.35, 0.35 }, { 610, 620, 550, 560, -0.30, -0.30 }, { 610, 620, 560, 570, -0.30, -0.30 }, { 620, 630, 560, 570, -0.30, -0.30 }, { 630, 640, 560, 570, -0.30, -0.30 }, { 630, 640, 570, 580, -0.30, -0.30 },
-        { 640, 650, 570, 580, -0.30, -0.30 }, { 650, 660, 570, 580, -0.21, -0.30 }, { 660, 670, 570, 580, -0.00, -0.11 }, { 670, 680, 570, 580, 0.00, -0.04 }, { 680, 690, 570, 580, 0.00, -0.08 }, { 700, 710, 570, 580, -0.00, -0.16 },
-        { 710, 720, 570, 580, -0.30, -0.30 }, { 720, 730, 570, 580, -0.30, -0.30 }, { 730, 740, 570, 580, -0.30, -0.30 }, { 740, 750, 570, 580, -0.30, -0.30 }, { 750, 760, 570, 580, -0.30, -0.30 }, { 760, 770, 570, 580, -0.01, -0.18 },
-        slope = true, up = { { 316.1, 440.1, 334.2, 440.1 }, { 445.3, 540.9, 463.4, 543.2 } },
-    },
-    [223] = {
-        { 430, 440, 410, 420, -0.03, -0.02 }, { 440, 450, 410, 420, -0.27, -0.26 }, { 450, 460, 410, 420, -0.30, -0.30 }, { 460, 470, 400, 410, -0.30, -0.30 }, { 460, 470, 410, 420, -0.30, -0.30 }, { 470, 480, 400, 410, -0.30, -0.30 },
-        { 480, 490, 390, 400, -0.30, -0.30 }, { 480, 490, 400, 410, -0.30, -0.30 }, { 490, 500, 390, 400, -0.30, -0.30 }, { 500, 510, 380, 390, -0.30, -0.30 }, { 510, 520, 360, 370, -0.30, -0.30 }, { 510, 520, 370, 380, -0.30, -0.30 },
-        { 520, 530, 350, 360, -0.30, -0.30 }, { 520, 530, 360, 370, -0.30, -0.30 }, { 530, 540, 330, 340, -0.30, -0.30 }, { 530, 540, 340, 350, -0.30, -0.30 }, { 540, 550, 300, 310, -0.30, -0.30 }, { 540, 550, 310, 320, -0.30, -0.30 },
-        { 540, 550, 320, 330, -0.30, -0.30 }, { 540, 550, 330, 340, -0.30, -0.30 }, { 550, 560, 280, 290, -0.29, -0.29 }, { 550, 560, 290, 300, -0.29, -0.30 }, { 550, 560, 300, 310, -0.30, -0.30 }, { 560, 570, 260, 270, -0.01, -0.10 },
-        { 560, 570, 270, 280, -0.15, -0.16 }, { 570, 580, 250, 260, -0.00, -0.05 },
-        slope = true, up = {  },
     },
     -- 놈리건 (2026-12-31 · 높이는 어림): 모형 높이를 길이 지나는 칸마다 옮겨 적음
     [226] = {
@@ -2955,6 +3231,20 @@ function ns.FallStep(key, plan)          -- 떨어져 내려섰으면: 그 뛰�
     local to = hit.i and S.track[hit.i + 1][4] + 0.5 or Nearest(S.track, hit.f, hit.to[1] * MAP_W, hit.to[2] * MAP_H, 10)
     if to then S.at, S.wx = math.max(hit.at + 1, to), nil; SW.at = S.at end
 end
+-- 길의 점이 드문 곧은 구간: 점 사이 선 위에서 가장 가까운 자리
+function ns.NearLine(track, floor, x, y, reach)
+    local best, bd
+    for i = 1, #track - 1 do
+        local a, b = track[i], track[i + 1]
+        if a[1] == floor and b[1] == floor and b[4] > a[4] then
+            local dx, dy = b[2] - a[2], b[3] - a[3]
+            local t = math.max(0, math.min(1, ((x - a[2]) * dx + (y - a[3]) * dy) / (dx * dx + dy * dy)))
+            local d = (a[2] + dx * t - x) ^ 2 + (a[3] + dy * t - y) ^ 2
+            if not bd or d < bd then best, bd = a[4] + (b[4] - a[4]) * t, d end
+        end
+    end
+    if best and math.sqrt(bd) * YardsPerPx(floor) <= reach then return best end
+end
 -- 길 위의 할 일 자리 모두 (층 바뀜 · 뛰어내리기 · 눈에 띄는 곳): 길이 바뀔 때만 다시 세요
 function ns.EasyMarks(key, plan)
     local tr = S.track
@@ -2972,7 +3262,7 @@ function ns.EasyMarks(key, plan)
     end
     local wy = ns.WayOf(key)
     for _, s in ipairs(ns.DungeonSpots[key] or {}) do
-        local q = s.step and (not s.only or wy and wy.id == s.only) and (not s.tgt or s.tgt == plan.tgt[6] or type(s.tgt) == "table" and s.tgt[plan.tgt[6]]) and Nearest(tr, s[1], s[2] * MAP_W, s[3] * MAP_H, 10)
+        local q = s.step and (not s.only or wy and wy.id == s.only) and not (s.no and wy and wy.id == s.no) and (not s.tgt or s.tgt == plan.tgt[6] or type(s.tgt) == "table" and s.tgt[plan.tgt[6]]) and (Nearest(tr, s[1], s[2] * MAP_W, s[3] * MAP_H, 10) or ns.NearLine(tr, s[1], s[2] * MAP_W, s[3] * MAP_H, 8))
         if q then L[#L + 1] = { kind = s.step, way = -1, ko = s[4], en = s[5], at = q, f = s[1], x = s[2] * MAP_W, y = s[3] * MAP_H, to = s.to, fall = s.fall, aside = s.aside } end
     end
     table.sort(L, function(p, q) return p.at < q.at end)
@@ -3016,6 +3306,39 @@ function ns.EasySteps(key, plan, at, goal)
     local no = 0
     for _, s in ipairs(out) do if not s.back then no = no + 1; s.no = no end end
     return out
+end
+-- 던전 지도 창의 「미리 가보기」: 고른 길을 처음부터 끝까지 걸을 점과 할 일 (진짜 기록 · 지금 자리는 그대로 둬요)
+--   점 = { 층, x, y, 야드, 몇 번째 우두머리 } · 할 일 = { 야드, 글, 우두머리면 그 줄 }
+function ns.WalkPlan(key)
+    if not (byKey[key] and ns.RouteOf(key)) then return end
+    local kf, kS = fake, {}
+    for _, k in ipairs({ "track", "total", "tgt", "plan", "at", "door" }) do kS[k] = S[k] end
+    local me, pts, todo, base = { key = key, done = {}, kt = {}, t0 = 0 }, {}, {}, 0
+    fake = me
+    local ok, err = pcall(function()
+        for n = 1, 40 do
+            local plan = Plan(key)
+            if not (plan and plan.tgt) then break end
+            local wy, skip = ns.WayOf(key), nil          -- 이 길에서 안 잡는 우두머리는 미리 보기에서도 빼요
+            if wy and wy.keep then skip = true; for _, k in ipairs(wy.keep) do if k == plan.tgt[6] then skip = nil end end end
+            local tr, total = Track(plan)
+            if skip then tr, total = {}, 0 end
+            if #tr > 1 then
+                S.track, S.total, S.tgt, S.plan, S.at, S.door = tr, total, plan.tgt, plan, 0, nil
+                for _, q in ipairs(tr) do pts[#pts + 1] = { q[1], q[2], q[3], base + q[4], n } end
+                local got, l = pcall(ns.EasySteps, key, plan, 0, total)
+                for _, q in ipairs(got and l or {}) do if not q.back then todo[#todo + 1] = { base + q.d, ns.EasyText(q) } end end
+            end
+            base = base + total
+            if not skip then todo[#todo + 1] = { base, Pick(plan.tgt[5], plan.tgt[6]), plan.tgt } end
+            local e = plan.tgt[9]; me.done[(e and e[1]) or ("s:" .. plan.tgt[5])] = true; me.lastEnc = e and e[1]
+        end
+    end)
+    fake = kf
+    for _, k in ipairs({ "track", "total", "tgt", "plan", "at", "door" }) do S[k] = kS[k] end
+    ns.easyFor = nil
+    if not ok or #pts < 2 then return nil, err end
+    return pts, todo, base
 end
 function ns.EasyHide(v)
     for _, k in ipairs({ "easyArt", "easyArt2", "easyBack" }) do if v[k] then v[k]:Hide() end end
