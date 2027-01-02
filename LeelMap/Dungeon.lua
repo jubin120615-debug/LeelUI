@@ -590,6 +590,12 @@ function ns.DungeonRoomFix(key, h)
     end
     -- 첨탑 하층 "호드마르 도시" 는 세 층에 걸친 이름: 잡은 우두머리로 어느 쪽인지 골라요 (둠하울 앞에서 오모크 방으로 튀던 일)
     if key == "lowerblackrock" then ns.SpireRoom(key, h) end
+    -- 하이잘 정상: 「뿌리의 나선로」 는 땅 위 반달라 자리와 그 밑 둥근 방이 같이 쓰는 이름 · 산 위 우두머리를 거의 다 잡았으면 아래
+    if key == "hyjalsummit" and h.name == "뿌리의 나선로" then
+        local r, n = Run(key), 0
+        for _, s in ipairs(D.routes[key].stops) do if s[2] == 1029811 and StopDone(r, s) then n = n + 1 end end
+        if n < 7 then h.floor, h.u, h.v = 1029811, 0.2804, 0.4034 end
+    end
     if key ~= "sunkentemple" then return end
     local run = Run(key)
     if h.floor == 220 and h.name ~= "희생의 구덩이" then run.low = true elseif h.floor ~= 220 then run.low = nil end

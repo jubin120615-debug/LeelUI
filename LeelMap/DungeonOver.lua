@@ -1045,6 +1045,19 @@ end
 ns.DungeonRoomIn = { stratholme_ud = { ["투쟁의 거리"] = { "장로의 광장", 0.6470, 0.5503 } } }
 -- 길에는 없지만 알아 두면 좋은 자리 (다른 입구 · 잠긴 문 · 나가는 곳) · { 층, x, y, 이름, 영어 }
 ns.DungeonSpots = {
+    hyjalsummit = {          -- 길 안내 (2027-01-02 한국어 영상 · 로그 좌표)
+        { 1029811, 0.2690, 0.3107, "북쪽 오르막으로", "North, up the path", step = "go", easy = true, tgt = "Old Gloomlurker" },
+        { 1029812, 0.1910, 0.2387, "물 위를 지나 둥근 섬으로", "Over the water to the round island", step = "go", easy = true, tgt = "Gharalis the Abyssal" },
+        { 1029812, 0.3422, 0.4058, "동쪽 굴 따라 끝까지", "East, along the tunnel to the end", step = "go", easy = true, tgt = "Kathris the Haunted" },
+        { 1029811, 0.3443, 0.4035, "갈림길에서 동쪽 폐허로", "East to the ruins", step = "go", easy = true, tgt = "Ancient of Decay" },
+        { 1029811, 0.5030, 0.3631, "다리를 건너 동쪽으로", "East, over the bridge", step = "go", easy = true, tgt = "Time-Lost Battalion" },
+        { 1029811, 0.5999, 0.3107, "북쪽으로 돌아 올라가기", "Around to the north and up", step = "go", easy = true, tgt = "Sylvestris Dusksong" },
+        { 1029811, 0.2679, 0.4519, "되돌아와 남쪽 눈길로", "Back, then south into the snow", step = "go", easy = true, tgt = "Anara Chillwind" },
+        { 1029811, 0.2071, 0.6980, "눈길 따라 서쪽으로", "West, along the snow", step = "go", easy = true, tgt = "Elder Minderel" },
+        { 1029811, 0.1184, 0.8417, "남쪽으로 돌아 언덕 위로", "Around the south, up the hill", step = "go", easy = true, tgt = "Tracker Stillwind" },
+        { 1029811, 0.2636, 0.4923, "반달라 자리로 되돌아가기", "Back to where Bandalar stood", step = "go", easy = true, tgt = "Council of Thorns" },
+        { 1029813, 0.4110, 0.4252, "나선 계단 끝 둥근 방", "The round room below", step = "go", easy = true, tgt = "Council of Thorns" },
+    },
     stratholme = {          -- 2027-01-02 한국어 · 영어 영상 공략과 맞춰 봄
         { 317, 0.6690, 0.6060, "왼쪽 길로 · 오른쪽은 뒷문 쪽", "Left here; right leads to the back side", step = "go", easy = true, tgt = "Hearthsinger Forresten" },
         { 317, 0.6010, 0.4930, "철문은 다 같이 지나기 · 닫혀요", "Pass the gate together, it shuts", step = "go", easy = true, tgt = "Hearthsinger Forresten" },
@@ -1540,6 +1553,10 @@ function ns.DungeonGates(plan)
 end
 -- 그 너머가 어디인지: "2층 · 동쪽 주둔지" (직접 적어 둔 이름 → 가까운 방 이름 → 층 이름)
 local GATENAME = {
+    [1029811] = { { 0.4152, 0.2340, "아랫숲 구멍", "Hole to the Undergrove" }, { 0.2716, 0.3958, "뿌리의 나선로 · 나선 계단", "Rootspire, spiral stairs" } },
+    [1029812] = { { 0.1666, 0.1787, "산 위로 날아오르기", "Fly back up" } },
+    [1029813] = { { 0.6418, 0.4252, "나선 계단", "Spiral stairs" }, { 0.2801, 0.2697, "꿈의 정점 차원문", "Portal to the Dream Summit" } },
+    [1029814] = { { 0.2995, 0.4495, "돌아가는 차원문", "Portal back" } },
     [291] = { { 0.6019, 0.4863, "길니드 뒤 문 (철갑 동굴로)", "Door behind Gilnid (to Ironclad Cove)" } },
     [292] = { { 0.1134, 0.6349, "주물 공장 쪽 문", "Door to the Goblin Foundry" } },
     [221] = { { 0.6174, 0.7385, "달의 제단 폐허로 가는 굴", "Tunnel to Moonshrine Ruins" } },
@@ -1580,6 +1597,8 @@ local GATENAME = {
 -- 층을 넘는 곳의 종류 (2026-12-31 「그림 + 이름」): stair 계단 · ramp 경사로 · jump 뛰어내리기 · lift 승강기 · door 문 · water 물길 · portal 차원문
 --   { u, v, 종류 [, 이름, 영어] } · 두 끝 중 한쪽만 적으면 돼요 · 안 적으면 계단 (문은 ns.DungeonDoors) · 새 지도를 만들면 여기에 꼭 적기
 ns.GATEKIND = {
+    [1029811] = { { 0.4152, 0.2340, "fly", "구멍", "Hole" }, { 0.2716, 0.3958, "stair", "나선 계단", "Spiral stairs" } },          -- 하이잘 정상: 구멍은 날아서 오르내려요
+    [1029813] = { { 0.2801, 0.2697, "portal" } },
     [306] = { { 0.5950, 0.6000, "jump" } },          -- 스칼로맨스 교장 직팟: 첫 철문 앞 오른쪽
     [310] = { { 0.3978, 0.3961, "door", "부엌 문", "Kitchen door" } },
     [312] = { { 0.5154, 0.8992, "stair", "나선 계단", "Spiral stairs" } },
@@ -1595,7 +1614,7 @@ ns.GATEKIND = {
     [254] = { { 0.4268, 0.7438, "ramp" }, { 0.4062, 0.6032, "ramp" }, { 0.386, 0.61, "jump" } }, [243] = { { 0.5443, 0.6735, "ramp" }, { 0.4528, 0.8665, "jump", "창문", "Window" } }, [242] = { { 0.5477, 0.3332, "jump", "용암", "Lava" } }, [1029744] = { { 0.5240, 0.8641, "ramp" } },
     [1029743] = { { 0.2886, 0.7531, "jump" } }, [1029745] = { { 0.6475, 0.3158, "jump" } },
 }
-local KINDKO = { stair = { "계단", "Stairs" }, ramp = { "경사로", "Ramp" }, jump = { "뛰어내리기", "Jump down" }, lift = { "승강기", "Elevator" }, door = { "문", "Door" }, water = { "물길", "Water" }, portal = { "차원문", "Portal" } }
+local KINDKO = { stair = { "계단", "Stairs" }, ramp = { "경사로", "Ramp" }, jump = { "뛰어내리기", "Jump down" }, lift = { "승강기", "Elevator" }, door = { "문", "Door" }, water = { "물길", "Water" }, portal = { "차원문", "Portal" }, fly = { "날아서", "Fly" } }
 function ns.GateKindName(k) return KINDKO[k] and KINDKO[k][1] end
 function ns.GateKind(a, b)          -- 종류, 한글 이름, 영어 이름
     for _, e in ipairs({ a, b }) do
@@ -1673,7 +1692,7 @@ end
 --   층의 진짜 높이는 자료에 없어서 층 순서와 보기 좋은 간격으로만 놓아요
 local ONEFLOOR = { blackrockdepths = true, lowerblackrock = true }
 -- 층마다 다르게 벌리기 (가장 큰 층 높이의 몇 배 아래): 검은아귀 = 숲 아래 소굴 · 오른쪽에 요새 네 층
-local STACKZ = { shadowfang = { 3.5, 2.95, 2.35, 1.9, 1.42, 0.96, 0.5 }, deadmines = { 0.5, 1.75 }, blackfathom = { 0.5, 1.2, 1.7 }, gnomeregan = { 0.5, 1.24, 1.9, 2.56 }, dalaran = { 0.5, 1.24 }, drownedcity = { 0.5, 1.22 }, uldaman = { 0.5, 1.37 }, maraudon = { 0.5, 0.76 }, sunkentemple = { 0.5, 1.17, 1.93 }, blackmawhold = { 0.5, 1.86, 1.42, 2.5, 2.95, 3.36 } }
+local STACKZ = { hyjalsummit = { 0.95, 1.62, 2.1, 0.3 }, shadowfang = { 3.5, 2.95, 2.35, 1.9, 1.42, 0.96, 0.5 }, deadmines = { 0.5, 1.75 }, blackfathom = { 0.5, 1.2, 1.7 }, gnomeregan = { 0.5, 1.24, 1.9, 2.56 }, dalaran = { 0.5, 1.24 }, drownedcity = { 0.5, 1.22 }, uldaman = { 0.5, 1.37 }, maraudon = { 0.5, 0.76 }, sunkentemple = { 0.5, 1.17, 1.93 }, blackmawhold = { 0.5, 1.86, 1.42, 2.5, 2.95, 3.36 } }
 local STACKGAP = { diremaul_east = 0.93 }          -- 위아래 층이 바로 겹치는 던전은 더 벌려요 (동쪽: 정원이 둘레 복도 바로 밑)
 local UPWARD = { shadowfang = true, blackwinglair = true, lowerblackrock = true, upperblackrock = true }          -- 위로 올라가는 던전: 첫 층이 맨 아래
 local function Tier(v, i)
@@ -1829,6 +1848,15 @@ local MODEL = {
               stack = { "dmb_sfk6_stack", 492, 623, 1.44074, 0.54204, -834.75053, -0.32512, 0.86422, 188.18786, 25.914 } },
     [316] = { top = { "dmb_sfk7_top", 1101, 963, 1.79266, 0.00000, -356.63739, 0.00000, 1.55965, -104.15751, 16.930 },
               stack = { "dmb_sfk7_stack", 831, 523, 1.42076, 0.53451, -543.30057, -0.32062, 0.85222, 105.19005, 23.267 } },
+    -- 하이잘 정상 모형 (2027-01-02)
+    [1029811] = { top = { "dmb_hy1_top", 1140, 792, 1.46717, 0.00000, 6.57142, 0.00000, 1.27647, -4.05297, 9.748 },
+              stack = { "dmb_hy1_stack", 928, 590, 1.26479, 0.47583, -202.10103, -0.28542, 0.75866, 137.57348, 14.572 } },
+    [1029812] = { top = { "dmb_hy2_top", 1127, 740, 1.36424, 0.00000, -16.13052, 0.00000, 1.18692, -3.70675, 8.938 },
+              stack = { "dmb_hy2_stack", 1184, 374, 1.17606, 0.44245, -43.45678, -0.26540, 0.70544, 80.34715, 13.360 } },
+    [1029813] = { top = { "dmb_hy3_top", 1038, 610, 1.68971, 0.00000, -221.40751, 0.00000, 1.47008, -153.01129, 36.971 },
+              stack = { "dmb_hy3_stack", 917, 503, 1.45664, 0.54801, -336.63625, -0.32871, 0.87374, 109.32485, 55.265 } },
+    [1029814] = { top = { "dmb_hy4_top", 1030, 907, 1.93070, 0.00000, -50.42858, 0.00000, 1.67975, -159.96516, 44.436 },
+              stack = { "dmb_hy4_stack", 957, 644, 1.66438, 0.62616, -208.62623, -0.37559, 0.99835, 0.39767, 66.423 } },
     -- 검은심연 모형
     [221] = { top = { "dmb_bfd1_top", 1020, 1004, 1.63721, 0.00000, -110.90909, 0.00000, 1.42441, 52.13619, 11.434 },
               stack = { "dmb_bfd1_stack", 1005, 643, 1.41138, 0.53098, -217.14333, -0.31850, 0.84659, 181.22567, 17.091 } },
@@ -1860,6 +1888,21 @@ local MODEL = {
 -- 높낮이 (지도 픽셀 네모 · 위쪽 끝 높이 · 아래쪽 끝 높이): 모형에서 올린 만큼 길 · 번호 · 내 자리도 같이 올려요 · 뒤에 적은 네모가 이겨요
 --   높이는 자료에 없어서 지도 그림의 계단 자리를 보고 어림했어요 · up = 올라가는 화살표 (자리 두 점)
 local HILL = {
+    -- 하이잘 정상 (2027-01-02 · 높이는 어림)
+    [1029811] = {
+        { 100, 110, 550, 560, 0.00, 0.05 }, { 150, 160, 480, 490, -0.00, -0.22 }, { 150, 160, 490, 500, -0.25, -0.25 }, { 160, 170, 490, 500, -0.25, -0.25 }, { 160, 170, 500, 510, -0.25, -0.22 }, { 160, 170, 510, 520, -0.14, -0.00 },
+        { 310, 320, 260, 270, 0.06, 0.00 }, { 320, 330, 160, 170, 0.00, 0.08 }, { 320, 330, 260, 270, 0.06, 0.00 }, { 330, 340, 140, 150, 0.08, 0.00 }, { 330, 340, 260, 270, 0.06, 0.00 }, { 340, 350, 260, 270, 0.05, 0.00 },
+        { 400, 410, 140, 150, -0.05, -0.60 }, { 400, 410, 150, 160, -0.60, -0.60 }, { 410, 420, 150, 160, -0.60, -0.60 }, { 500, 510, 240, 250, -0.12, -0.00 }, { 510, 520, 240, 250, -0.13, -0.00 }, { 520, 530, 240, 250, -0.28, -0.00 },
+        { 530, 540, 240, 250, 0.05, -0.00 }, { 590, 600, 200, 210, 0.15, 0.00 }, { 640, 650, 230, 240, 0.00, 0.07 }, { 670, 680, 260, 270, 0.00, 0.18 },
+        slope = true, up = {},
+    },
+    [1029812] = {
+        { 160, 170, 110, 120, -0.55, -0.55 }, { 160, 170, 120, 130, -0.55, -0.55 }, { 170, 180, 120, 130, -0.55, -0.55 }, { 170, 180, 130, 140, -0.55, -0.55 }, { 180, 190, 140, 150, -0.55, -0.55 }, { 180, 190, 150, 160, -0.55, -0.55 },
+        { 190, 200, 150, 160, -0.55, -0.55 }, { 190, 200, 160, 170, -0.55, -0.39 }, { 200, 210, 160, 170, -0.55, -0.53 }, { 210, 220, 160, 170, -0.36, -0.55 }, { 210, 220, 170, 180, -0.55, -0.55 }, { 220, 230, 170, 180, -0.55, -0.55 },
+        { 280, 290, 210, 220, -0.00, -0.08 }, { 280, 290, 220, 230, -0.12, -0.53 }, { 290, 300, 230, 240, -0.55, -0.55 }, { 300, 310, 230, 240, -0.55, -0.55 }, { 300, 310, 240, 250, -0.55, -0.55 }, { 310, 320, 240, 250, -0.55, -0.55 },
+        { 310, 320, 250, 260, -0.55, -0.55 }, { 320, 330, 250, 260, -0.55, -0.55 }, { 320, 330, 260, 270, -0.55, -0.55 }, { 330, 340, 260, 270, -0.54, -0.16 },
+        slope = true, up = {},
+    },
     -- 검은심연 (2026-12-31 · 높이는 어림): 모형 높이를 길이 지나는 칸마다 옮겨 적음
     [221] = {
         { 190, 200, 290, 300, -0.29, -0.02 }, { 200, 210, 300, 310, -0.30, -0.03 }, { 210, 220, 300, 310, -0.30, -0.30 }, { 220, 230, 300, 310, -0.30, -0.30 }, { 230, 240, 300, 310, -0.30, -0.30 }, { 230, 240, 310, 320, -0.30, -0.30 },
@@ -3171,6 +3214,7 @@ ns.EASYKIND = {          -- 종류 = { 오르기, 내리기, 그냥 } · %s = �
     door = { "문으로 들어가기", "문으로 들어가기", "문으로 들어가기", "Go through the door", "Go through the door", "Go through the door" },
     water = { "물길로 올라가기", "물길로 내려가기", "물길로 지나가기", "Swim up", "Swim down", "Swim through" },
     jump = { "뛰어내리기", "뛰어내리기", "뛰어내리기", "Jump down", "Jump down", "Jump down" },
+    fly = { "구멍 위로 날아오르기", "구멍으로 날아 내려가기", "날아서 지나가기", "Fly up the hole", "Fly down the hole", "Fly across" },
     portal = { "차원문 타기", "차원문 타기", "차원문 타기", "Take the portal", "Take the portal", "Take the portal" },
 }
 function ns.EasyWay(route, a, b)          -- 오르막 1 · 내리막 -1 · 모름 0
@@ -3187,6 +3231,7 @@ function ns.EasyText(s)
     if IsKo() then
         if (s.n or 1) > 1 then return (e[w]:gsub("^(%S+) ", "%1 " .. s.n .. "번 ")) end
         if s.name then
+            if s.kind == "fly" then return e[w] end
             if s.kind == "jump" then return s.name .. "으로 " .. e[w] end
             return s.name .. " · " .. e[w]
         end
@@ -3903,7 +3948,7 @@ local function Paint(v, key, plan, floor, big)
         end
         f.door:SetVertexColor(col[1], col[2], col[3], 1); f.door:SetShown(kind == "door")
         local pic = kind ~= "stair" and kind ~= "door"
-        if pic then f.kind:SetTexture(MEDIA .. "fk_" .. kind) end
+        if pic then f.kind:SetTexture(MEDIA .. "fk_" .. (kind == "fly" and "lift" or kind)) end
         f.kind:SetVertexColor(col[1], col[2], col[3], 1); f.kind:SetShown(pic); f.pic = kind; f.no:Hide()
         f.fs:SetFont(font, big and 13 or fs, "OUTLINE"); f.fs:SetText(""); f.fs:Show(); f.fs:ClearAllPoints()
         if big then

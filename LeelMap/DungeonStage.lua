@@ -15,19 +15,37 @@ local D = _G.LeelMapDungeonData
 local MEDIA = ns.MEDIA
 local NUM = MEDIA .. "BarlowCondensed-ExtraBoldItalic.ttf"
 local MINT, GOLD, TX, DIM, PINK = { 0.55, 1, 0.83 }, { 1, 0.84, 0.43 }, { 0.97, 0.93, 0.91 }, { 0.84, 0.77, 0.77 }, { 0.98, 0.7, 0.78 }
-local W, H, NB = 1280, 800, 12          -- 자리는 모두 1280 x 800 기준 · 창 전체를 줄여서 맞춰요
+local W, H, NB = 1280, 800, 13          -- 자리는 모두 1280 x 800 기준 · 창 전체를 줄여서 맞춰요
 local f, cur, floor, boff, mode = nil, nil, nil, 0, "way"
 local list
 local function DB() return ns.db.map end
 local function KO() return ns.LANG() == "ko" end
 local function In() return IsInInstance and IsInInstance() end
-local function List()
-    if list then return list end
-    list = {}
-    for _, d in ipairs(D.dungeons) do if not d.raid and M.RouteOf(d.key) and M.ModelArt(d.floors[1]) then list[#list + 1] = d end end
-    return list
+-- 던전 · 공격대 나누기: 왼쪽 위 글자 단추 (sec) · 3D 지도가 아직 없는 공격대는 이름만 흐리게 (soon)
+local sec = "party"
+local RAIDS = { { key = "barrowdeeps", ko = "지하 심굴", en = "Barrow Deeps" }, { key = "hyjalsummit" }, { key = "onyxia" } }
+local function Has(d) return M.RouteOf(d.key) and M.ModelArt(d.floors[1]) and true or false end
+local function List(k)
+    if not list then
+        list = { party = {}, raid = {} }
+        local at = {}
+        for _, d in ipairs(D.dungeons) do at[d.key] = d; if not d.raid and Has(d) then list.party[#list.party + 1] = d end end
+        for _, q in ipairs(RAIDS) do
+            local d = at[q.key]
+            if d and Has(d) then list.raid[#list.raid + 1] = d
+            elseif d or q.ko then list.raid[#list.raid + 1] = { key = q.key, ko = d and d.ko or q.ko, en = d and d.en or q.en, soon = true } end
+        end
+    end
+    return list[k or sec]
 end
-local function Index(key) for i, d in ipairs(List()) do if d.key == key then return i, d end end return 1, List()[1] end
+local function First(k) for i, d in ipairs(List(k)) do if not d.soon then return i, d end end end
+-- 보던 던전이 어느 쪽인지도 여기서 정해요
+local function Index(key)
+    for _, k in ipairs({ "party", "raid" }) do for i, d in ipairs(List(k)) do if d.key == key and not d.soon then sec = k; return i, d end end end
+    sec = "party"
+    for _, d in ipairs(D.dungeons) do if d.key == key and d.raid and First("raid") then sec = "raid" end end
+    return First(sec)
+end
 local function Name(d) return KO() and d.ko or d.en end
 local function FS(p, z, c, j) local t = p:CreateFontString(nil, "OVERLAY"); t:SetFont(ns.FONT, z, "OUTLINE"); t:SetShadowColor(0, 0, 0, 0.9); t:SetShadowOffset(1, -2); t:SetTextColor(c[1], c[2], c[3]); t:SetJustifyH(j or "LEFT"); return t end
 local function Tex(p, file, layer, sub, c, a, add) local t = p:CreateTexture(nil, layer, nil, sub or 0); t:SetTexture(MEDIA .. file); if c then t:SetVertexColor(c[1], c[2], c[3], a or 1) elseif a then t:SetAlpha(a) end; if add then t:SetBlendMode("ADD") end; return t end
@@ -69,18 +87,30 @@ end
 local function WalkStep(n) local i = math.max(1, math.min(#pv.todo, pv.no + n)); WalkTo(i > 1 and pv.todo[i - 1][1] + 0.6 or 0, i) end
 -- 모형마다 번진 그림자 (ldm_rim 한 장에 16 x 8 칸 · tools/stage/bake.py)
 local SIL, sn = {}, 0
-for w in ("213_big 2353_big 238_stack 242_stack 243_stack 306_stack 307_stack 308_stack 309_stack 317_big 318_big a1_stack a2_stack b1_stack b2_stack b3_stack b4_stack b5_stack b6_stack bfd1_stack bfd2_stack bfd3_stack dal1_stack dal2_stack dmn1_stack dmn2_stack drc1_stack drc2_stack e1_stack e2_stack exc1_big gno1_stack gno2_stack gno3_stack gno4_stack hot1_big kr1_big l250_stack l251_stack l252_stack l253_stack l254_stack l255_stack m1_stack m2_stack rfd1_big rfk1_big rul1_big s1_big sfk1_stack sfk2_stack sfk3_stack sfk4_stack sfk5_stack sfk6_stack sfk7_stack sma1_big smc1_big smg1_big sml1_big stk1_big t1_stack t2_stack t3_stack u1_stack u2_stack u3_stack ul1_stack ul2_stack w1_stack w2_stack wac1_big z1_big"):gmatch("%S+") do SIL["dmb_" .. w] = sn; sn = sn + 1 end
+for w in ("213_big 2353_big 238_stack 242_stack 243_stack 306_stack 307_stack 308_stack 309_stack 317_big 318_big a1_stack a2_stack b1_stack b2_stack b3_stack b4_stack b5_stack b6_stack bfd1_stack bfd2_stack bfd3_stack dal1_stack dal2_stack dmn1_stack dmn2_stack drc1_stack drc2_stack e1_stack e2_stack exc1_big gno1_stack gno2_stack gno3_stack gno4_stack hot1_big hy1_stack hy2_stack hy3_stack hy4_stack kr1_big l250_stack l251_stack l252_stack l253_stack l254_stack l255_stack m1_stack m2_stack rfd1_big rfk1_big rul1_big s1_big sfk1_stack sfk2_stack sfk3_stack sfk4_stack sfk5_stack sfk6_stack sfk7_stack sma1_big smc1_big smg1_big sml1_big stk1_big t1_stack t2_stack t3_stack u1_stack u2_stack u3_stack ul1_stack ul2_stack w1_stack w2_stack wac1_big z1_big"):gmatch("%S+") do SIL["dmb_" .. w] = sn; sn = sn + 1 end
 local function Sil(t, name) local i = SIL[name]; if not i then t:SetTexture(nil) return end; local x, y = i % 16, math.floor(i / 16); t:SetTexture(MEDIA .. "ldm_rim"); t:SetTexCoord(x / 16, (x + 1) / 16, y / 8, (y + 1) / 8) end
 
 local function Choose(key, fl)
     if key == cur and not fl then return end
     pv = nil
     cur, floor, boff = key, fl, 0
-    DB().panelLast = key
+    DB().panelLast = key; Index(key)
+    local m = DB().panelSec or {}; DB().panelSec = m; m[sec] = key
     if f then f.born = 0 end
     Paint()
 end
-local function Step(n) local l = List(); local i = Index(cur); Choose(l[(i - 1 + n) % #l + 1].key) end
+local function Step(n)
+    local i = Index(cur); local l = List()
+    for _ = 1, #l do i = (i - 1 + n) % #l + 1; if not l[i].soon then return Choose(l[i].key) end end
+end
+local function Section(k)          -- 던전 · 공격대 단추: 그쪽에서 마지막에 본 곳으로
+    if k == sec and not pv then return end
+    local m = DB().panelSec or {}; DB().panelSec = m; if cur then m[sec] = cur end          -- 보던 곳을 적어 두고 넘어가요
+    local to = m[k]
+    local _, d = First(k); if not d then return end
+    for _, q in ipairs(List(k)) do if q.key == to and not q.soon then d = q end end
+    mode = "way"; Choose(d.key)
+end
 
 local OPT = {
     { "dover", "던전에 들어가면 지도 띄우기" }, { "doverEasy", "쉬운 안내" }, { "doverM", "던전에서 M = 큰 지도" }, { "doverMe", "내 자리 보이기" },
@@ -198,6 +228,17 @@ local function Build()
     f.gear:SetScript("OnEnter", function(s) s.t:SetTextColor(1, 1, 1) end); f.gear:SetScript("OnLeave", function(s) s.t:SetTextColor(DIM[1], DIM[2], DIM[3]) end)
     local x = Btn(f, 40, 40); At(x, f, 1196, 48); x.t = FS(x, 24, DIM, "CENTER"); x.t:SetPoint("CENTER"); x.t:SetText("X"); x:SetScript("OnClick", function() f:Hide() end)
     x:SetScript("OnEnter", function(s) s.t:SetTextColor(1, 1, 1) end); x:SetScript("OnLeave", function(s) s.t:SetTextColor(DIM[1], DIM[2], DIM[3]) end)
+    -- 왼쪽 위: 던전 · 공격대
+    f.tab = {}
+    for i, q in ipairs({ { "party", "던전" }, { "raid", "공격대" } }) do
+        local b = Btn(f, 60, 40); b.k = q[1]; b.g = Tex(b, "glow_soft", "BACKGROUND", 0, MINT, 0.32, true); b.g:SetPoint("CENTER", 0, 0)
+        b.t = FS(b, 26, DIM, "CENTER"); b.t:SetPoint("CENTER"); b.t:SetText(L(q[2])); local w = b.t:GetStringWidth() or 0; w = math.max(40, w > 0 and w or 60); b:SetSize(w + 12, 40)
+        b.g:SetSize(w * 2, 64); b.u = b:CreateTexture(nil, "ARTWORK"); b.u:SetColorTexture(MINT[1], MINT[2], MINT[3], 1); b.u:SetSize(w, 2); b.u:SetPoint("BOTTOM", 0, 0)
+        if i == 1 then At(b, f, 52, 106, "TOPLEFT") else b:SetPoint("LEFT", f.tab[1], "RIGHT", 10, 0) end
+        b:SetScript("OnClick", function(s) Section(s.k) end)
+        b:SetScript("OnEnter", function(s) if s.k ~= sec then s.t:SetTextColor(1, 1, 1) end end); b:SetScript("OnLeave", function(s) local c = s.k == sec and MINT or DIM; s.t:SetTextColor(c[1], c[2], c[3]) end)
+        f.tab[i] = b
+    end
     -- 오른쪽 우두머리
     f.rh = FS(f, 18, DIM, "RIGHT"); At(f.rh, f, 1222, 186, "RIGHT"); f.rh:SetText(L("우두머리"))
     f.boss = {}
@@ -226,13 +267,15 @@ local function Build()
         c.rim = c:CreateTexture(nil, "BACKGROUND", nil, 1); c.rim:SetPoint("CENTER", 0, 20); c.rim:SetVertexColor(MINT[1], MINT[2], MINT[3], 1)
         c.art = c:CreateTexture(nil, "ARTWORK"); c.art:SetPoint("CENTER", 0, 20)
         c.t = FS(c, i == 0 and 19 or 16, i == 0 and MINT or DIM, "CENTER"); c.t:SetPoint("CENTER", c, "BOTTOM", 0, 16); c.t:SetWidth(154); c.t:SetWordWrap(false)
-        c:SetScript("OnEnter", function(s) if s.i ~= 0 then s.art:SetVertexColor(1, 1, 1); s.t:SetTextColor(1, 1, 1) end end)
-        c:SetScript("OnLeave", function(s) if s.i ~= 0 then s.art:SetVertexColor(0.6, 0.6, 0.6); s.t:SetTextColor(DIM[1], DIM[2], DIM[3]) end end)
-        c:SetScript("OnClick", function(s) if s.i ~= 0 then Step(s.i) end end)
+        c.no = FS(c, 15, { 0.6, 0.53, 0.54 }, "CENTER"); c.no:SetPoint("CENTER", 0, 20); c.no:SetText(L("준비 중"))
+        c:SetScript("OnEnter", function(s) if s.soon then return end; if s.i ~= 0 then s.art:SetVertexColor(1, 1, 1); s.t:SetTextColor(1, 1, 1) end end)
+        c:SetScript("OnLeave", function(s) if s.soon then return end; if s.i ~= 0 then s.art:SetVertexColor(0.6, 0.6, 0.6); s.t:SetTextColor(DIM[1], DIM[2], DIM[3]) end end)
+        c:SetScript("OnClick", function(s) if s.i ~= 0 and s.d and not s.soon then Choose(s.d.key) end end)
         f.car[#f.car + 1] = c
     end
+    f.arrow = {}
     for _, s in ipairs({ -1, 1 }) do
-        local b = Btn(f, 60, 80); At(b, f, 640 + s * 566, 704); b.t = FS(b, 40, PINK, "CENTER"); b.t:SetPoint("CENTER"); b.t:SetText(s < 0 and "<" or ">"); b:SetScript("OnClick", function() if pv then WalkStep(s) else Step(s) end end)
+        local b = Btn(f, 60, 80); f.arrow[#f.arrow + 1] = b; At(b, f, 640 + s * 566, 704); b.t = FS(b, 40, PINK, "CENTER"); b.t:SetPoint("CENTER"); b.t:SetText(s < 0 and "<" or ">"); b:SetScript("OnClick", function() if pv then WalkStep(s) else Step(s) end end)
         b:SetScript("OnEnter", function(q) q.t:SetTextColor(1, 1, 1) end); b:SetScript("OnLeave", function(q) q.t:SetTextColor(PINK[1], PINK[2], PINK[3]) end)
     end
     local cw = CreateFrame("Frame", nil, f); cw:SetSize(1100, 140); At(cw, f, 640, 718); cw:EnableMouseWheel(true); cw:SetFrameLevel(f:GetFrameLevel()); cw:SetScript("OnMouseWheel", function(_, d) if pv then WalkStep(-d) else Step(-d) end end)
@@ -465,6 +508,9 @@ Paint = function(light)
     local bs = M.DX.Bosses(M.RouteOf(cur)); local skip = DB().skip and DB().skip[cur] or {}
     f.w:SetShown(pv ~= nil); f.go:SetShown(not pv and mode == "way" and M.WalkPlan ~= nil)
     for _, c in ipairs(f.car) do c:SetShown(not pv) end
+    local can = 0; for _, q in ipairs(List()) do if not q.soon then can = can + 1 end end
+    for _, b in ipairs(f.arrow) do b:SetShown(pv ~= nil or can > 1) end
+    for _, b in ipairs(f.tab) do local on = b.k == sec; local c = on and MINT or DIM; b:SetShown(mode == "way" and First("raid") ~= nil); b.g:SetShown(on); b.u:SetShown(on); b.t:SetTextColor(c[1], c[2], c[3]) end
     f.rh:SetText(pv and L("할 일") or L("우두머리"))
     if pv then
         local lo = math.max(0, math.min(pv.no - 4, #pv.todo - NB))
@@ -491,7 +537,7 @@ Paint = function(light)
     if not pv then f.pg:SetText(#bs > NB and ("%d-%d / %d  %s"):format(boff + 1, math.min(#bs, boff + NB), #bs, L("휠")) or "") end
     if light then return end
     f.title:SetText(Name(d))
-    f.sub:SetText((d.lv and (d.lv[1] .. "-" .. d.lv[2] .. "  ·  ") or "") .. L("우두머리") .. " " .. #bs .. (#d.floors > 1 and "  ·  " .. (L("%d개 층")):format(#d.floors) or ""))
+    f.sub:SetText((d.lv and ((d.lv[1] == d.lv[2] and d.lv[1] or d.lv[1] .. "-" .. d.lv[2]) .. "  ·  ") or "") .. L("우두머리") .. " " .. #bs .. (#d.floors > 1 and "  ·  " .. (L("%d개 층")):format(#d.floors) or ""))
     f.gear.t:SetText(mode == "set" and "< " .. L("돌아가기") or L("설정"))
     for _, b in ipairs(f.left) do b:Hide() end
     for _, r in ipairs(f.step) do r:SetShown(mode == "set"); r.v:SetText((tonumber(DB()[r.s[1]]) or r.s[3]) .. "%") end
@@ -534,8 +580,12 @@ Paint = function(light)
     -- 아래 줄
     local l = List()
     for _, c in ipairs(f.car) do
-        local q = l[(i0 - 1 + c.i) % #l + 1]; local g = M.ModelArt(q.floors[1])
-        c.t:SetText(Name(q)); c.art:SetShown(g ~= nil); c.rim:SetShown(g ~= nil and c.i == 0)
+        -- 일곱 개가 안 되면 돌리지 않고 있는 만큼만
+        local q = #l >= #f.car and l[(i0 - 1 + c.i) % #l + 1] or l[i0 + c.i]; c.d, c.soon = q, q and q.soon or nil
+        if not q then c:Hide() end
+        local g = q and not q.soon and M.ModelArt(q.floors[1]) or nil
+        c.no:SetShown(c.soon == true); local k = c.soon and { 0.52, 0.46, 0.47 } or c.i == 0 and MINT or DIM; c.t:SetTextColor(k[1], k[2], k[3])
+        c.t:SetText(q and Name(q) or ""); c.art:SetShown(g ~= nil); c.rim:SetShown(g ~= nil and c.i == 0)
         if g then
             local z = c.i == 0 and 1.16 or 0.94; local S = math.min(118 / g[2], 78 / g[3]) * z
             c.art:SetTexture(MEDIA .. g[1]); c.art:SetSize(g[2] * S, g[3] * S); local b = c.i == 0 and 1 or 0.6; c.art:SetVertexColor(b, b, b)

@@ -2260,6 +2260,7 @@ local function BossName(key, stop)
     local LD = _G.LeelMapDungeonData
     local route = LD and LD.routes and LD.routes[key]
     local st = route and route.stops[stop]
+    if B and B.rboss and B.rboss[key] then st = nil end          -- 드랍 자료의 번호가 우선 (새 공격대)
     if not st then
         -- 경로 자료가 없는 새 공격대 (하이잘 정상 · 지하 심굴): 드랍 자료의 우두머리 이름
         local rb = B and B.rboss and B.rboss[key] and B.rboss[key][stop]
